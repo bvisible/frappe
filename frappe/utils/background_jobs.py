@@ -1,5 +1,7 @@
 import gc
 import os
+import random  # //// Neoffice — the worker without fork (see WorkerNoFork)
+import signal  # //// Neoffice — the worker without fork (see WorkerNoFork)
 import socket
 import time
 from collections import defaultdict
@@ -13,10 +15,14 @@ from uuid import uuid4
 import redis
 from redis.exceptions import BusyLoadingError, ConnectionError
 from rq import Callback, Queue, Worker
+from rq.defaults import DEFAULT_WORKER_TTL  # //// Neoffice — the worker without fork (see WorkerNoFork)
 from rq.exceptions import DeserializationError, NoSuchJobError
 from rq.job import Job, JobStatus
 from rq.logutils import setup_loghandlers
-from rq.worker import DequeueStrategy
+from rq.timeouts import JobTimeoutException  # //// Neoffice — the worker without fork (see WorkerNoFork)
+
+# //// Neoffice — StopRequested and WorkerStatus: the worker without fork (see WorkerNoFork)
+from rq.worker import DequeueStrategy, StopRequested, WorkerStatus
 from rq.worker_pool import WorkerPool
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_fixed
 
@@ -25,6 +31,7 @@ import frappe.monitor
 from frappe import _
 from frappe.utils import CallbackManager, cint, get_bench_id
 from frappe.utils.commands import log
+from frappe.utils.data import sbool  # //// Neoffice — the worker without fork (see WorkerNoFork)
 from frappe.utils.deprecations import deprecation_warning
 from frappe.utils.redis_queue import RedisQueue
 
@@ -34,6 +41,10 @@ RQ_FAILED_JOBS_LIMIT = 1000  # Only keep these many recent failed jobs around
 RQ_RESULTS_TTL = 10 * 60
 
 MAX_QUEUED_JOBS = 500  # frappe.enqueue will start failing when these many jobs exist in queue.
+
+# //// Neoffice — the worker without fork (see WorkerNoFork), values of upstream v16 (frappe/frappe e2bd3abd62)
+RQ_MAX_JOBS = 5000  # Restart NOFORK workers after every N number of jobs
+RQ_MAX_JOBS_JITTER = 50  # Random difference in max jobs to avoid restarting at same time
 
 _redis_queue_conn = None
 
@@ -292,6 +303,68 @@ class FrappeWorker(Worker):
 		Thread(target=start_scheduler, daemon=True).start()
 
 
+# //// Neoffice — added: backport of the upstream v16 worker that runs its jobs in its own process instead of forking a
+# //// new one for each job (frappe/frappe 3b4e1bbb48, 0cebc61de1, 9dd005b21e, e2bd3abd62), adapted to RQ 1.15 (no
+# //// `prepare_execution` there: the job runs as in RQ's SimpleWorker). Why: on v15 each job forks a process that imports
+# //// Frappe and every app again and throws it all away, 0.7 s of CPU per job whatever the job does; an idle instance
+# //// runs about 1,500 scheduled jobs an hour, 0.45 core of a shared host for a Go nobody uses
+# //// (neoffice-maintenance#3599). Without fork a job costs a few milliseconds. Off unless `background_workers_nofork`
+# //// is set in common_site_config.json (or the upstream variable FRAPPE_BACKGROUND_WORKERS_NOFORK): nothing changes for
+# //// a server that does not ask for it. Unlike upstream it also serves `bench worker`, so a server keeps the supervisor
+# //// programs it has. A worker without fork runs new Python code after `bench restart` only (a forked job imported the
+# //// files of the disk). To keep at v16 for `bench worker` only: upstream has the rest.
+class _NoForkWorkerMixin:
+	def __init__(self, *args, **kwargs):
+		super().__init__(*args, **kwargs)
+		self.push_exc_handler(self.no_fork_exception_handler)
+
+	def work(self, *args, **kwargs):
+		kwargs["max_jobs"] = RQ_MAX_JOBS + random.randint(0, RQ_MAX_JOBS_JITTER)
+		return super().work(*args, **kwargs)
+
+	def execute_job(self, job: "Job", queue: "Queue"):
+		"""Execute job in same thread/process, do not fork()"""
+		self.set_state(WorkerStatus.BUSY)
+		self.perform_job(job, queue)
+		self.set_state(WorkerStatus.IDLE)
+
+	def no_fork_exception_handler(self, job, exc_type, exc_value, traceback):
+		if isinstance(exc_value, JobTimeoutException):
+			# This is done to avoid polluting global state from partial executions.
+			# More such cases MIGHT surface and this is where they should be handled.
+			raise StopRequested
+
+	def get_heartbeat_ttl(self, job: "Job") -> int:
+		if job.timeout == -1:
+			return DEFAULT_WORKER_TTL
+		else:
+			return int(job.timeout or DEFAULT_WORKER_TTL) + 60
+
+	def kill_horse(self, sig=signal.SIGKILL):
+		# Horse = self when we are not forking. RQ 1.15 would kill the process group of pid 0: the worker's own group.
+		os.kill(os.getpid(), sig)
+
+
+class WorkerNoFork(_NoForkWorkerMixin, Worker):
+	"""`bench worker` without a process per job (Neoffice: upstream has it for `bench worker-pool` only)."""
+
+
+class FrappeWorkerNoFork(_NoForkWorkerMixin, FrappeWorker):
+	"""`bench worker-pool` without a process per job (upstream v16)."""
+
+
+def no_fork_wanted() -> bool:
+	"""The workers of this bench run their jobs without fork: `background_workers_nofork` in common_site_config.json,
+	or the upstream variable FRAPPE_BACKGROUND_WORKERS_NOFORK. Read inside `frappe.init_site()`."""
+	return bool(
+		cint(frappe.conf.get("background_workers_nofork"))
+		or sbool(os.environ.get("FRAPPE_BACKGROUND_WORKERS_NOFORK", False))
+	)
+
+
+# //// Neoffice — end of the worker without fork
+
+
 def start_worker(
 	queue: str | None = None,
 	quiet: bool = False,
@@ -315,6 +388,7 @@ def start_worker(
 		if queue:
 			queue = [q.strip() for q in queue.split(",")]
 		queues = get_queue_list(queue, build_queue_name=True)
+		no_fork = no_fork_wanted()  # //// Neoffice — the worker without fork (see WorkerNoFork)
 
 	if os.environ.get("CI"):
 		setup_loghandlers("ERROR")
@@ -325,7 +399,8 @@ def start_worker(
 	if quiet:
 		logging_level = "WARNING"
 
-	worker = Worker(queues, connection=redis_connection)
+	# //// Neoffice — the worker without fork when the bench asks for it (see WorkerNoFork); upstream: Worker
+	worker = (WorkerNoFork if no_fork else Worker)(queues, connection=redis_connection)
 	worker.work(
 		logging_level=logging_level,
 		burst=burst,
@@ -367,6 +442,7 @@ def start_worker_pool(
 		if queue:
 			queue = [q.strip() for q in queue.split(",")]
 		queues = get_queue_list(queue, build_queue_name=True)
+		no_fork = no_fork_wanted()  # //// Neoffice — the worker without fork (see WorkerNoFork)
 
 	if os.environ.get("CI"):
 		setup_loghandlers("ERROR")
@@ -380,7 +456,8 @@ def start_worker_pool(
 		queues=queues,
 		connection=redis_connection,
 		num_workers=num_workers,
-		worker_class=FrappeWorker,  # Auto starts scheduler with workerpool
+		# //// Neoffice — the worker without fork when the bench asks for it (upstream v16); upstream v15: FrappeWorker
+		worker_class=FrappeWorkerNoFork if no_fork else FrappeWorker,  # Auto starts scheduler with workerpool
 	)
 	pool.start(logging_level=logging_level, burst=burst)
 
