@@ -118,6 +118,7 @@ def make_persona(persona: str, email: str | None = None, customer: str | None = 
 	frappe.set_user(ADMINISTRATOR)
 	try:
 		roles = [role for role in wanted.roles if frappe.db.exists("Role", role)]
+		_forget_removed_parties(email)
 		_set_account(email, persona, roles)
 		if customer:
 			_tie_to_customer(email, customer)
@@ -140,6 +141,31 @@ def _set_account(email: str, persona: str, roles: list[str]) -> None:
 	user.set("roles", [{"role": role} for role in roles])
 	user.save(ignore_permissions=True)
 	frappe.clear_cache(user=email)
+
+
+# //// Neoffice — the persona's Contact outlives the parties it was tied to: a test that commits (a class's setUp, our
+# fork's sendmail) keeps the tie, and a party removed later without its links (a raw delete, a run killed between two
+# commits) leaves a Dynamic Link to nothing. Every save of that Contact then dies in LinkValidationError (« Could not
+# find Row #5: Link Name: … »): the tie to another customer, and the save of the account itself (User.on_update
+# updates its Contact), so every later test of every app that plays the persona fails (neoffice-maintenance#3762).
+# A link whose DocType or record is gone is dropped before anything saves; a link to a living party stays.
+def _forget_removed_parties(email: str) -> None:
+	"""Drops, from the Contacts of `email`, the links to a record that no longer exists."""
+	for name in set(
+		frappe.get_all("Contact Email", filters={"email_id": email, "parenttype": "Contact"}, pluck="parent")
+	):
+		if not frappe.db.exists("Contact", name):
+			continue
+		doc = frappe.get_doc("Contact", name)
+		gone = [link for link in doc.links if not _still_exists(link.link_doctype, link.link_name)]
+		if gone:
+			for link in gone:
+				doc.remove(link)
+			doc.save(ignore_permissions=True)
+
+
+def _still_exists(doctype: str | None, name: str | None) -> bool:
+	return bool(doctype and name and frappe.db.exists("DocType", doctype) and frappe.db.exists(doctype, name))
 
 
 def _tie_to_customer(email: str, customer: str) -> None:

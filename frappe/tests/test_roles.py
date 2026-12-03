@@ -93,3 +93,27 @@ class TestRoles(FrappeTestCase):
 		self.addCleanup(frappe.conf.__setitem__, "allow_tests", allow_tests)
 		with self.assertRaises(frappe.ValidationError):
 			prove_red("frappe.tests.test_roles")
+
+	def test_a_tie_to_a_customer_that_no_longer_exists_is_dropped(self):
+		"""The persona's Contact kept a link to a removed customer: the next tie died on it (#3762)."""
+		if not frappe.db.exists("DocType", "Customer"):
+			self.skipTest("Customer comes with erpnext")
+		customer = frappe.db.get_value("Customer", {}, "name")
+		if not customer:
+			self.skipTest("this site has no customer")
+		email = "role-test-tie-tool@yopmail.com"
+		gone = "_Test Role Tool Customer That Was Removed"
+		self.assertFalse(frappe.db.exists("Customer", gone))
+		make_persona("_tool", email, customer=customer)
+		contact = frappe.db.get_value("Contact Email", {"email_id": email, "parenttype": "Contact"}, "parent")
+		row = frappe.db.get_value("Dynamic Link", {"parenttype": "Contact", "parent": contact}, "name")
+		# The state a customer removed without its links leaves: the row still names it, with its title.
+		frappe.db.set_value("Dynamic Link", row, "link_name", gone, update_modified=False)
+
+		make_persona("_tool", email, customer=customer)
+
+		links = [(l.link_doctype, l.link_name) for l in frappe.get_doc("Contact", contact).links]
+		self.assertEqual(links, [("Customer", customer)])
+		make_persona("_tool", email, customer=customer)  # tied already: nothing to save, nothing refused
+		with as_role("_tool", email=email, customer=customer) as user:
+			self.assertEqual(frappe.session.user, user)
