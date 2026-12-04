@@ -336,6 +336,8 @@ let google_drive_settings = ref({
 	enabled: false,
 });
 let wrapper_ready = ref(false);
+//// Neoffice — the refusals with an action already shown in this upload (see the 417 branch).
+let shown_refusals = new Set();
 
 // created
 if (props.allow_take_photo) {
@@ -533,6 +535,7 @@ function upload_files(dialog) {
 
 	dialog?.get_primary_btn().prop("disabled", true);
 	dialog?.get_secondary_btn().prop("disabled", true);
+	shown_refusals.clear(); //// Neoffice — a new upload shows its refusals again
 
 	return frappe.run_serially(files.value.map((file, i) => () => upload_file(file, i)));
 }
@@ -643,8 +646,13 @@ function upload_file(file, i) {
 					//// (erpnext_quota, refuse_a_new_file_past_what_a_go_bought). Upstream keeps only the text of the
 					//// server's messages, in the file's row, and drops their primary_action, so whoever buys the
 					//// storage had no way to it. Shown as frappe.request shows a server message, over the uploader.
-					//// A refusal without an action is unchanged. To carry to Frappe 16 with this file.
-					response.actions.forEach((m) => frappe.msgprint(m));
+					//// A refusal without an action is unchanged. To carry to Frappe 16 with this file. Once per
+					//// upload: files refused together say it once, not one sentence each (tester, 04.12).
+					response.actions.forEach((m) => {
+						if (shown_refusals.has(m.message)) return;
+						shown_refusals.add(m.message);
+						frappe.msgprint(m);
+					});
 				}
 				//// Neoffice — added else-if (4c842a98fc, 2023-10-30 "First change v15", carried over by bd41f1e7a5;
 				//// neither commit gives a rationale): upstream sends HTTP 500 to the generic branch below, which
