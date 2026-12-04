@@ -639,6 +639,12 @@ function upload_file(file, i) {
 					file.error_message = response.server_messages.length
 						? response.server_messages.join("\n")
 						: __("File upload failed.");
+					//// Neoffice — a refusal that carries an action shows it: a full Neoffice Go's « Add storage »
+					//// (erpnext_quota, refuse_a_new_file_past_what_a_go_bought). Upstream keeps only the text of the
+					//// server's messages, in the file's row, and drops their primary_action, so whoever buys the
+					//// storage had no way to it. Shown as frappe.request shows a server message, over the uploader.
+					//// A refusal without an action is unchanged. To carry to Frappe 16 with this file.
+					response.actions.forEach((m) => frappe.msgprint(m));
 				}
 				//// Neoffice — added else-if (4c842a98fc, 2023-10-30 "First change v15", carried over by bd41f1e7a5;
 				//// neither commit gives a rationale): upstream sends HTTP 500 to the generic branch below, which
@@ -724,6 +730,8 @@ function upload_file(file, i) {
 function parse_error_response(response_text) {
 	let error_message = "";
 	let server_messages = [];
+	//// Neoffice — the server's messages that carry an action, whole (shown by the 417 branch above).
+	let actions = [];
 
 	try {
 		let response = JSON.parse(response_text);
@@ -733,6 +741,7 @@ function parse_error_response(response_text) {
 			server_messages.push(
 				...JSON.parse(response._server_messages || "[]").map((m) => {
 					let parsed = JSON.parse(m);
+					if (parsed.primary_action) actions.push(parsed); //// Neoffice — see `actions` above
 					return parsed.message;
 				})
 			);
@@ -746,6 +755,7 @@ function parse_error_response(response_text) {
 	return {
 		error_message,
 		server_messages,
+		actions, //// Neoffice — see `actions` above
 	};
 }
 function capture_image() {
