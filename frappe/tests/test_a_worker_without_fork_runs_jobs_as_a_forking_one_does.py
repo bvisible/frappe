@@ -192,3 +192,64 @@ class TestAWorkerWithoutForkRunsJobsAsAForkingOneDoes(FrappeTestCase):
 		self.assertEqual(
 			[self.status(job) for job in jobs], [JobStatus.FINISHED, JobStatus.FINISHED, JobStatus.QUEUED]
 		)
+
+	def test_a_job_that_read_a_partial_site_config_does_not_break_the_next_ones(self):
+		"""neoffice-maintenance#3804 and #3795: a site_config.json read while it was being rewritten gave a configuration
+		without db_name; the job failed in frappe.connect(), BEFORE execute_job's `try`, and left frappe.local
+		initialised. `frappe.init` without `force` then returned at once for every next job of the worker, of every site,
+		which all failed on `db_name missing` until the worker exited about 5,000 jobs later."""
+		real_get_site_config = frappe.get_site_config
+		reads = []
+
+		def partial_on_the_first_read(*args, **kwargs):
+			conf = real_get_site_config(*args, **kwargs)
+			reads.append(1)
+			if len(reads) == 1:
+				conf.pop("db_name", None)
+			return conf
+
+		first = self.enqueue(f"{MODULE}.record_job", arg=28)
+		second = self.enqueue(f"{MODULE}.record_job", arg=29)
+		third = self.enqueue(f"{MODULE}.record_job", arg=30)
+		for arg in (28, 29, 30):
+			self.addCleanup(frappe.cache.delete_value, f"{CACHE_KEY}:{arg}")
+		with patch.object(frappe, "get_site_config", partial_on_the_first_read):
+			self.run_worker(WorkerNoFork)
+
+		self.assertEqual(self.status(first), JobStatus.FAILED)
+		self.assertEqual(self.status(second), JobStatus.FINISHED)
+		self.assertEqual(self.status(third), JobStatus.FINISHED)
+		self.assertEqual(frappe.cache.get_value(f"{CACHE_KEY}:29")["site"], self.site)
+
+	def test_a_job_that_failed_before_running_leaves_nothing_to_the_next_job(self):
+		"""neoffice-maintenance#3804: a job whose method does not import fails before execute_job's `try`; the next job
+		of the worker ran in the SAME frappe.local (on a multi-site bench, on the failed job's site and database: replayed
+		on a throwaway bench on 04.12). The failed job marks its frappe.local; the next job must not see the mark."""
+		real_get_attr = frappe.get_attr
+
+		def import_fails_after_marking_the_local(method_string):
+			if method_string == f"{MODULE}.method_that_does_not_import":
+				frappe.local.flags.neoffice_mark_of_the_failed_job = "left by the failed job"
+				raise AttributeError(method_string)
+			return real_get_attr(method_string)
+
+		failing = self.enqueue(f"{MODULE}.method_that_does_not_import")
+		after = self.enqueue(f"{MODULE}.record_local", arg=31)
+		self.addCleanup(frappe.cache.delete_value, f"{CACHE_KEY}:31")
+		with patch.object(frappe, "get_attr", import_fails_after_marking_the_local):
+			self.run_worker(WorkerNoFork)
+
+		self.assertEqual(self.status(failing), JobStatus.FAILED)
+		self.assertEqual(self.status(after), JobStatus.FINISHED)
+		seen = frappe.cache.get_value(f"{CACHE_KEY}:31")
+		self.assertEqual(seen["site"], self.site)
+		self.assertIsNone(seen["mark"])
+
+
+def record_local(arg):
+	"""What the job finds in its frappe.local: the site, and the mark a previous failed job may have left (#3804)."""
+	frappe.cache.set_value(
+		f"{CACHE_KEY}:{arg}",
+		{"site": frappe.local.site, "mark": frappe.local.flags.get("neoffice_mark_of_the_failed_job")},
+	)
+	return arg

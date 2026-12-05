@@ -206,7 +206,17 @@ def execute_job(site, method, event, job_name, kwargs, user=None, is_async=True,
 	retval = None
 
 	if is_async:
-		frappe.init(site=site)
+		# //// Neoffice — neoffice-maintenance#3804: in a worker without fork (`background_workers_nofork`) every job of
+		# //// every site runs in one process, and a job that failed BEFORE the `try` below (init, connect, the import of
+		# //// its method, a before_job hook) left frappe.local initialised: `frappe.init` without `force` then returned
+		# //// at once, so the next job ran in that leftover local, on the failed job's site and database (another
+		# //// client's on a multi-site bench), or failed on `db_name missing` for every site until the worker exited
+		# //// about 5,000 jobs later (#3795). A leftover local is closed first (its database connection with it), and
+		# //// init is forced as upstream does since de7e6d0ba5 (not in version-15). Drop the destroy when upstream
+		# //// closes a leftover local itself.
+		if getattr(frappe.local, "initialised", None):
+			frappe.destroy()
+		frappe.init(site=site, force=True)
 		frappe.connect()
 		if os.environ.get("CI"):
 			frappe.flags.in_test = True
@@ -269,7 +279,7 @@ def execute_job(site, method, event, job_name, kwargs, user=None, is_async=True,
 
 	finally:
 		if not hasattr(frappe.local, "site"):
-			frappe.init(site)
+			frappe.init(site, force=True)  # //// Neoffice — upstream de7e6d0ba5, see #3804 above
 			frappe.connect()
 		for after_job_task in frappe.get_hooks("after_job"):
 			frappe.call(after_job_task, method=method_name, kwargs=kwargs, result=retval)
