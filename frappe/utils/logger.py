@@ -63,21 +63,30 @@ def get_logger(
 	logger.propagate = False
 
 	formatter = logging.Formatter(f"%(asctime)s %(levelname)s {module} %(message)s")
+	# //// Neoffice ▼▼▼ — neoffice-maintenance#3833: every (module, site) logger opened its own RotatingFileHandler on
+	# //// logs/<module>.log and another on <site>/logs/<module>.log, at once and for the life of the process. A worker
+	# //// of a multi-site bench that served 150 sites held 326 descriptors after 9 minutes, past the limit of 1,024
+	# //// (Errno 24: jobs failed before they were logged). A bench log now has ONE handler per process, shared by the
+	# //// loggers of every site and opened at its first line; a site's log is opened to write a line and closed after
+	# //// it. A logger built again (set_log_level empties frappe.loggers) gets the same handlers, not one more each.
 	if stream_only:
 		handler = logging.StreamHandler()
+		handler.setFormatter(formatter)
+		if with_more_info:
+			handler.addFilter(SiteContextFilter())
 	else:
-		handler = RotatingFileHandler(log_filename, maxBytes=max_size, backupCount=file_count)
-	handler.setFormatter(formatter)
+		# //// Neoffice — one handler per bench log for the process (#3833)
+		handler = _file_handler(log_filename, formatter, max_size, file_count, with_more_info, keep_open=True)
 	logger.addHandler(handler)
 
 	if site and not stream_only:
 		sitelog_filename = os.path.join(site, "logs", logfile)
-		site_handler = RotatingFileHandler(sitelog_filename, maxBytes=max_size, backupCount=file_count)
-		site_handler.setFormatter(formatter)
+		# //// Neoffice — a site's log is opened to write a line, closed after it (#3833)
+		site_handler = _file_handler(
+			sitelog_filename, formatter, max_size, file_count, False, keep_open=False
+		)
 		logger.addHandler(site_handler)
-
-	if with_more_info:
-		handler.addFilter(SiteContextFilter())
+	# //// Neoffice ▲▲▲
 
 	if filter:
 		logger.addFilter(filter)
@@ -85,6 +94,45 @@ def get_logger(
 	frappe.loggers[logger_name] = logger
 
 	return logger
+
+
+# //// Neoffice ▼▼▼ — added (neoffice-maintenance#3833), see get_logger.
+_file_handlers: dict[tuple, logging.Handler] = {}
+
+
+class _LineAtATimeFileHandler(RotatingFileHandler):
+	"""A rotating file handler that opens its file to write a line and closes it after: a process that serves
+	hundreds of sites keeps no descriptor per site. emit() runs under the handler's lock (Handler.handle)."""
+
+	def emit(self, record):
+		try:
+			super().emit(record)
+		finally:
+			if self.stream:
+				self.stream.close()
+				self.stream = None
+
+
+def _file_handler(filename, formatter, max_size, file_count, with_more_info, *, keep_open):
+	"""The handler of `filename` for this process, made once: every logger that writes to the same file shares it.
+
+	No lock (a lock held by another thread at a fork would block the child): two threads may both make one, the
+	dictionary keeps the first, and the other, which never opened its file (delay), is closed."""
+	key = (os.path.abspath(filename), max_size, file_count, with_more_info, keep_open, formatter._fmt)
+	handler = _file_handlers.get(key)
+	if handler is None:
+		kind = RotatingFileHandler if keep_open else _LineAtATimeFileHandler
+		made = kind(filename, maxBytes=max_size, backupCount=file_count, delay=True)
+		made.setFormatter(formatter)
+		if with_more_info:
+			made.addFilter(SiteContextFilter())
+		handler = _file_handlers.setdefault(key, made)
+		if handler is not made:
+			made.close()
+	return handler
+
+
+# //// Neoffice ▲▲▲
 
 
 class SiteContextFilter(logging.Filter):
