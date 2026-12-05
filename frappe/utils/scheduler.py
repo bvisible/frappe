@@ -198,7 +198,14 @@ def schedule_jobs_based_on_activity(check_time=None):
 def is_dormant(check_time=None):
 	from frappe.utils.frappecloud import on_frappecloud
 
-	if frappe.conf.developer_mode or not on_frappecloud():
+	# //// Neoffice — neoffice-maintenance#3855: upstream lets a site fall asleep on Frappe Cloud only. A Go
+	# multi-site bench carries 150+ sites, and one nobody opened for `dormant_days` (System Settings) still ran
+	# every scheduled job at each scheduler tick. That bench sets `neoffice_dormant_sites: 1` in its
+	# common_site_config: such a site then runs its jobs once a day (110 asleep sites cost 3 ms each per tick,
+	# nothing at night; measured 2026-12-04). Key absent, as on every other instance: same as upstream.
+	if frappe.conf.developer_mode or not (
+		on_frappecloud() or cint(frappe.conf.get("neoffice_dormant_sites"))
+	):
 		return False
 
 	threshold = cint(frappe.get_system_settings("dormant_days")) * 86400
