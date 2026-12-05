@@ -144,7 +144,20 @@ def get_pdf(html, options=None, output: PdfWriter | None = None, smart_shrinking
 
 	try:
 		# Set filename property to false, so no file is actually created
-		filedata = pdfkit.from_string(html, options=options or {}, verbose=True)
+		# //// Neoffice — neoffice-maintenance#3827: wkhtmltopdf loads the site and public servers only, through a
+		# //// proxy that checks every connection it opens (frappe/utils/pdf_network_guard.py). A frame it may
+		# //// not load fails the render, as an unreachable frame always did: the person reads which address.
+		from frappe.utils.pdf_network_guard import guarded_proxy
+
+		with guarded_proxy() as guard:
+			try:
+				filedata = pdfkit.from_string(
+					html, options={**(options or {}), "proxy": guard.url}, verbose=True
+				)
+			except OSError as error:
+				if not any(name in str(error) for name in PDF_CONTENT_ERRORS):
+					guard.throw_if_refused()
+				raise
 
 		# create in-memory binary streams from filedata and create a PdfReader object
 		reader = PdfReader(io.BytesIO(filedata))

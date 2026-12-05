@@ -10,6 +10,7 @@ as local. So:
 
 - http or https only, with a server name;
 - every address the name leads to must be public: one private answer among public ones is enough to refuse;
+  an address of the server's own interfaces is not public, even when the Internet reaches it;
 - the connection goes to an address checked at the moment it is made, for each redirect too: a name that answers
   public first and private the second time ("DNS rebinding") gets nothing;
 - no proxy, from the environment or given: a proxy resolves the name itself, past the check.
@@ -20,8 +21,10 @@ frappe.utils.get_request_session(). Model: the theme's calendar reader (neoffice
 
 import ipaddress
 import socket
+import time
 from urllib.parse import urlsplit
 
+import psutil
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3.connection import HTTPConnection, HTTPSConnection
@@ -51,6 +54,27 @@ _NEVER_PUBLIC = tuple(
 )
 
 
+_server_addresses_read: dict = {}
+
+
+def server_addresses() -> frozenset:
+	"""The addresses of this server's own network interfaces, public ones included (read every five minutes).
+
+	A request to one of them reaches the server itself: a service that listens on every interface answers it,
+	past a firewall that filters only what comes from outside."""
+	if "at" not in _server_addresses_read or time.monotonic() - _server_addresses_read["at"] > 300:
+		found = set()
+		for items in psutil.net_if_addrs().values():
+			for item in items:
+				if item.family in (socket.AF_INET, socket.AF_INET6):
+					try:
+						found.add(ipaddress.ip_address(item.address.split("%", 1)[0]))
+					except ValueError:
+						continue
+		_server_addresses_read.update(at=time.monotonic(), addresses=frozenset(found))
+	return _server_addresses_read["addresses"]
+
+
 class NonPublicAddressError(frappe.ValidationError):
 	"""The address does not lead to a public server: nothing was sent to it."""
 
@@ -64,6 +88,8 @@ def is_public_address(text: str) -> bool:
 		return False
 	if address.version == 6 and address.ipv4_mapped is not None:
 		address = address.ipv4_mapped
+	if address in server_addresses():
+		return False
 	if (
 		address.is_loopback
 		or address.is_private

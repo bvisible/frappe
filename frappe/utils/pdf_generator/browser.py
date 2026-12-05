@@ -144,8 +144,22 @@ class Browser:
 		self.create_browser_context()
 
 	def create_browser_context(self):
+		# //// Neoffice — neoffice-maintenance#3827: this render's requests go through a proxy that lets the site
+		# //// and public servers through only (frappe/utils/pdf_network_guard.py): page.py serves the site's files
+		# //// from disk and lets every other request go on, a frame's ones when the page closes. "<-loopback>"
+		# //// removes Chromium's implicit bypass of loopback addresses. The guard is stopped in close().
+		from frappe.utils.pdf_network_guard import start_guard
+
+		self.network_guard = start_guard()
 		# create browser context
-		result, error = self.session.send("Target.createBrowserContext", {"disposeOnDetach": True})
+		result, error = self.session.send(
+			"Target.createBrowserContext",
+			{
+				"disposeOnDetach": True,
+				"proxyServer": self.network_guard.url,
+				"proxyBypassList": "<-loopback>",
+			},
+		)
 		if error:
 			frappe.log_error(title="Error creating browser context:", message=f"{error}")
 		self.browser_context_id = result["browserContextId"]
@@ -522,6 +536,10 @@ class Browser:
 		# //// (self.session is None) or the socket is already dead. A raise here would mask
 		# //// the real exception and, worse, skip the disconnect that releases the FD —
 		# //// the CLOSE-WAIT sockets that grew the workers to 415 MB there.
+		# //// Neoffice — neoffice-maintenance#3827: stop the guard of this render's requests (create_browser_context)
+		guard, self.network_guard = getattr(self, "network_guard", None), None
+		if guard:
+			guard.stop()
 		if not self.session:
 			return
 		try:
