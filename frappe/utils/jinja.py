@@ -8,9 +8,11 @@ import frappe
 def get_jenv(*, restrict_globals=None):
 	from frappe.utils.safe_exec import (
 		UNSAFE_ATTRIBUTES,
+		SafeDoc,  # //// Neoffice — neoffice-maintenance#3807, see below
 		get_safe_globals,
 		is_render_exec_enabled,
 		render_safe_globals,
+		safe_render_template,  # //// Neoffice — neoffice-maintenance#3807, see below
 	)
 
 	if restrict_globals is None:
@@ -31,6 +33,15 @@ def get_jenv(*, restrict_globals=None):
 
 				return super().is_safe_attribute(obj, attr, *args, **kwargs)
 
+			# //// Neoffice — neoffice-maintenance#3807: the restricted set reads a document as a dict (SafeDoc). Jinja looks
+			# //// for an attribute first, so `doc.items` gave dict.items, not the document's child table "items" that a
+			# //// Document gives: `{% for row in frappe.get_doc(...).items %}` broke a print format. A field of the
+			# //// document wins over a dict method of the same name, as on the Document.
+			def getattr(self, obj, attribute):
+				if isinstance(obj, SafeDoc) and attribute in _DICT_METHODS and attribute in obj:
+					return dict.__getitem__(obj, attribute)
+				return super().getattr(obj, attribute)
+
 		# frappe will be loaded last, so app templates will get precedence
 		jenv = FrappeSandboxedEnvironment(loader=get_jloader(), undefined=DebugUndefined)
 		set_filters(jenv)
@@ -39,6 +50,12 @@ def get_jenv(*, restrict_globals=None):
 			jenv.globals.update(render_safe_globals())
 		else:
 			jenv.globals.update(get_safe_globals())
+			# //// Neoffice — neoffice-maintenance#3807: a string that a shipped template hands to render_template
+			# //// is written in the site (an HTML field's options, a letter head, a print heading, a field template,
+			# //// the header of a layout). It renders with the restricted set, the one upstream develop gives every
+			# //// template (2fe6f280e5): it reads, it never writes in the database nor calls an address. A path still
+			# //// renders the file it names, as shipped.
+			jenv.globals["frappe"]["render_template"] = safe_render_template
 
 		methods, filters = get_jinja_hooks()
 		jenv.globals.update(methods or {})
@@ -47,6 +64,11 @@ def get_jenv(*, restrict_globals=None):
 		setattr(frappe.local, local_key, jenv)
 
 	return getattr(frappe.local, local_key, None)
+
+
+# //// Neoffice ▼▼▼ — added (neoffice-maintenance#3807), see get_jenv: the names a document's field shares with dict
+_DICT_METHODS = frozenset(name for name in dir(dict) if not name.startswith("_"))
+# //// Neoffice ▲▲▲
 
 
 def get_template(path):

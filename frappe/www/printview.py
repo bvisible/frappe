@@ -176,6 +176,12 @@ def get_rendered_template(
 		doc.absolute_value = print_format.absolute_value
 
 		def get_template_from_string():
+			# //// Neoffice — neoffice-maintenance#3807: a print format written in the site (not shipped by an app:
+			# //// only a developer can save a standard one) renders with the restricted set. With the full one, its
+			# //// Jinja wrote in the database outside the document's rights. A shipped format keeps the full set.
+			if print_format.standard != "Yes":
+				restricted = frappe.get_jenv(restrict_globals=True)
+				return restricted.from_string(get_print_format(doc.doctype, print_format))
 			return jenv.from_string(get_print_format(doc.doctype, print_format))
 
 		template = None
@@ -216,7 +222,10 @@ def get_rendered_template(
 	letter_head = frappe._dict(get_letter_head(doc, no_letterhead, letterhead) or {})
 
 	if letter_head.content:
-		letter_head.content = frappe.utils.jinja.render_template(letter_head.content, {"doc": doc.as_dict()})
+		# //// Neoffice — neoffice-maintenance#3807: a letter head is written in the site: the restricted set
+		letter_head.content = frappe.utils.jinja.render_template(
+			letter_head.content, {"doc": doc.as_dict()}, restrict_globals=True
+		)
 		if letter_head.header_script:
 			letter_head.content += f"""
 				<script>
@@ -225,7 +234,10 @@ def get_rendered_template(
 			"""
 
 	if letter_head.footer:
-		letter_head.footer = frappe.utils.jinja.render_template(letter_head.footer, {"doc": doc.as_dict()})
+		# //// Neoffice — neoffice-maintenance#3807: a letter head is written in the site: the restricted set
+		letter_head.footer = frappe.utils.jinja.render_template(
+			letter_head.footer, {"doc": doc.as_dict()}, restrict_globals=True
+		)
 		if letter_head.footer_script:
 			letter_head.footer += f"""
 				<script>

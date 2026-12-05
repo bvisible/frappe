@@ -127,4 +127,6 @@ class WebTemplate(Document):
 		values.update({"values": values})
 		template = self.get_template(self.standard)
 
-		return frappe.render_template(template, values)
+		# //// Neoffice — neoffice-maintenance#3807: a web template written in the site renders with the
+		# //// restricted set; a standard one is the app's file and keeps the default.
+		return frappe.render_template(template, values, restrict_globals=None if self.standard else True)

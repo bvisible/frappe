@@ -242,7 +242,8 @@ class Newsletter(WebsiteGenerator):
 		if self.content_type == "HTML":
 			message = self.message_html
 
-		html = frappe.render_template(message, {"doc": self.as_dict()})
+		# //// Neoffice — neoffice-maintenance#3807: a newsletter is written in the site: the restricted set
+		html = frappe.render_template(message, {"doc": self.as_dict()}, restrict_globals=True)
 
 		return self.add_source(html, medium=medium)
 
@@ -341,7 +342,8 @@ def subscribe(email, email_group=None):
 		args = {"email": email, "confirmation_url": confirm_subscription_url, "email_group": email_group}
 		email_template = frappe.get_doc("Email Template", email_confirmation_template)
 		email_subject = email_template.subject
-		content = frappe.render_template(email_template.response, args)
+		# //// Neoffice — neoffice-maintenance#3807: an email template is written in the site: the restricted set
+		content = frappe.render_template(email_template.response, args, restrict_globals=True)
 	else:
 		email_subject = _("Confirm Your Email")
 		translatable_content = (

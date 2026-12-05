@@ -219,7 +219,8 @@ class PrintFormatGenerator:
 		for key in margin_texts:
 			text = layout.get("text_" + key)
 			if text and "{{" in text:
-				layout["text_" + key] = frappe.render_template(text, self.context)
+				# //// Neoffice — neoffice-maintenance#3807: a layout's text is written in the site: the restricted set
+				layout["text_" + key] = frappe.render_template(text, self.context, restrict_globals=True)
 
 		return layout
 

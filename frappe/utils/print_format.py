@@ -366,14 +366,16 @@ def render_letterhead_for_print(letterhead: str | None = None, doc: dict | str |
 
 	# Jinja branches can leave a tag open; unbalanced, the PDF parser folds the report body into the header.
 	if letter_head.content:
-		header = render_template(letter_head.content, {"doc": context_doc})
+		# //// Neoffice — neoffice-maintenance#3807: a letter head is written in the site: the restricted set
+		header = render_template(letter_head.content, {"doc": context_doc}, restrict_globals=True)
 		header = str(BeautifulSoup(header, "html.parser"))
 		if letter_head.header_script:
 			header += f"\n<script>\n{letter_head.header_script}\n</script>\n"
 		rendered["header"] = header
 
 	if letter_head.footer:
-		footer = render_template(letter_head.footer, {"doc": context_doc})
+		# //// Neoffice — neoffice-maintenance#3807: a letter head is written in the site: the restricted set
+		footer = render_template(letter_head.footer, {"doc": context_doc}, restrict_globals=True)
 		footer = str(BeautifulSoup(footer, "html.parser"))
 		if letter_head.footer_script:
 			footer += f"\n<script>\n{letter_head.footer_script}\n</script>\n"
