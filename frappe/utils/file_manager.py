@@ -240,8 +240,14 @@ def write_file(content, fname, is_private=0):
 	# write the file
 	if isinstance(content, str):
 		content = content.encode()
-	with open(os.path.join(file_path.encode("utf-8"), fname.encode("utf-8")), "wb+") as f:
-		f.write(content)
+	# //// Neoffice — neoffice-maintenance#3828: a full disk or quota stops with a message, not an HTTP 500,
+	# //// and leaves no partial file (frappe/core/doctype/file/storage_full.py)
+	from frappe.core.doctype.file.storage_full import stop_when_storage_is_full
+
+	target = os.path.join(file_path.encode("utf-8"), fname.encode("utf-8"))
+	with stop_when_storage_is_full(target, len(content)):
+		with open(target, "wb+") as f:
+			f.write(content)
 
 	return get_files_path(fname, is_private=is_private)
 

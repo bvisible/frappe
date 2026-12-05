@@ -1072,9 +1072,16 @@ class File(Document):
 		if isinstance(self._content, str):
 			self._content = self._content.encode()
 		self.check_content()
-		with open(file_path, "wb+") as f:
-			f.write(self._content)
-			os.fsync(f.fileno())
+		# //// Neoffice — neoffice-maintenance#3828: a full disk or quota stops the upload with a message, not an
+		# //// HTTP 500, and leaves no partial file; a file rewritten in place gets its content back when the
+		# //// request rolls back (storage_full.py).
+		from frappe.core.doctype.file.storage_full import stop_when_storage_is_full
+
+		restore = self.on_rollback if self.flags.original_content else None
+		with stop_when_storage_is_full(file_path, len(self._content), after_rollback=restore):
+			with open(file_path, "wb+") as f:
+				f.write(self._content)
+				os.fsync(f.fileno())
 
 		frappe.db.after_rollback.add(self.on_rollback)
 
