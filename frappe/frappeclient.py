@@ -35,6 +35,7 @@ class FrappeClient:
 		api_key=None,
 		api_secret=None,
 		frappe_authorization_source=None,
+		public_only=False,  # //// Neoffice — neoffice-maintenance#3809, see below
 	):
 		import requests
 
@@ -43,7 +44,14 @@ class FrappeClient:
 			"content-type": "application/x-www-form-urlencoded",
 		}
 		self.verify = verify
-		self.session = requests.session()
+		# //// Neoffice — neoffice-maintenance#3809: public_only=True when a site's content gives the address (the
+		# //// client a server script gets): it reaches public servers only, checked when the connection is made.
+		if public_only:
+			from frappe.utils.public_request import public_session
+
+			self.session = public_session()
+		else:
+			self.session = requests.session()
 		self.url = url
 		self.api_key = api_key
 		self.api_secret = api_secret

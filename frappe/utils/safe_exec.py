@@ -393,7 +393,33 @@ def make_safe_get_request(url: str, **kwargs):
 		if not addr.is_global:
 			frappe.throw("Requests to internal network addresses are not permitted")
 
+	# //// Neoffice — neoffice-maintenance#3809: the check above resolved the name once and the request resolved
+	# //// it again: a name that answers public first and private next (DNS rebinding) passed. The request now
+	# //// connects to an address checked when the connection is made, and the caller cannot turn that off.
+	kwargs["public_only"] = True
 	return frappe.integrations.utils.make_get_request(url, **kwargs)
+
+
+# //// Neoffice ▼▼▼ neoffice-maintenance#3809: what a server script or a template calls reaches a public server
+# //// only (frappe/utils/public_request.py), and the script cannot turn that off.
+def _public_only_request(method):
+	def request(url, **kwargs):
+		kwargs["public_only"] = True
+		return frappe.integrations.utils.make_request(method, url, **kwargs)
+
+	request.__name__ = request.__qualname__ = f"make_{method.lower()}_request"
+	return request
+
+
+class PublicOnlyFrappeClient(FrappeClient):
+	"""The FrappeClient a server script gets: it reaches public servers only."""
+
+	def __init__(self, *args, **kwargs):
+		kwargs["public_only"] = True
+		super().__init__(*args, **kwargs)
+
+
+# ▲▲▲
 
 
 def render_safe_globals():
@@ -545,11 +571,12 @@ def exec_safe_globals():
 			sendmail=frappe.sendmail,
 			get_print=frappe.get_print,
 			attach_print=frappe.attach_print,
-			make_get_request=frappe.integrations.utils.make_get_request,
-			make_post_request=frappe.integrations.utils.make_post_request,
-			make_put_request=frappe.integrations.utils.make_put_request,
-			make_patch_request=frappe.integrations.utils.make_patch_request,
-			make_delete_request=frappe.integrations.utils.make_delete_request,
+			# //// Neoffice — neoffice-maintenance#3809: a public server only, see _public_only_request
+			make_get_request=_public_only_request("GET"),
+			make_post_request=_public_only_request("POST"),
+			make_put_request=_public_only_request("PUT"),
+			make_patch_request=_public_only_request("PATCH"),
+			make_delete_request=_public_only_request("DELETE"),
 			log_error=frappe.log_error,
 			get_list=frappe.get_list,
 			get_all=frappe.get_all,
@@ -579,7 +606,7 @@ def exec_safe_globals():
 	out.update(
 		NamespaceDict(
 			run_script=run_script,
-			FrappeClient=FrappeClient,
+			FrappeClient=PublicOnlyFrappeClient,  # //// Neoffice — neoffice-maintenance#3809
 			get_visible_columns=get_visible_columns,
 		)
 	)

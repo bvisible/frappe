@@ -121,7 +121,15 @@ def get_web_image(file_url: str) -> tuple["ImageFile", str, str]:
 	from PIL import Image
 
 	file_url = frappe.utils.get_url(file_url)
-	r = requests.get(file_url, stream=True)
+	# //// Neoffice ▼▼▼ neoffice-maintenance#3809: a File's address is the site's content. The site's own public
+	# //// file is read from the disk (its name leads to loopback on the server); any other address is read
+	# //// from a public server only, checked when the connection is made, and within a time limit.
+	if own_file := _own_public_file(file_url):
+		return get_local_image(own_file)
+	from frappe.utils.public_request import public_session
+
+	r = public_session().get(file_url, stream=True, timeout=(10, 60))
+	# ▲▲▲
 	try:
 		r.raise_for_status()
 	except requests.exceptions.HTTPError as e:
@@ -148,6 +156,24 @@ def get_web_image(file_url: str) -> tuple["ImageFile", str, str]:
 	filename = "/files/" + strip(unquote(filename))
 
 	return image, filename, extn
+
+
+# //// Neoffice ▼▼▼ neoffice-maintenance#3809: see get_web_image
+def _own_public_file(url: str) -> str | None:
+	"""The /files/ path of this site's public file that `url` names, if it is on the disk, else None."""
+	import posixpath
+	from urllib.parse import urlsplit
+
+	parts = urlsplit(url)
+	if not parts.hostname or parts.query or parts.hostname != urlsplit(frappe.utils.get_url()).hostname:
+		return None
+	path = posixpath.normpath(unquote(parts.path))
+	if not path.startswith("/files/") or not os.path.isfile(frappe.get_site_path("public", path.lstrip("/"))):
+		return None
+	return path
+
+
+# ▲▲▲
 
 
 def delete_file(path: str) -> None:

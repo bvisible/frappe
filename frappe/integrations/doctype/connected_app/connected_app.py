@@ -53,7 +53,11 @@ class ConnectedApp(Document):
 		self.check_permission("write")
 		if not self.openid_configuration:
 			frappe.throw(_("Please enter OpenID Configuration URL"))
-		return make_get_request(self.openid_configuration)
+		# //// Neoffice — neoffice-maintenance#3809: the address is written in the site: a public server only
+		from frappe.utils.public_request import check_public_url
+
+		check_public_url(self.openid_configuration)
+		return make_get_request(self.openid_configuration, public_only=True)
 
 	def validate(self):
 		base_url = frappe.utils.get_url()

@@ -829,6 +829,8 @@ class File(Document):
 	) -> str:
 		from requests.exceptions import HTTPError, SSLError
 
+		from frappe.utils.public_request import NonPublicAddressError  # //// Neoffice — #3809, see below
+
 		if not self.file_url:
 			return
 
@@ -837,7 +839,8 @@ class File(Document):
 				image, filename, extn = get_local_image(self.file_url)
 			else:
 				image, filename, extn = get_web_image(self.file_url)
-		except (HTTPError, SSLError, OSError, TypeError):
+		# //// Neoffice — neoffice-maintenance#3809: an address that does not lead to a public server is not read
+		except (HTTPError, SSLError, OSError, TypeError, NonPublicAddressError):
 			return
 
 		size = width, height

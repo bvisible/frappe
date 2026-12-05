@@ -7,15 +7,20 @@ from urllib.parse import parse_qs
 
 import frappe
 from frappe.utils import get_request_session
+from frappe.utils.public_request import public_session  # //// Neoffice — neoffice-maintenance#3809
 
 
-def make_request(method, url, auth=None, headers=None, data=None, json=None, params=None):
+# //// Neoffice — neoffice-maintenance#3809: public_only=True when the address comes from a site's content (a
+# //// server script, a template, a Connected App): a public server only, checked when the connection is made.
+# //// Code that calls an address it chose itself keeps the default.
+def make_request(method, url, auth=None, headers=None, data=None, json=None, params=None, public_only=False):
 	auth = auth or ""
 	data = data or {}
 	headers = headers or {}
 
 	try:
-		s = get_request_session()
+		# //// Neoffice — neoffice-maintenance#3809, see above
+		s = public_session(max_retries=5) if public_only else get_request_session()
 		response = frappe.flags.integration_request = s.request(
 			method, url, data=data, auth=auth, headers=headers, json=json, params=params
 		)

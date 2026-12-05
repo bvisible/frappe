@@ -3,8 +3,7 @@
 
 import json
 
-import requests
-
+# //// Neoffice — neoffice-maintenance#3809: requests is no longer called here (public_session, below)
 import frappe
 from frappe import _
 from frappe.model.document import Document
@@ -57,7 +56,14 @@ def send_slack_message(webhook_url, message, reference_doctype, reference_name):
 		}
 		data["attachments"].append(link_to_doc)
 
-	r = requests.post(slack_url, data=json.dumps(data))
+	# //// Neoffice — neoffice-maintenance#3809: the hook's address is written in the site: a public server only
+	from frappe.utils.public_request import NonPublicAddressError, public_session
+
+	try:
+		r = public_session().post(slack_url, data=json.dumps(data))
+	except NonPublicAddressError:
+		frappe.log_error(_("Slack Webhook Error"), frappe.get_traceback())
+		return "error"
 
 	if not r.ok:
 		message = error_messages.get(r.status_code, r.status_code)
