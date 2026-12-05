@@ -35513,3 +35513,36 @@ msgstr "Drücken Sie die Schaltfläche, um die App zu öffnen und sich anzumelde
 #: frappe/www/login-link.html
 msgid "The app does not open, or this is not the phone where you asked? Type the code from the email in the app."
 msgstr "Die App öffnet sich nicht, oder ist dies nicht das Telefon, für das Sie es angefordert haben? Geben Sie den Code aus der E-Mail in der App ein."
+
+# //// Neoffice — neoffice-maintenance#3809, #3827, #3828: the messages of our own code (outbound requests, prints, a full disk)
+#: frappe/utils/public_request.py
+msgid "The address {0} does not lead to a public server."
+msgstr "Die Adresse {0} führt nicht zu einem öffentlichen Server."
+
+#: frappe/utils/public_request.py
+msgid "The address is not valid."
+msgstr "Die Adresse ist nicht gültig."
+
+#: frappe/utils/public_request.py
+msgid "Only an http or https address with a server name can be called."
+msgstr "Aufgerufen werden kann nur eine http- oder https-Adresse mit einem Servernamen."
+
+#: frappe/utils/public_request.py
+msgid "A request to an address written in the site does not go through a proxy."
+msgstr "Eine Anfrage an eine in der Website hinterlegte Adresse läuft nicht über einen Proxy."
+
+#: frappe/utils/pdf_network_guard.py
+msgid "This print cites {0}, which is neither this site nor a public server, so it is not loaded. Remove it from the print format, the letter head or the document."
+msgstr "Dieser Druck verweist auf {0}. Das ist weder diese Website noch ein öffentlicher Server, daher wird diese Adresse nicht geladen. Entfernen Sie sie aus dem Druckformat, dem Briefkopf oder dem Dokument."
+
+#: frappe/utils/pdf_network_guard.py
+msgid "Address not loaded"
+msgstr "Adresse nicht geladen"
+
+#: frappe/core/doctype/file/storage_full.py
+msgid "There is no space left to store this file. Delete files you no longer need, or ask your administrator for more space."
+msgstr "Es ist kein Speicherplatz mehr frei, um diese Datei zu speichern. Löschen Sie Dateien, die Sie nicht mehr brauchen, oder bitten Sie Ihren Administrator um mehr Speicherplatz."
+
+#: frappe/core/doctype/file/storage_full.py
+msgid "Storage full"
+msgstr "Speicher voll"

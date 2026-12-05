@@ -37382,3 +37382,36 @@ msgstr "{0} résultats trouvés"
 #: frappe/public/js/frappe/form/controls/link.js
 msgid "{0}, list item {1} of {2}"
 msgstr "{0}, élément {1} sur {2} de la liste"
+
+# //// Neoffice — neoffice-maintenance#3809, #3827, #3828: the messages of our own code (outbound requests, prints, a full disk)
+#: frappe/utils/public_request.py
+msgid "The address {0} does not lead to a public server."
+msgstr "L'adresse {0} ne mène pas à un serveur public."
+
+#: frappe/utils/public_request.py
+msgid "The address is not valid."
+msgstr "L'adresse n'est pas valide."
+
+#: frappe/utils/public_request.py
+msgid "Only an http or https address with a server name can be called."
+msgstr "Seule une adresse http ou https avec un nom de serveur peut être appelée."
+
+#: frappe/utils/public_request.py
+msgid "A request to an address written in the site does not go through a proxy."
+msgstr "Une requête vers une adresse indiquée dans le site ne passe pas par un proxy."
+
+#: frappe/utils/pdf_network_guard.py
+msgid "This print cites {0}, which is neither this site nor a public server, so it is not loaded. Remove it from the print format, the letter head or the document."
+msgstr "Cette impression cite {0}, qui n'est ni ce site ni un serveur public : cette adresse n'est donc pas chargée. Retirez-la du format d'impression, de l'en-tête ou du document."
+
+#: frappe/utils/pdf_network_guard.py
+msgid "Address not loaded"
+msgstr "Adresse non chargée"
+
+#: frappe/core/doctype/file/storage_full.py
+msgid "There is no space left to store this file. Delete files you no longer need, or ask your administrator for more space."
+msgstr "Il n'y a plus de place pour enregistrer ce fichier. Supprimez les fichiers dont vous n'avez plus besoin, ou demandez davantage d'espace à votre administrateur."
+
+#: frappe/core/doctype/file/storage_full.py
+msgid "Storage full"
+msgstr "Espace de stockage plein"

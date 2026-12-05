@@ -35509,3 +35509,36 @@ msgstr "Prema il pulsante per aprire l'app e accedere."
 #: frappe/www/login-link.html
 msgid "The app does not open, or this is not the phone where you asked? Type the code from the email in the app."
 msgstr "L'app non si apre, oppure non è il telefono su cui ha richiesto l'accesso? Inserisca il codice ricevuto via e-mail nell'app."
+
+# //// Neoffice — neoffice-maintenance#3809, #3827, #3828: the messages of our own code (outbound requests, prints, a full disk)
+#: frappe/utils/public_request.py
+msgid "The address {0} does not lead to a public server."
+msgstr "L'indirizzo {0} non conduce a un server pubblico."
+
+#: frappe/utils/public_request.py
+msgid "The address is not valid."
+msgstr "L'indirizzo non è valido."
+
+#: frappe/utils/public_request.py
+msgid "Only an http or https address with a server name can be called."
+msgstr "È possibile chiamare solo un indirizzo http o https con un nome di server."
+
+#: frappe/utils/public_request.py
+msgid "A request to an address written in the site does not go through a proxy."
+msgstr "Una richiesta a un indirizzo indicato nel sito non passa da un proxy."
+
+#: frappe/utils/pdf_network_guard.py
+msgid "This print cites {0}, which is neither this site nor a public server, so it is not loaded. Remove it from the print format, the letter head or the document."
+msgstr "Questa stampa cita {0}, che non è questo sito né un server pubblico, quindi non viene caricato. Rimuova l'indirizzo dal formato di stampa, dall'intestazione o dal documento."
+
+#: frappe/utils/pdf_network_guard.py
+msgid "Address not loaded"
+msgstr "Indirizzo non caricato"
+
+#: frappe/core/doctype/file/storage_full.py
+msgid "There is no space left to store this file. Delete files you no longer need, or ask your administrator for more space."
+msgstr "Non c'è più spazio per salvare questo file. Elimini i file che non servono più, oppure chieda all'amministratore più spazio."
+
+#: frappe/core/doctype/file/storage_full.py
+msgid "Storage full"
+msgstr "Spazio di archiviazione pieno"
