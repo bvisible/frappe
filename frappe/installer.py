@@ -613,8 +613,7 @@ def make_site_config(
 			if db_port:
 				site_config["db_port"] = db_port
 
-		with open(site_file, "w") as f:
-			f.write(json.dumps(site_config, indent=1, sort_keys=True))
+		_write_config_atomically(site_file, site_config)  # //// Neoffice — neoffice-maintenance#3805
 
 
 def update_site_config(key, value, validate=True, site_config_path=None):
@@ -653,11 +652,44 @@ def _update_config_file(key: str, value, config_file: str):
 	else:
 		site_config[key] = value
 
-	with open(config_file, "w") as f:
-		f.write(json.dumps(site_config, indent=1, sort_keys=True))
+	_write_config_atomically(config_file, site_config)  # //// Neoffice — neoffice-maintenance#3805
 
 	if hasattr(frappe.local, "conf"):
 		frappe.local.conf[key] = value
+
+
+# //// Neoffice — added function (neoffice-maintenance#3805), used by _update_config_file and make_site_config.
+def _write_config_atomically(config_file: str, config: dict) -> None:
+	"""Write `config` to `config_file` so that a reader never sees it half written.
+
+	open(..., "w") truncated the file, then wrote it: a request or a job that read it in between got an empty or cut
+	JSON and went on without db_name (a 404, or a worker without fork broken for every site, #3804). The new text
+	goes to a temporary file of the same folder, reaches the disk, then replaces the file in one rename (atomic on
+	POSIX). A symbolic link is followed, the file keeps its mode, and a failed write leaves the old file whole."""
+	import secrets
+	import stat
+
+	target = os.path.realpath(config_file)
+	temporary = os.path.join(
+		os.path.dirname(target), f".{os.path.basename(target)}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
+	)
+	try:
+		mode = stat.S_IMODE(os.stat(target).st_mode)
+	except FileNotFoundError:
+		mode = None  # a new file: the mode open(..., "w") would give, 0o666 less the umask
+	descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+	try:
+		with os.fdopen(descriptor, "w") as f:
+			f.write(json.dumps(config, indent=1, sort_keys=True))
+			f.flush()
+			os.fsync(f.fileno())
+		if mode is not None:
+			os.chmod(temporary, mode)
+		os.replace(temporary, target)
+	except BaseException:
+		with suppress(FileNotFoundError):
+			os.remove(temporary)
+		raise
 
 
 def get_site_config_path():

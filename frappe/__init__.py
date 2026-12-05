@@ -345,11 +345,8 @@ def get_site_config(sites_path: str | None = None, site_path: str | None = None)
 	if site_path:
 		site_config = os.path.join(site_path, "site_config.json")
 		if os.path.exists(site_config):
-			try:
-				config.update(get_file_json(site_config))
-			except Exception as error:
-				click.secho(f"{local.site}/site_config.json is invalid", fg="red")
-				print(error)
+			# //// Neoffice — read once more, then raised: no configuration without it (neoffice-maintenance#3805)
+			config.update(_read_config_json(site_config, f"{local.site}/site_config.json"))
 		elif local.site and not local.flags.new_site:
 			raise IncorrectSitePath(f"{local.site} does not exist")
 
@@ -401,12 +398,31 @@ def get_common_site_config(sites_path: str | None = None) -> dict[str, Any]:
 
 	common_site_config = os.path.join(sites_path, "common_site_config.json")
 	if os.path.exists(common_site_config):
-		try:
-			return _dict(get_file_json(common_site_config))
-		except Exception as error:
-			click.secho("common_site_config.json is invalid", fg="red")
-			print(error)
+		# //// Neoffice — read once more, then raised: no configuration without it (neoffice-maintenance#3805)
+		return _dict(_read_config_json(common_site_config, "common_site_config.json"))
 	return _dict()
+
+
+# //// Neoffice — added function (neoffice-maintenance#3805), used by get_site_config and get_common_site_config.
+def _read_config_json(path: str, label: str) -> dict[str, Any]:
+	"""The JSON of a config file. One that does not parse is read once more a moment later: a writer outside frappe
+	(the bench command, a script) can still rewrite it in place. If it still does not parse, the error is raised.
+
+	Upstream printed « … is invalid » and went on without the file: a site ran without db_name (a 404, a worker
+	without fork broken for every site, #3804), a bench without its common config fell back on the default Redis
+	ports, those of another bench on a shared server."""
+	import time
+
+	try:
+		return get_file_json(path)
+	except Exception:
+		time.sleep(0.1)
+	try:
+		return get_file_json(path)
+	except Exception as error:
+		click.secho(f"{label} is invalid", fg="red")
+		print(error)
+		raise
 
 
 def get_conf(site: str | None = None) -> dict[str, Any]:
