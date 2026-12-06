@@ -861,6 +861,8 @@ class QueueBuilder:
 			email_account=email_account,
 			unsubscribe_link=self.unsubscribe_message(),
 			with_container=self.with_container,
+			# //// Neoffice — tells a person's mail from a rule's (see get_formatted_html)
+			communication=self.communication,
 		)
 
 	def should_include_unsubscribe_link(self):

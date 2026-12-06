@@ -405,6 +405,9 @@ def get_formatted_html(
 	unsubscribe_link: frappe._dict | None = None,
 	sender=None,
 	with_container=False,
+	# //// Neoffice — the Communication the message belongs to: a person's mail and a rule's mail get two looks
+	# //// (neoffice_theme newsletter/email_looks.py). Upstream has no such argument; remove with the Email Design wrapper.
+	communication=None,
 ):
 	email_account = email_account or EmailAccount.find_outgoing(match_by_email=sender)
 
@@ -446,6 +449,9 @@ def get_formatted_html(
 		try:
 			from neoffice_theme.newsletter.api import render_default_email_design
 
+			# //// Neoffice — handed to the theme by flag, not by argument: a theme older or newer than this fork keeps
+			# //// working during a fleet update (no look chosen = the notification look). Reset in the finally below.
+			frappe.flags.nf_email_communication = communication
 			rendered_email = render_default_email_design(
 				content=message,
 				subject=subject,
@@ -461,6 +467,9 @@ def get_formatted_html(
 		except Exception:
 			frappe.log_error("Default email design render failed", frappe.get_traceback())
 			rendered_email = None
+		finally:
+			# //// Neoffice — the flag set above never outlives the render (a later mail of the same worker starts clean)
+			frappe.flags.pop("nf_email_communication", None)
 
 	if rendered_email is None:
 		rendered_email = frappe.get_template("templates/emails/standard.html").render(
@@ -508,6 +517,11 @@ def get_email_html(
 
 def inline_style_in_html(html):
 	"""Convert email.css and html to inline-styled html"""
+	# //// Neoffice — premailer keeps the parsed style sheets AND the compiled CSS selectors in ONE cache of 128 entries
+	# //// (PREMAILER_CACHE_MAXSIZE, read when premailer is first imported). The e-mail style sheets hold more than 130
+	# //// selectors, so every e-mail pushed its own sheets out and parsed 19 kB of CSS again: about 70 of the 92 ms it
+	# //// took (measured on osiris, 06.12.2026: 23 ms with the larger cache). A value set by the process wins. Remove when upstream sizes its cache.
+	os.environ.setdefault("PREMAILER_CACHE_MAXSIZE", "1024")
 	from premailer import Premailer
 
 	from frappe.utils.jinja_globals import bundled_asset
