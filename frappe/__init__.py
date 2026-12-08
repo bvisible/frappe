@@ -992,6 +992,7 @@ def _neoffice_send_after_commit(queue_doc) -> None:
 
 	def send():
 		from frappe.email.doctype.email_queue.email_queue import EmailQueue
+		# //// Neoffice — see the block marker below: send_after check (2b337a90ab "fix(email): a mail asked for later waits for the queue")
 		from frappe.utils import get_datetime, now_datetime
 
 		try:
