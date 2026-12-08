@@ -912,6 +912,18 @@ def has_child_permission(
 		parent_doc = child_doc.parent_doc if hasattr(child_doc, "parent_doc") else None
 		if parent_doc is None:
 			parent_doc = child_doc.parent
+			# //// Neoffice — the database matches a name without regard to case or trailing spaces, so upstream grants a
+			# //// row whose `parent` is not the name of any document, as code comparing it exactly reads it (maintenance#3629).
+			if parent_doc and not parent_meta.issingle:
+				stored = frappe.db.get_value(parent_doctype, parent_doc, "name")
+				if stored is not None and str(stored) != str(parent_doc):
+					push_perm_check_log(
+						_("{0} is not a valid parent DocType for {1}").format(
+							frappe.bold(parent_doctype), frappe.bold(child_doctype)
+						),
+						debug=debug,
+					)
+					return False
 	else:
 		parent_doc = None
 
