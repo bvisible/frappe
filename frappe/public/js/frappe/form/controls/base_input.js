@@ -146,14 +146,7 @@ frappe.ui.form.ControlInput = class ControlInput extends frappe.ui.form.Control 
 		} else {
 			value = this.value || value;
 		}
-		// //// Neoffice — version-15 escapes Data only: what is typed in a multiline field reached the display
-		// //// area as markup (maintenance#3797). A read-only one is not escaped, nor address_display (not read-only
-		// //// on Stock Entry): version-15 keeps the formatted addresses, HTML written by the server, in Small Text.
-		const typed =
-			["Long Text", "Small Text", "Text"].includes(this.df.fieldtype) &&
-			!this.df.read_only &&
-			this.df.fieldname !== "address_display";
-		if (typed || ["Data", "Password", "MultiSelect"].includes(this.df.fieldtype)) {
+		if (this.df.fieldtype === "Data") {
 			value = frappe.utils.escape_html(value);
 		}
 		let doc = this.doc || (this.frm && this.frm.doc);
