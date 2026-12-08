@@ -78,7 +78,9 @@ class HTTPRequest:
 			# //// (`X-Forwarded-For $remote_addr`) the header holds one entry, so a site behind one proxy keeps the
 			# //// same address. neoffice_theme already re-read it this way in before_request, which runs after the
 			# //// login and the session checks done here. (neoffice-maintenance#2296)
-			frappe.local.request_ip = (frappe.get_request_header("X-Forwarded-For").rsplit(",", 1)[-1]).strip()
+			frappe.local.request_ip = (
+				frappe.get_request_header("X-Forwarded-For").rsplit(",", 1)[-1]
+			).strip()
 
 		elif frappe.get_request_header("REMOTE_ADDR"):
 			frappe.local.request_ip = frappe.get_request_header("REMOTE_ADDR")
@@ -119,27 +121,47 @@ class HTTPRequest:
 		):
 			return
 
-		frappe.flags.disable_traceback = True
-		# //// Neoffice — upstream throws here unconditionally. The line was commented out by
-		# //// the very first commit of this fork (4c842a98fc, 2023-10-30, "First change v15")
-		# //// with no reason recorded, so CSRF protection has not existed on the fleet since.
-		# //// Re-arming it fleet-wide in one gesture would break whichever client had been
-		# //// relying on its absence, on every instance at once, with no way back but a
-		# //// deploy. So the throw comes back behind a SITE FLAG, default off:
-		# ////
-		# ////     bench --site <site> set-config neoffice_csrf_enforce true
-		# ////
-		# //// The code ships everywhere refusing nothing; an instance is armed when someone
-		# //// decides it is, and disarmed the same way in seconds if it bites. The
-		# //// observation keeps running in both modes -- what it records when armed is what
-		# //// a user actually hit, which is the only thing worth reading afterwards.
-		# //// Drop the flag and restore the bare throw once the fleet is armed. (#310)
-		_neoffice_observe_csrf_refusal(_neoffice_sent_token)
-		if frappe.conf.get("neoffice_csrf_enforce"):
-			frappe.throw(_("Invalid Request"), frappe.CSRFTokenError)
+		# //// Neoffice — upstream refuses here and now. A request authenticated by an Authorization
+		# //// header (the mobile app, whose native cookie jar adds the WebView's sid; integrations)
+		# //// is not one a foreign page can forge, but its credential is only checked later by
+		# //// validate_auth: the decision waits for it there (neoffice-maintenance#310).
+		if _neoffice_carries_header_credentials():
+			frappe.local.neoffice_csrf_pending = (_neoffice_sent_token,)
+			return
+		_neoffice_refuse_csrf(_neoffice_sent_token)
 
 	def set_lang(self):
 		frappe.local.lang = get_language()
+
+
+# //// Neoffice — added function (no upstream equivalent): the end of validate_csrf_token, shared
+# //// with validate_auth.
+def _neoffice_refuse_csrf(sent_token) -> None:
+	frappe.flags.disable_traceback = True
+	# //// Neoffice — upstream throws here unconditionally. The line was commented out by
+	# //// the very first commit of this fork (4c842a98fc, 2023-10-30, "First change v15")
+	# //// with no reason recorded, so CSRF protection has not existed on the fleet since.
+	# //// Re-arming it fleet-wide in one gesture would break whichever client had been
+	# //// relying on its absence, on every instance at once, with no way back but a
+	# //// deploy. So the throw comes back behind a SITE FLAG, default off:
+	# ////
+	# ////     bench --site <site> set-config neoffice_csrf_enforce true
+	# ////
+	# //// The code ships everywhere refusing nothing; an instance is armed when someone
+	# //// decides it is, and disarmed the same way in seconds if it bites. The
+	# //// observation keeps running in both modes -- what it records when armed is what
+	# //// a user actually hit, which is the only thing worth reading afterwards.
+	# //// Drop the flag and restore the bare throw once the fleet is armed. (#310)
+	_neoffice_observe_csrf_refusal(sent_token)
+	if frappe.conf.get("neoffice_csrf_enforce"):
+		frappe.throw(_("Invalid Request"), frappe.CSRFTokenError)
+
+
+# //// Neoffice — added function (no upstream equivalent). Bearer and token headers are only sent
+# //// by code that holds the secret. Basic is left out: a browser re-sends it by itself.
+def _neoffice_carries_header_credentials() -> bool:
+	parts = (frappe.get_request_header("Authorization") or "").split(" ")
+	return len(parts) == 2 and parts[0].lower() in ("bearer", "token")
 
 
 # //// Neoffice — added function (no upstream equivalent). Measures what re-arming the
@@ -844,6 +866,8 @@ def validate_auth():
 	"""
 	authorization_header = frappe.get_request_header("Authorization", "").split(" ")
 	user_before_auth = frappe.session.user
+	# //// Neoffice — who the Authorization header proved to be, set by the two validators below (#310)
+	frappe.local.neoffice_header_user = None
 
 	if len(authorization_header) == 2:
 		validate_oauth(authorization_header)
@@ -862,6 +886,14 @@ def validate_auth():
 	# and bearer tokens bypass the user's IP restrictions entirely.
 	if frappe.session.user != user_before_auth and frappe.session.user not in ("", "Guest"):
 		validate_ip_address(frappe.session.user)
+
+	# //// Neoffice — added block: the CSRF decision left open by validate_csrf_token. It is lifted only
+	# //// when the header proved to be the very user the request runs as: a wrong bearer or another
+	# //// user's key beside a session cookie runs as the cookie's user, and is refused as before (#310).
+	if pending := getattr(frappe.local, "neoffice_csrf_pending", None):
+		frappe.local.neoffice_csrf_pending = None
+		if frappe.local.neoffice_header_user != frappe.session.user:
+			_neoffice_refuse_csrf(pending[0])
 
 
 def validate_oauth(authorization_header):
@@ -900,6 +932,7 @@ def validate_oauth(authorization_header):
 		if valid:
 			frappe.set_user(frappe.db.get_value("OAuth Bearer Token", token, "user"))
 			frappe.local.form_dict = form_dict
+			frappe.local.neoffice_header_user = frappe.session.user  # //// Neoffice — see validate_auth
 	# //// Neoffice — upstream catches AttributeError only; widened like LoginManager.__init__ (009d71425d
 	# //// 2026-03-21 "fix: stale cookies fallback to Guest, session coexistence"), so a bearer token that
 	# //// fails validation leaves the request as it was. The commit does not name the error met here.
@@ -957,6 +990,7 @@ def validate_api_key_secret(api_key, api_secret, frappe_authorization_source=Non
 			user = frappe.db.get_value(doctype, docname, "user")
 		if frappe.local.login_manager.user in ("", "Guest"):
 			frappe.set_user(user)
+		frappe.local.neoffice_header_user = user  # //// Neoffice — see validate_auth
 		frappe.local.form_dict = form_dict
 	else:
 		reject_api_key_auth("invalid API secret", user=docname if doctype == "User" else None)
