@@ -8,7 +8,7 @@ from unittest.mock import patch
 import frappe
 from frappe.email.doctype.email_queue.email_queue import EmailQueue
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import set_request
+from frappe.utils import add_to_date, now_datetime, set_request
 
 RECIPIENT = "neoffice-sendmail-2654@example.com"
 
@@ -75,6 +75,18 @@ class TestTheImmediateSendWaitsForTheCommit(FrappeTestCase):
 
 	def test_a_callers_own_now_still_sends_in_place(self):
 		queued = self._sendmail(now=True)
+		self.assertEqual(self.sent, [queued.name])
+
+	def test_a_mail_asked_for_later_waits_for_the_queue(self):
+		# EmailQueue.send() does not read send_after: the forced send has to (neoffice-maintenance#4025)
+		queued = self._sendmail(send_after=add_to_date(now_datetime(), days=1))
+		frappe.db.after_commit.run()
+		self.assertEqual(self.sent, [])
+		self.assertEqual(frappe.db.get_value("Email Queue", queued.name, "status"), "Not Sent")
+
+	def test_a_date_already_passed_does_not_hold_the_mail(self):
+		queued = self._sendmail(send_after=add_to_date(now_datetime(), minutes=-1))
+		frappe.db.after_commit.run()
 		self.assertEqual(self.sent, [queued.name])
 
 	def test_a_get_request_that_queues_a_mail_ends_with_a_commit(self):

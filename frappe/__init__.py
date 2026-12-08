@@ -992,12 +992,20 @@ def _neoffice_send_after_commit(queue_doc) -> None:
 
 	def send():
 		from frappe.email.doctype.email_queue.email_queue import EmailQueue
+		from frappe.utils import get_datetime, now_datetime
 
 		try:
 			# //// Neoffice — gone when the caller went back to a savepoint taken before the sendmail; `db` is the
 			# //// module's proxy, as in the rest of sendmail
 			if db.exists("Email Queue", name):
-				EmailQueue.find(name).send()
+				queued = EmailQueue.find(name)
+				# //// Neoffice — a mail due later is the queue's to send: EmailQueue.send() does not read
+				# //// send_after, so this forced send left at once a mail asked for tomorrow, or one spread over
+				# //// the next minutes (neoffice-maintenance#4025). flush() sends it when it is due.
+				due = getattr(queued, "send_after", None)
+				if due and get_datetime(due) > now_datetime():
+					return
+				queued.send()
 		except Exception:
 			# SendMailContext has left the row "Not Sent" (the flush retries it) or "Error", and committed it;
 			# raising here would fail a request whose work is already committed (#2488)
