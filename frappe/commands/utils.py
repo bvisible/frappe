@@ -876,11 +876,12 @@ def run_tests(
 			case=case,
 		)
 
-		if len(ret.failures) == 0 and len(ret.errors) == 0:
-			ret = 0
-
-		if os.environ.get("CI"):
-			sys.exit(ret)
+		# //// Neoffice — upstream turns a red run into a non-zero exit only when CI is set. Anywhere else
+		# //// (the suites run on the clone of prod.local) a failed run exited 0, and whatever judged it by
+		# //// its status read it as green (maintenance#2881).
+		failed = bool(ret.failures or ret.errors)
+		if failed or os.environ.get("CI"):
+			sys.exit(int(failed))
 
 
 @click.command("run-parallel-tests")

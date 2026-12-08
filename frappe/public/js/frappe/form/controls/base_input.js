@@ -146,7 +146,13 @@ frappe.ui.form.ControlInput = class ControlInput extends frappe.ui.form.Control 
 		} else {
 			value = this.value || value;
 		}
-		if (this.df.fieldtype === "Data") {
+		// //// Neoffice — version-15 escapes Data only: what is typed in a multiline field reached the display
+		// //// area as markup. Same list as upstream version-16 (maintenance#3797).
+		if (
+			["Data", "Long Text", "Small Text", "Text", "Password", "MultiSelect"].includes(
+				this.df.fieldtype
+			)
+		) {
 			value = frappe.utils.escape_html(value);
 		}
 		let doc = this.doc || (this.frm && this.frm.doc);
