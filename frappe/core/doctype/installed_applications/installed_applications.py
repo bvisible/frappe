@@ -89,8 +89,11 @@ class InstalledApplications(Document):
 
 
 def has_non_admin_user():
+	# //// Neoffice — an account an app makes for itself is no person: kamra's one marked frappe's setup wizard done on a
+	# //// new site, and the wizard then ran with no country (maintenance#3490). An app names its own in `service_users`.
+	not_people = ["Administrator", "Guest", *frappe.get_hooks("service_users")]
 	if frappe.db.has_table("User") and frappe.db.get_value(
-		"User", {"user_type": "System User", "name": ["not in", ["Administrator", "Guest"]]}
+		"User", {"user_type": "System User", "name": ["not in", not_people]}
 	):
 		return True
 
