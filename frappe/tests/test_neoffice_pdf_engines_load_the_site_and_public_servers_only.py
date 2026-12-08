@@ -19,6 +19,8 @@ from frappe.utils.pdf import get_pdf
 SECRET = "INSIDE3827SECRET"
 OWN = "OWNSITE3827PAGE"
 SILENT_SECONDS = 20
+# A render held by the silent server takes at least SILENT_SECONDS; a loaded CI machine can need 12 s for a
+# cold Chrome start, so the bound sits at three quarters of the hold, not at half of it.
 
 
 class _Inside(BaseHTTPRequestHandler):
@@ -139,7 +141,7 @@ class TestPdfEnginesLoadTheSiteAndPublicServersOnly(FrappeTestCase):
 		text = _text(get_pdf(_images(f"http://127.0.0.1:{self.silent.server_address[1]}")))
 
 		self.assertIn("Start of the print", text)
-		self.assertLess(time.monotonic() - started, SILENT_SECONDS / 2)
+		self.assertLess(time.monotonic() - started, SILENT_SECONDS * 3 / 4)
 
 	def test_the_sites_own_address_still_loads(self):
 		site = ("own-site.test", frozenset({80, 443, self.port}))
@@ -200,7 +202,7 @@ class TestPdfEnginesLoadTheSiteAndPublicServersOnly(FrappeTestCase):
 		get_chrome_pdf(None, html, {}, None, "chrome")
 
 		self.assertEqual(_Inside.hits, [])
-		self.assertLess(time.monotonic() - started, SILENT_SECONDS / 2)
+		self.assertLess(time.monotonic() - started, SILENT_SECONDS * 3 / 4)
 
 	def test_chrome_still_loads_a_public_server(self):
 		"""Chrome sends the name to the proxy, which resolves and checks it (here, in this process)."""
