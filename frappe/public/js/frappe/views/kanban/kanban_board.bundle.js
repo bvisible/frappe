@@ -398,7 +398,11 @@ frappe.provide("frappe.views");
 		}
 
 		function bind_add_column() {
-			if (!self.board_perms.write) {
+			//// Neoffice — on the ToDo board a column is an option of the status field (see below): the server refuses
+			//// whoever may not create a Property Setter, and its refusal window named colleagues (maintenance#3318).
+			const route = frappe.get_route();
+			const makes_a_status = route[1] == "ToDo" && route[2] == "Kanban" && route[3] == "ToDo";
+			if (!self.board_perms.write || (makes_a_status && !frappe.model.can_create("Property Setter"))) {
 				// If no write access to board, editing board (by adding column) should be blocked
 				self.$kanban_board.find(".add-new-column").remove();
 				return;
