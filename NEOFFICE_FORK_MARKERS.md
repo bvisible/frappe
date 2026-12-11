@@ -315,9 +315,10 @@ From `v15.127.1` (274 commits: 15.128.0 to 15.130.1). Baseline from here on: `gi
 - **Not listed — `frappe.patches.v15_0.disable_default_website_signups`**: it ticks *Disable signups* on every site that never
   changed the field, and every instance of the fleet reads it unticked on purpose (a shop takes its customers' sign-ups
   with it unticked, `webshop.auth.api.signups_disabled()`); osiris reads 0 with no Version of the field. Listed, it would
-  close every shop's registration at the next update. The module stays, unlisted; the contract below keeps the entry out.
+  close every shop's registration at the next update. The module is deleted as well (upstream's `check_patch_files` wants every
+  patch file listed, so an unlisted one turns `test_verify_patch_txt` red); the two contracts below keep file and entry out.
   Open decision: close sign-up on the instances that sell nothing online.
-- **Migration**: one patch is new upstream and is not listed (above); the rest is code and the catalogues.
+- **Migration**: one patch is new upstream and is neither listed nor kept (above); the rest is code and the catalogues.
 
 ## Contracts
 
@@ -339,6 +340,7 @@ What an upstream merge must keep (`scripts/fork_contracts.py` of `bvisible/neoff
 | `frappe/public/js/frappe/socketio_client.js` | absent | `this\.socket\.io\.on\("reconnect"` | neoffice-maintenance#3104: upstream develop restores the rooms on the manager's « reconnect » (6b25ca0fa4); we call restore_subscriptions() from our « connect » handler instead, which also covers the socket.connect() of #889. Both at once join every room twice: a merge that brings upstream's listener back keeps one of the two calls |
 | `frappe/permissions.py` | present | `if _withheld_for\(doctype_meta\.name, user\):` | neoffice-maintenance#3421: the one test of `get_role_permissions` that gives no right on a document the request holds back from the account (`frappe.flags.what_was_given`, set by NORA only, empty unless the site key `nora_what_was_given` is on); upstream's own function has no such test, so a merge that rewrites the function drops it without a conflict and NORA answers again about documents an account was not given |
 | `frappe/patches.txt` | absent | `^frappe\.patches\.v15_0\.disable_default_website_signups\s*$` | 2026-12-11 (v15.130 merge): the upstream patch closes sign-up on every site that never changed the field; our shops take their customers' sign-ups with it unticked (webshop `signups_disabled()`). Keep it unlisted until sign-up is decided per instance. |
+| `frappe/patches/v15_0/disable_default_website_signups.py` | absent | `^def execute\(\)` | 2026-12-11 (v15.130 merge): same decision, the file itself: kept out so that `test_verify_patch_txt` stays green with the entry unlisted. Restore file and entry together. |
 | `frappe/desk/desktop.py` | present | `if not workspace\.is_permitted\(\):` | The role table of a workspace is checked before the page is built (the twelve Construction workspaces were openable by URL, 2026-08-27); upstream's `has_permission` only looks at private pages, so both stay. |
 | `frappe/core/doctype/user/user.py` | present | `self\.validate_email_type\(new_name, exact=True\)` | neoffice-maintenance#2860: a renamed user is named by an address alone; upstream's own `validate_email_type(new_name)` only finds an address in the string. |
 | `frappe/email/doctype/email_queue/email_queue.py` | present | `def process\(self, send_now=False, raise_send_error=True\)` | Our `raise_send_error` parameter (callers that must not lose the mail on a send error); upstream's `process` has `send_now` only. |
