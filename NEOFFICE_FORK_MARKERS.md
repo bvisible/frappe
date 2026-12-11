@@ -320,6 +320,39 @@ From `v15.127.1` (274 commits: 15.128.0 to 15.130.1). Baseline from here on: `gi
   Open decision: close sign-up on the instances that sell nothing online.
 - **Migration**: one patch is new upstream and is neither listed nor kept (above); the rest is code and the catalogues.
 
+## Backport of `frappe.storage` (2026-12-11): added for Suite v0.1.0, inert without its key
+
+Suite v0.1.0 (`frappe/suite`, tag of 2026-12-02) imports `frappe.storage`, which exists only in Frappe `develop` (17.0.0-dev,
+alpha): without the package every request of a site that loads the app fails. The package is copied here from `develop`
+(`83da1db0d4f1`, 2026-12-11), additive and inert: with `storage_v2` off and no `File Blob` row nothing changes for a site.
+
+- **Added files** (marked in the first lines): `frappe/storage/` (13 modules, `SPEC.md`, `tests/`), `frappe/core/doctype/file_blob/`.
+  Two lines of our own in the copy, both marked: `frappe.storage.in_use()`, and its test at the top of `sweep_cache` and
+  `collect_garbage` (upstream runs both on every site).
+- **Marked changes of existing files**: `frappe/app.py` (the `/private/files/` and `/files/` blob routes, behind the
+  `storage_v2` site key; upstream does not gate them), `frappe/hooks.py` (the two scheduler tasks), `frappe/utils/response.py`
+  (`x_accel_response()` extracted, the blob branch of `download_private_file`), `frappe/core/doctype/file/file.py`
+  (`_without_unreadable_attachments`).
+- **Not ported**: the split of `File` into two controllers (`file_v1.py`, `file_v2.py`) and the `v17_0` patches. A `File` row keeps
+  its version-15 behaviour; the hidden `blob` link of a row is set by the Suite Drive build, never by `File` itself.
+- **Records that cannot carry a marker**: `frappe/core/doctype/file/file.json` (the hidden link field `blob` to `File Blob`, after
+  `content_hash`; the only field of `File` that `develop` has and version-15 lacks) and `frappe/core/doctype/file_blob/file_blob.json`
+  (verbatim from `develop`).
+- **Removal**: when the fleet runs Frappe 17, which ships `frappe.storage` itself. The first merge of Frappe 17 meets
+  these files twice (our copy, theirs): take theirs, keep the contracts below out of the way, and check that the `File Blob`
+  records of a site still load.
+- **Tests** (`frappe/storage/tests/`, `frappe/core/doctype/file_blob/test_file_blob.py`): the upstream files that apply, plus
+  `test_neoffice_inert_without_flag.py`, which proves the guards (the scheduler tasks return at once; a private file downloads as in
+  version-15; a signed blob URL is served only with the key on; deleting a `File` row linked to a blob keeps the blob and its
+  bytes) and goes red when a guard is removed. What upstream has that version-15 cannot run, listed so that a green run is read
+  for what it covers: dropped `test_file_integration.py` and `test_v1_compat.py` (the `File` v1/v2 controllers) and the class
+  `TestFileManagerSaveFile` of `test_blob.py` (2 tests: the v2 branch of `save_file`); skipped 3 tests of `test_relocate.py` (the
+  `v17_0` S3 key patch), 3 of `test_gc_backfill.py` (SQLite log database, `get_files_index`), 4 of `test_serve_upload.py` (the PDF
+  renderer's interceptor). Two helpers adapted: `attach_blob` writes the `File` row as a relocation leaves it, and the Access Log
+  helpers fall back to the main database (version-15 has no log database).
+- **Risk left**: Suite code may expect behaviours of the `File` v2 controller. The v0.1.0 Drive layer reads and writes `File Blob`
+  through `Drive Node.blob`; `File` rows appear only in its migration patches (note 495).
+
 ## Contracts
 
 What an upstream merge must keep (`scripts/fork_contracts.py` of `bvisible/neoffice-ci`).
@@ -344,3 +377,10 @@ What an upstream merge must keep (`scripts/fork_contracts.py` of `bvisible/neoff
 | `frappe/desk/desktop.py` | present | `if not workspace\.is_permitted\(\):` | The role table of a workspace is checked before the page is built (the twelve Construction workspaces were openable by URL, 2026-08-27); upstream's `has_permission` only looks at private pages, so both stay. |
 | `frappe/core/doctype/user/user.py` | present | `self\.validate_email_type\(new_name, exact=True\)` | neoffice-maintenance#2860: a renamed user is named by an address alone; upstream's own `validate_email_type(new_name)` only finds an address in the string. |
 | `frappe/email/doctype/email_queue/email_queue.py` | present | `def process\(self, send_now=False, raise_send_error=True\)` | Our `raise_send_error` parameter (callers that must not lose the mail on a send error); upstream's `process` has `send_now` only. |
+| `frappe/storage/__init__.py` | present | `def in_use\(\) -> bool:` | 2026-12-11 (frappe.storage backport for Suite v0.1.0): a site that never used the package does nothing in its two scheduler tasks; upstream runs them everywhere |
+| `frappe/app.py` | present | `elif request\.path\.startswith\("/files/"\) and frappe\.conf\.storage_v2:` | 2026-12-11: the blob routes are ours only with `storage_v2` on; with it off `/private/files/` is version-15's `download_private_file` |
+| `frappe/hooks.py` | present | `"frappe\.storage\.gc\.collect_garbage",` | 2026-12-11: the garbage collection of unreferenced blobs, once a day; Suite's Drive leans on it |
+| `frappe/utils/response.py` | present | `def x_accel_response\(path: str, filename: str, mime_type: str, as_attachment: bool\)` | 2026-12-11: `frappe.storage.serve` imports it |
+| `frappe/core/doctype/file/file.py` | present | `def _without_unreadable_attachments\(` | 2026-12-11: `frappe.storage.serve.has_file_permission` imports it |
+| `frappe/core/doctype/file/file.json` | present | `"fieldname": "blob"` | 2026-12-11: the link of a `File` to its `File Blob`, read by the serve routes |
+| `frappe/core/doctype/file_blob/file_blob.json` | present | `"name": "File Blob"` | 2026-12-11: the record of a stored object; Suite's Drive refers to it |

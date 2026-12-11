@@ -181,8 +181,23 @@ def application(request: Request):
 		elif request.path.startswith("/backups"):
 			response = frappe.utils.response.download_backup(request.path)
 
+		# //// Neoffice — the blob routes of Frappe develop (frappe.storage backport), behind the `storage_v2` site key.
+		# //// Upstream does not gate them (a blob URL stored while the key was on must keep working after it is turned
+		# //// off); here the key stays on for as long as a site holds blobs, and with it off the two branches below
+		# //// are the version-15 ones, byte for byte. Delete with the backport (Frappe 17 serves them itself).
 		elif request.path.startswith("/private/files/"):
-			response = frappe.utils.response.download_private_file(request.path)
+			if frappe.conf.storage_v2:
+				from frappe.storage import serve as storage_serve
+
+				response = storage_serve.serve_private_file(request.path)
+			else:
+				response = frappe.utils.response.download_private_file(request.path)
+
+		elif request.path.startswith("/files/") and frappe.conf.storage_v2:
+			# nginx serves the files found on disk; this is everything else
+			from frappe.storage import serve as storage_serve
+
+			response = storage_serve.serve_public_file(request.path)
 
 		elif request.path == "/.well-known/security.txt" and request.method == "GET":
 			if request.scheme != "https":

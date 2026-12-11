@@ -278,7 +278,9 @@ scheduler_events = {
 			"frappe.search.sqlite_search.build_index_if_not_exists",
 		],
 		# 10 minutes
-		"0/10 * * * *": [],
+		# //// Neoffice — added entry (frappe.storage backport): holds cached copies of remote blobs; returns at once on a
+		# //// site that never used the package (see frappe.storage.in_use). Delete with the backport.
+		"0/10 * * * *": ["frappe.storage.cache.sweep_cache"],
 		# //// Neoffice — mail pulled every 2 min instead of 10 (upstream: "0/10"). A
 		# //// customer's mail could wait 10 minutes before becoming a ticket: not
 		# //// acceptable for support, and the first complaint heard in use
@@ -335,6 +337,9 @@ scheduler_events = {
 		# //// Neoffice — added: the daily report of the windows' sentinel (frappe/desk/dialog_sentinel.py); it writes
 		# //// nothing on a site where the sentinel is off.
 		"frappe.desk.dialog_sentinel.daily_report",
+		# //// Neoffice — added entry (frappe.storage backport): deletes unreferenced File Blob rows and their bytes after
+		# //// 24 h; returns at once on a site that never used the package. Delete with the backport.
+		"frappe.storage.gc.collect_garbage",
 	],
 	"daily_long": [],
 	"daily_maintenance": [

@@ -28,6 +28,7 @@
   "attached_to_field",
   "old_parent",
   "content_hash",
+  "blob",
   "uploaded_to_dropbox",
   "uploaded_to_google_drive"
  ],
@@ -159,6 +160,15 @@
    "fieldtype": "Data",
    "label": "Content Hash",
    "read_only": 1
+  },
+  {
+   "fieldname": "blob",
+   "fieldtype": "Link",
+   "hidden": 1,
+   "label": "Blob",
+   "options": "File Blob",
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "default": "0",

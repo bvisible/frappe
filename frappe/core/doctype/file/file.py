@@ -9,6 +9,8 @@ import re
 import shutil
 import unicodedata # //// added
 import zipfile
+# //// Neoffice — for _without_unreadable_attachments (frappe.storage backport)
+from collections.abc import Iterator
 from urllib.parse import quote, unquote
 
 import PIL # //// added
@@ -1631,6 +1633,47 @@ def _get_user_permission_field_conditions(doctype, user_permissions, strict_user
 			conditions.append(f"(ifnull({field}, '') = '' OR {field} IN ({docs_list}))")
 
 	return conditions
+
+
+# //// Neoffice — added function (no upstream equivalent in version-15): the permission filter that
+# //// `frappe.storage.serve.has_file_permission` calls, taken from Frappe develop (`File` there is split in two
+# //// controllers; this function does not depend on the split). Delete with the `frappe.storage` backport.
+def _without_unreadable_attachments(files: list[frappe._dict]) -> Iterator[frappe._dict]:
+	"""Rows need `name`, `owner`, `is_private` and `attached_to_doctype`; owned and shared rows always pass."""
+	from frappe.share import get_shared
+
+	if any(frappe.get_hooks("ignore_file_permissions")):
+		yield from files
+		return
+
+	user = frappe.session.user
+	readable_doctypes = {}
+	shared_files = None
+	for file in files:
+		doctype = file.attached_to_doctype
+		# a child table cannot be checked without its parent document
+		if not file.is_private or file.owner == user or not doctype or frappe.is_table(doctype):
+			yield file
+			continue
+
+		if doctype not in readable_doctypes:
+			try:
+				readable_doctypes[doctype] = frappe.has_permission(doctype, "read", user=user)
+			except frappe.DoesNotExistError:
+				frappe.clear_last_message()
+				readable_doctypes[doctype] = False
+		if readable_doctypes[doctype]:
+			yield file
+			continue
+
+		if shared_files is None:
+			shared_files = set(
+				get_shared(
+					"File", user, filters=[["share_name", "in", [candidate.name for candidate in files]]]
+				)
+			)
+		if file.name in shared_files:
+			yield file
 
 
 # Note: kept at the end to not cause circular, partial imports & maintain backwards compatibility
