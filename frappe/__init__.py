@@ -51,7 +51,7 @@ from .utils.jinja import (
 )
 from .utils.lazy_loader import lazy_import
 
-__version__ = "15.127.1"
+__version__ = "15.130.1"
 __title__ = "Frappe Framework"
 
 # This if block is never executed when running the code. It is only used for
@@ -741,6 +741,7 @@ def sendmail(
 	x_priority: Literal[1, 3, 5] = 3,
 	email_headers=None,
 	redact_message_after_send=False,
+	auto_submitted=None,
 ) -> Optional["EmailQueue"]:
 	"""Send email using user's default **Email Account** or global default **Email Account**.
 
@@ -759,7 +760,7 @@ def sendmail(
 	:param attachments: List of attachments.
 	:param reply_to: Reply-To Email Address.
 	:param message_id: Used for threading. If a reply is received to this email, Message-Id is sent back as In-Reply-To in received email.
-	:param in_reply_to: Used to send the Message-Id of a received email back as In-Reply-To.
+	:param in_reply_to: Name of the Communication this email replies to. Its Message-Id is sent as In-Reply-To.
 	:param send_after: Send after the given datetime.
 	:param expose_recipients: Display all recipients in the footer message - "This email was sent to"
 	:param communication: Communication link to be set in Email Queue record
@@ -771,6 +772,7 @@ def sendmail(
 	:param x_priority: 1 = HIGHEST, 3 = NORMAL, 5 = LOWEST
 	:param email_headers: Additional headers to be added in the email, e.g. {"X-Custom-Header": "value"} or {"Custom-Header": "value"}. Automatically prepends "X-" to the header name if not present.
 	:param redact_message_after_send: Replace the message body with a placeholder once sent, for emails carrying sensitive content.
+	:param auto_submitted: Value of the `Auto-Submitted` header (RFC 3834), e.g. "auto-replied".
 	"""
 
 	# //// Neoffice — remember what the caller asked for: the sender block below rewrites `reply_to`
@@ -946,6 +948,7 @@ def sendmail(
 		x_priority=x_priority,
 		email_headers=email_headers,
 		redact_message_after_send=redact_message_after_send,
+		auto_submitted=auto_submitted,
 	)
 
 	# build email queue and send the email if send_now is True.
@@ -2398,7 +2401,9 @@ def attach_print(
 	print_settings = db.get_singles_dict("Print Settings")
 
 	if print_letterhead and not letterhead:
-		letterhead = get_cached_value("Letter Head", {"is_default": 1}, "name")
+		if not doc:
+			doc = get_doc(doctype, name)
+		letterhead = doc.get("letter_head") or get_cached_value("Letter Head", {"is_default": 1}, "name")
 
 	kwargs = dict(
 		print_format=print_format,

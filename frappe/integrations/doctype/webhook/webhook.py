@@ -20,7 +20,7 @@ from frappe.utils.public_request import (  # //// Neoffice — neoffice-maintena
 	check_public_url,
 	public_session,
 )
-from frappe.utils.safe_exec import get_safe_globals
+from frappe.utils.safe_exec import expression_safe_globals, get_safe_globals
 
 WEBHOOK_SECRET_HEADER = "X-Frappe-Webhook-Signature"
 
@@ -90,7 +90,7 @@ class Webhook(Document):
 		temp_doc = frappe.new_doc(self.webhook_doctype)
 		if self.condition:
 			try:
-				frappe.safe_eval(self.condition, eval_locals=get_context(temp_doc))
+				frappe.safe_eval(self.condition, eval_locals=get_condition_context(temp_doc))
 			except Exception as e:
 				frappe.throw(_("Invalid Condition: {}").format(str(e)))
 
@@ -143,7 +143,7 @@ class Webhook(Document):
 
 		try:
 			doc = frappe.get_cached_doc(self.webhook_doctype, self.preview_document)
-			met_condition = frappe.safe_eval(self.condition, eval_locals=get_context(doc))
+			met_condition = frappe.safe_eval(self.condition, eval_locals=get_condition_context(doc))
 		except Exception as e:
 			return _("Failed to evaluate conditions: {}").format(str(e))
 		return _("Yes") if met_condition else _("No")
@@ -158,6 +158,10 @@ class Webhook(Document):
 			return frappe.as_json(get_webhook_data(doc, self))
 		except Exception as e:
 			return _("Failed to compute request body: {}").format(str(e))
+
+
+def get_condition_context(doc):
+	return {"doc": doc, "utils": expression_safe_globals().frappe.utils}
 
 
 def get_context(doc):

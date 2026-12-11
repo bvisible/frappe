@@ -249,6 +249,10 @@ execute:frappe.db.set_single_value("Contact Us Settings", "send_acknowledgement_
 execute:from frappe.desk.doctype.notification_type.notification_type import install_notification_types; install_notification_types()
 frappe.patches.v16_0.backfill_notification_log_title_description
 frappe.patches.v16_0.backfill_notification_email_type_preferences
+# //// Neoffice — the upstream entry frappe.patches.v15_0.disable_default_website_signups (15.130) is NOT listed: it ticks
+# //// Website Settings > Disable signups on every site that never changed that field, and every instance of the fleet reads
+# //// it unticked on purpose (a shop takes its customers' sign-ups with it unticked: webshop `signups_disabled()`). Listed, it
+# //// would close the registration of every shop at the next update. List it again once sign-up is decided per instance.
 frappe.patches.v16_0.backfill_notification_log_app
 frappe.patches.v16_0.seed_sms_settings_allowed_roles
 frappe.patches.v15_0.set_snapshot_report_frequency_to_weekly

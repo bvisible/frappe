@@ -292,6 +292,31 @@ none of it was introduced by the merge. "TO REVIEW" rows are candidates to go ba
 | `frappe/core/form_tour/doctype/doctype.json`, `frappe/custom/form_tour/custom_field/custom_field.json`, `frappe/printing/form_tour/letter_head/letter_head.json`, `frappe/printing/form_tour/print_format/print_format.json` | Form tours re-exported with the keys of a newer Form Tour schema (`hide_buttons`, `offset_x`…). TO REVIEW: no functional change identified | 4e23539603 |
 | `frappe/custom/module_onboarding/customization/customization.json`, `frappe/website/module_onboarding/website/website.json`, `frappe/website/onboarding_step/add_blog_category/add_blog_category.json`, `frappe/website/onboarding_step/create_blogger/create_blogger.json`, `frappe/website/onboarding_step/enable_website_tracking/enable_website_tracking.json`, `frappe/website/onboarding_step/introduction_to_website/introduction_to_website.json`, `frappe/website/onboarding_step/web_page_tour/web_page_tour.json` | Onboarding: our help address instead of the ERPNext documentation link, form tours switched off on the website steps | 7446c62c35, 4e23539603 |
 
+## Merge record — upstream version-15 v15.130.1, 2026-12-11
+
+From `v15.127.1` (274 commits: 15.128.0 to 15.130.1). Baseline from here on: `git diff v15.130.1 version-15`.
+
+- **Absorbed**: the permission and escaping fixes of the series (the rights of a method, a submit, a cancel and a rename read
+  on the stored document; every column of a field checked against its field-level rights; the saved record checked before
+  a file's attachment changes; a private workspace page kept to its owner; Markdown fields sanitised in a print and on
+  submit; formulas escaped in a Prepared Report CSV; report-view `_comments` removed from the fields), the mail chain (threading headers from the replied Communication, sender names that are never an address, `Auto-Submitted`, a UTF-8
+  charset local to each part instead of the global registry), the deferred rewrite of `owner` / `modified_by` after a user
+  rename (`rewrite_owner_fields`, a job of the long queue), `moment` 2.31. Python 3.11 is the floor (`requires-python`,
+  `datetime.UTC`): osiris and the hub run 3.12.3.
+- **Conflicts kept by hand** (8 files): `file.py` (our `before_save` and upstream's `validate_attachment_change`, both),
+  `user.py` (upstream's pending-rename guard before our exact-address check), `desktop.py` (our role gate, then upstream's
+  private-page check), `email_queue.py` (upstream's `set_thread_headers`, our `raise_send_error`), `email_body.py` (our
+  `MESSAGE_ID_DOMAIN`, upstream's `get_utf8_charset`), `webhook.py` (our public-request imports, upstream's wider `safe_exec`
+  import), `document.py` (our Shopping Cart reload, upstream's message that names the document), `test_reportview.py`.
+- **Catalogues**: the 13 `locale/*.po` merged entry by entry with `scripts/translate/po_merge3.py` (French: 5 003 upstream
+  entries, 1 344 of ours kept over upstream, 208 only ours; German keeps 41 entries of ours, the other eleven one each).
+- **Not listed — `frappe.patches.v15_0.disable_default_website_signups`**: it ticks *Disable signups* on every site that never
+  changed the field, and every instance of the fleet reads it unticked on purpose (a shop takes its customers' sign-ups
+  with it unticked, `webshop.auth.api.signups_disabled()`); osiris reads 0 with no Version of the field. Listed, it would
+  close every shop's registration at the next update. The module stays, unlisted; the contract below keeps the entry out.
+  Open decision: close sign-up on the instances that sell nothing online.
+- **Migration**: one patch is new upstream and is not listed (above); the rest is code and the catalogues.
+
 ## Contracts
 
 What an upstream merge must keep (`scripts/fork_contracts.py` of `bvisible/neoffice-ci`).
@@ -311,3 +336,7 @@ What an upstream merge must keep (`scripts/fork_contracts.py` of `bvisible/neoff
 | `frappe/public/js/frappe/socketio_client.js` | present | `me\.restore_subscriptions\(\);` | neoffice-maintenance#3104: a re-connection of the realtime socket joins again every room the tab still follows, as upstream does (upstream develop 1940c3e301 and 6b25ca0fa4, backported with their tests and c3a77201a0); the call sits in our « connect » handler because the socket.connect() of #889 fires no « reconnect ». At the merge of a frappe that carries upstream's own listener, keep one of the two calls, never both, and never neither |
 | `frappe/public/js/frappe/socketio_client.js` | absent | `this\.socket\.io\.on\("reconnect"` | neoffice-maintenance#3104: upstream develop restores the rooms on the manager's « reconnect » (6b25ca0fa4); we call restore_subscriptions() from our « connect » handler instead, which also covers the socket.connect() of #889. Both at once join every room twice: a merge that brings upstream's listener back keeps one of the two calls |
 | `frappe/permissions.py` | present | `if _withheld_for\(doctype_meta\.name, user\):` | neoffice-maintenance#3421: the one test of `get_role_permissions` that gives no right on a document the request holds back from the account (`frappe.flags.what_was_given`, set by NORA only, empty unless the site key `nora_what_was_given` is on); upstream's own function has no such test, so a merge that rewrites the function drops it without a conflict and NORA answers again about documents an account was not given |
+| `frappe/patches.txt` | absent | `^frappe\.patches\.v15_0\.disable_default_website_signups\s*$` | 2026-12-11 (v15.130 merge): the upstream patch closes sign-up on every site that never changed the field; our shops take their customers' sign-ups with it unticked (webshop `signups_disabled()`). Keep it unlisted until sign-up is decided per instance. |
+| `frappe/desk/desktop.py` | present | `if not workspace\.is_permitted\(\):` | The role table of a workspace is checked before the page is built (the twelve Construction workspaces were openable by URL, 2026-08-27); upstream's `has_permission` only looks at private pages, so both stay. |
+| `frappe/core/doctype/user/user.py` | present | `self\.validate_email_type\(new_name, exact=True\)` | neoffice-maintenance#2860: a renamed user is named by an address alone; upstream's own `validate_email_type(new_name)` only finds an address in the string. |
+| `frappe/email/doctype/email_queue/email_queue.py` | present | `def process\(self, send_now=False, raise_send_error=True\)` | Our `raise_send_error` parameter (callers that must not lose the mail on a send error); upstream's `process` has `send_now` only. |
