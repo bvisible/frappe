@@ -308,6 +308,8 @@ From `v15.127.1` (274 commits: 15.128.0 to 15.130.1). Baseline from here on: `gi
   private-page check), `email_queue.py` (upstream's `set_thread_headers`, our `raise_send_error`), `email_body.py` (our
   `MESSAGE_ID_DOMAIN`, upstream's `get_utf8_charset`), `webhook.py` (our public-request imports, upstream's wider `safe_exec`
   import), `document.py` (our Shopping Cart reload, upstream's message that names the document), `test_reportview.py`.
+- **Adapted, no conflict**: `tests/test_db_query.py` — upstream's new cleanup of the Blog Post permlevel tests (`remove_blog_post_patches`)
+  runs as the test user and our strict `only_for` refuses it; it runs as Administrator here (marked, drop at v16).
 - **Catalogues**: the 13 `locale/*.po` merged entry by entry with `scripts/translate/po_merge3.py` (French: 5 003 upstream
   entries, 1 344 of ours kept over upstream, 208 only ours; German keeps 41 entries of ours, the other eleven one each).
 - **Not listed — `frappe.patches.v15_0.disable_default_website_signups`**: it ticks *Disable signups* on every site that never

@@ -53,11 +53,20 @@ def setup_patched_blog_post():
 
 
 def remove_blog_post_patches():
-	reset("Blog Post")
-	frappe.db.delete(
-		"Property Setter", {"doc_type": "Blog Post", "field_name": "published", "property": "permlevel"}
-	)
-	clear_custom_fields("Blog Post")
+	# //// Neoffice — upstream's cleanup (15.129) runs while the test user is still signed in, and reset() asks for
+	# //// System Manager through only_for(): upstream skips that check under tests, ours does not (v16 parity,
+	# //// 29a26f60c7). Run it as Administrator, then give the session back. Drop this marker once the fork is
+	# //// on v16, where the test reads the same.
+	signed_in_user = frappe.session.user
+	frappe.set_user("Administrator")
+	try:
+		reset("Blog Post")
+		frappe.db.delete(
+			"Property Setter", {"doc_type": "Blog Post", "field_name": "published", "property": "permlevel"}
+		)
+		clear_custom_fields("Blog Post")
+	finally:
+		frappe.set_user(signed_in_user)
 
 
 # //// Neoffice — test helper for test_permission_fragments_are_parenthesised: a hook whose
