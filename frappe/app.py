@@ -329,6 +329,12 @@ def is_open_during_maintenance(request) -> bool:
 def is_streaming_request(request) -> bool:
 	"""Whether an app reads the body of this request itself (hook `streaming_request_paths`)."""
 	# //// Neoffice — added with the hook, see init_request
+	# //// Neoffice — a PUT only, as upstream's `is_streaming_request` (frappe/frappe develop). The first version of this
+	# //// backport answered for every method, so a POST with a JSON body under a named path (Drive's
+	# //// `POST /api/suite/drive/uploads/<id>/finish`) reached its handler with no argument and was refused. Drop this
+	# //// line with the whole hook when the fleet moves to v16.
+	if request.method != "PUT":
+		return False
 	paths = frappe.get_hooks("streaming_request_paths")
 	return bool(paths) and request.path.startswith(tuple(paths))
 
