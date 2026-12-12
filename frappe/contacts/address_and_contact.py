@@ -73,12 +73,23 @@ def get_permitted_and_not_permitted_links(doctype):
 	not_permitted_links = []
 
 	meta = frappe.get_meta(doctype)
+	# //// Neoffice — upstream reads every doctype the user may read (get_doctypes_with_read: every DocPerm and Custom
+	# //// DocPerm, no cache) before it keeps the Link fields to Customer, Supplier, Company or Sales Partner. Contact and
+	# //// Address have none, so the list was read and thrown away at every right of a Contact or an Address and at every
+	# //// list of them (36 to 90 ms each on a real instance). It is now read only when such a Link is there: same answer
+	# //// for every input, nothing kept, nothing to clear. To remove when upstream has taken it.
+	link_fields = [
+		df
+		for df in meta.get_link_fields()
+		if df.options in ("Customer", "Supplier", "Company", "Sales Partner")
+	]
+	if not link_fields:
+		return {"permitted_links": permitted_links, "not_permitted_links": not_permitted_links}
+
+	# //// Neoffice — read here, after the Link fields were kept (see above); the loop walks them, not every Link field.
 	allowed_doctypes = frappe.permissions.get_doctypes_with_read()
 
-	for df in meta.get_link_fields():
-		if df.options not in ("Customer", "Supplier", "Company", "Sales Partner"):
-			continue
-
+	for df in link_fields:
 		if df.options in allowed_doctypes:
 			permitted_links.append(df)
 		else:
