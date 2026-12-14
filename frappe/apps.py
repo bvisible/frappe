@@ -30,19 +30,37 @@ def without_desk_routes_for_portal_users(apps, route_key="route"):
 	return [app for app in apps if not _DESK_ROUTE.match(app.get(route_key) or "")]
 
 
+# //// Neoffice — an application the site has switched off (site_config `<app>_active`, e.g. the hotel, the restaurant)
+# //// is offered to nobody on the apps screen, the Administrator included: the tile, the apps menu and the boot's
+# //// `apps_data` all come through get_apps, so they are cut here once (14.12.2026). The decision and the list of what
+# //// each application owns live in neoffice_theme/trade_footprint.py. Hidden, never removed. A site without the
+# //// theme gets the list unchanged.
+def without_switched_off_applications(apps):
+	try:
+		from neoffice_theme.trade_footprint import without_hidden_apps
+
+		return without_hidden_apps(apps)
+	except Exception:
+		return apps
+
+
 @frappe.whitelist()
 def get_apps():
 	from frappe.desk.desktop import get_workspace_sidebar_items
 
 	allowed_workspaces = get_workspace_sidebar_items().get("pages")
 
-	# //// Neoffice — both branches go through the portal filter above (#364).
+	# //// Neoffice — both branches go through the portal filter above (#364) and the switched-off applications' one.
 	# Check if App Customization is available and has entries
 	if frappe.db.table_exists("App Customization") and frappe.db.count("App Customization") > 0:
-		return without_desk_routes_for_portal_users(get_apps_from_customization(allowed_workspaces))
+		return without_switched_off_applications(
+			without_desk_routes_for_portal_users(get_apps_from_customization(allowed_workspaces))
+		)
 
 	# Fallback to default behavior (hooks-based)
-	return without_desk_routes_for_portal_users(get_apps_default(allowed_workspaces))  # //// Neoffice — #364
+	return without_switched_off_applications(
+		without_desk_routes_for_portal_users(get_apps_default(allowed_workspaces))  # //// Neoffice — #364
+	)
 
 
 def get_apps_from_customization(allowed_workspaces):
