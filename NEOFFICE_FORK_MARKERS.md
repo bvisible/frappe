@@ -384,3 +384,4 @@ What an upstream merge must keep (`scripts/fork_contracts.py` of `bvisible/neoff
 | `frappe/core/doctype/file/file.py` | present | `def _without_unreadable_attachments\(` | 2026-12-11: `frappe.storage.serve.has_file_permission` imports it |
 | `frappe/core/doctype/file/file.json` | present | `"fieldname": "blob"` | 2026-12-11: the link of a `File` to its `File Blob`, read by the serve routes |
 | `frappe/core/doctype/file_blob/file_blob.json` | present | `"name": "File Blob"` | 2026-12-11: the record of a stored object; Suite's Drive refers to it |
+| `frappe/permissions.py` | present | `def _doctypes_with_read\(user\):` | 2026-12-14: the doctypes a reader may read are read once per request (Number Card and Dashboard Chart ask once per card and chart, 15 readings of every DocPerm on an entry page of the desk); upstream reads them at each call, so a merge that rewrites `get_doctypes_with_read` brings the slowness back without a word |

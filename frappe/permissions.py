@@ -9,6 +9,9 @@ from frappe import _, msgprint
 from frappe.query_builder import DocType
 from frappe.utils import cint, cstr
 
+# //// Neoffice — for get_doctypes_with_read below.
+from frappe.utils.caching import request_cache
+
 rights = (
 	"select",
 	"read",
@@ -486,7 +489,18 @@ def has_controller_permissions(doc, ptype, user=None, debug=False) -> bool:
 
 
 def get_doctypes_with_read(user=None):
-	return list({cstr(p.parent) for p in get_valid_perms(user=user) if p.parent and p.read})
+	# //// Neoffice — upstream reads every DocPerm and Custom DocPerm of the reader at each call, and Number Card and
+	# //// Dashboard Chart ask once per card and per chart (has_permission): a dashboard of eight cards and seven charts read
+	# //// some 6 000 rows fifteen times, 3 to 4 s of the 6 s an entry page of the desk took. Read once per request and per
+	# //// reader; frappe.clear_cache(), called when a permission or a role changes, forgets it with the rest of the
+	# //// request's cache. A new list each time: a caller may change the one it gets. Remove when upstream keeps it.
+	return list(_doctypes_with_read(user or frappe.session.user))
+
+
+# //// Neoffice — keyed by the reader, never by "the current one": a job that changes user must not get the last one's.
+@request_cache
+def _doctypes_with_read(user):
+	return tuple({cstr(p.parent) for p in get_valid_perms(user=user) if p.parent and p.read})
 
 
 def get_valid_perms(doctype=None, user=None):
