@@ -1790,27 +1790,23 @@ class TestArgumentTypingValidations(FrappeTestCase):
 		with self.assertRaises(FrappeTypeError):
 			optional_dict("a", True)
 
-	# //// Neoffice — added tests (maintenance#1310): live traffic runs PEP 563 endpoints in report-only mode.
-	def test_report_only_mode_casts_a_valid_value(self):
+	# //// Neoffice — added test (15.12.2026): live traffic refuses a wrong value on a PEP 563 endpoint as upstream
+	# //// refuses it on every other endpoint, with no site key; the staged report-only mode (maintenance#1310) left with
+	# //// its key `strict_deferred_type_checks`, which the update had written at every instance since 07.11.
+	def test_live_traffic_casts_and_refuses_with_no_site_key(self):
 		from unittest.mock import patch
 
 		from frappe.tests.pep563_annotated_module import simple_types
 
-		with patch("frappe.utils.typing_validations._enforce_deferred_annotations", return_value=False):
-			# what a request sends: strings; what the endpoint's code expects: its annotations
+		with patch.dict(frappe.local.flags, {"in_test": False}), patch.dict(frappe.local.conf):
+			frappe.local.conf.pop("strict_deferred_type_checks", None)
+			# //// Neoffice — what a request sends: strings; what the endpoint's code expects: its annotations
 			self.assertEqual(simple_types("50", "2.5", "1"), (50, 2.5, True))
-
-	def test_report_only_mode_lets_an_invalid_value_through_unchanged(self):
-		from unittest.mock import patch
-
-		from frappe.tests.pep563_annotated_module import simple_types
-
-		with (
-			patch("frappe.utils.typing_validations._enforce_deferred_annotations", return_value=False),
-			patch("frappe.utils.typing_validations._report_deferred_type_error") as report,
-		):
-			self.assertEqual(simple_types(1, 2, "a"), (1, 2.0, "a"))
-		report.assert_called_once()
+			with self.assertRaises(frappe.FrappeTypeError):
+				simple_types(1, 2, "a")
+			frappe.local.conf["strict_deferred_type_checks"] = 0
+			with self.assertRaises(frappe.FrappeTypeError):
+				simple_types(1, 2, "a")
 
 	def test_unresolvable_string_annotation_fails_open(self):
 		"""An annotation naming something that does not exist must not break the call."""

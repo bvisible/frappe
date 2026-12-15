@@ -92,7 +92,8 @@ def TypeAdapter(type_):
 # //// annotations are already objects, which is all of upstream's code. Re-apply it
 # //// at the v16 merge; it becomes a true no-op only once Python resolves
 # //// annotations lazily (PEP 649, 3.14+) or the modules drop the graft.
-# //// Enforcement is deliberately staged — see _enforce_deferred_annotations().
+# //// A wrong value is then refused as upstream refuses it everywhere: the staged report-only mode left with
+# //// its site key `strict_deferred_type_checks` on 15.12.2026 (no site key, rule N4).
 def _resolved_annotations(func: Callable, annotations: dict) -> tuple[dict, bool]:
 	"""Resolve PEP 563 annotations. Returns (annotations, whether they were strings).
 
@@ -116,52 +117,8 @@ def _resolved_annotations(func: Callable, annotations: dict) -> tuple[dict, bool
 	return cached, cached is not annotations
 
 
-def _enforce_deferred_annotations() -> bool:
-	"""Refuse a wrong value on a PEP 563 endpoint, or only report it?
-
-	Strict in tests and CI, so a wrong type is caught while the code is being
-	written. Report-only on live traffic until `strict_deferred_type_checks` is
-	set in site_config: those 604 endpoints have never been validated, and making
-	them all strict in a single deploy would surface as brand-new errors on
-	production requests that work today. Read the reports, fix what they name,
-	then throw the switch.
-	"""
-	import frappe
-
-	# flags is set by frappe.init(); guard it so a bare import can never raise here
-	if getattr(frappe.local, "flags", None) and frappe.local.flags.in_test:
-		return True
-	return bool(frappe.conf.get("strict_deferred_type_checks"))
-
-
-def _report_deferred_type_error(func: Callable, arg_name: str, arg_type, arg_value) -> None:
-	"""Name the endpoint that would have been refused. Once a day, per argument.
-
-	This runs on live traffic, so it logs the TYPE received and never the value:
-	an argument can hold client data or a secret.
-	"""
-	import frappe
-
-	endpoint = f"{getattr(func, '__module__', '?')}.{getattr(func, '__qualname__', '?')}"
-	key = f"deferred_type_error::{endpoint}::{arg_name}"
-	try:
-		if frappe.cache().get_value(key):
-			return
-		frappe.cache().set_value(key, 1, expires_in_sec=86400)
-		frappe.log_error(
-			f"Unvalidated type on {arg_name} of {getattr(func, '__qualname__', '?')}"[:140],
-			f"Endpoint: {endpoint}\n"
-			f"Argument: {arg_name}\n"
-			f"Declared: {qualified_name(arg_type)}\n"
-			f"Received: {qualified_name(arg_value)}\n\n"
-			"This module defers its annotations (PEP 563), so this argument was never "
-			"type-checked. The call was let through unchanged. Fix the caller or the "
-			"annotation, then set strict_deferred_type_checks in site_config to refuse it.",
-		)
-	except Exception:  # reporting must never break the request
-		pass
-
-
+# //// Neoffice — our staged report-only mode (_enforce_deferred_annotations, _report_deferred_type_error) left
+# //// with its site key `strict_deferred_type_checks` on 15.12.2026: a wrong value is refused at every site.
 def transform_parameter_types(func: Callable, args: tuple, kwargs: dict):
 	"""
 	Validate the types of the arguments passed to a function with the type annotations
@@ -173,9 +130,9 @@ def transform_parameter_types(func: Callable, args: tuple, kwargs: dict):
 
 	from pydantic import ValidationError as PyValidationError
 
-	annotations, deferred = _resolved_annotations(func, func.__annotations__)
-	# //// Neoffice — see _enforce_deferred_annotations(): report-only on live traffic
-	enforce = not deferred or _enforce_deferred_annotations()
+	# //// Neoffice — PEP 563 annotations are resolved first (see _resolved_annotations); a wrong value is then
+	# //// refused as upstream refuses it on every other endpoint, at every site (no site key since 15.12.2026)
+	annotations, _deferred = _resolved_annotations(func, func.__annotations__)
 	new_args, new_kwargs = list(args), kwargs
 
 	# generate kwargs dict from args
@@ -231,23 +188,12 @@ def transform_parameter_types(func: Callable, args: tuple, kwargs: dict):
 		try:
 			current_arg_value_after = TypeAdapter(current_arg_type).validate_python(current_arg_value)
 		except (TypeError, PyValidationError) as e:
-			# //// Neoffice — report instead of refusing while enforcement is staged
-			if not enforce:
-				_report_deferred_type_error(func, current_arg, current_arg_type, current_arg_value)
-				continue
+			# //// Neoffice — refused at every site: the report-only mode left with its site key on 15.12.2026
 			raise_type_error(current_arg, current_arg_type, current_arg_value, current_exception=e)
 
 		if isinstance(current_arg_value_after, EllipsisType):
 			# //// Neoffice — idem
-			if not enforce:
-				_report_deferred_type_error(func, current_arg, current_arg_type, current_arg_value)
-				continue
 			raise_type_error(current_arg, current_arg_type, current_arg_value)
-
-		# //// Neoffice — a VALID value is cast in report-only mode too (maintenance#1310, Jérémy's choice A, 13.11).
-		# //// The pass used to skip the cast as well, so a PEP 563 endpoint annotated `limit: int` received the
-		# //// request's "50" and broke on `limit + 1` (Writer, suite). Upstream casts on every endpoint, which is
-		# //// what the code written against it expects; only an INVALID value stays report-only above.
 
 		# update the args and kwargs with possibly casted value
 		if current_arg in kwargs:
