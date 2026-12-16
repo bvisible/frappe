@@ -121,6 +121,10 @@ class HTTPRequest:
 		):
 			return
 
+		# //// Neoffice — upstream (v15, v16) refuses the two OAuth token routes too. See the function.
+		if _neoffice_is_proven_by_its_body():
+			return
+
 		# //// Neoffice — upstream refuses here and now. A request authenticated by an Authorization
 		# //// header (the mobile app, whose native cookie jar adds the WebView's sid; integrations)
 		# //// is not one a foreign page can forge, but its credential is only checked later by
@@ -162,6 +166,34 @@ def _neoffice_refuse_csrf(sent_token) -> None:
 def _neoffice_carries_header_credentials() -> bool:
 	parts = (frappe.get_request_header("Authorization") or "").split(" ")
 	return len(parts) == 2 and parts[0].lower() in ("bearer", "token")
+
+
+# //// Neoffice — added constant and function (no upstream equivalent in v15 and v16). These two routes, and
+# //// no other, are proven by what their body names (an authorization code, a refresh token, the token to
+# //// revoke): a browser adds none of these by itself, so a foreign page has nothing to send, and neither route
+# //// acts as the user of the cookie. The mobile app calls them without an Authorization header while its native
+# //// cookie jar adds the web page's `sid`: refused, it took the 400 for a final answer and signed the user out.
+# //// `authorize` and `approve` run as the user of the cookie and stay guarded. Drop this with
+# //// _neoffice_carries_header_credentials when the fork gets upstream's `is_from_other_origin` (develop), which
+# //// lets a request through when no browser marks it as another origin's. (neoffice-maintenance#310)
+_NEOFFICE_METHODS_PROVEN_BY_THEIR_BODY = frozenset(
+	{
+		"frappe.integrations.oauth2.get_token",
+		"frappe.integrations.oauth2.revoke_token",
+	}
+)
+_NEOFFICE_METHOD_PREFIXES = ("/api/method/", "/api/v1/method/", "/api/v2/method/")
+
+
+def _neoffice_is_proven_by_its_body() -> bool:
+	# //// Neoffice — a `cmd` among the arguments runs instead of the path's method (app.py): it alone counts then,
+	# //// so that the path of a token route never carries another method past the guard.
+	method = frappe.form_dict.get("cmd")
+	if not method:
+		path = frappe.request.path or ""
+		prefix = next((p for p in _NEOFFICE_METHOD_PREFIXES if path.startswith(p)), None)
+		method = path[len(prefix) :].rstrip("/") if prefix else None
+	return isinstance(method, str) and method in _NEOFFICE_METHODS_PROVEN_BY_THEIR_BODY
 
 
 # //// Neoffice — added function (no upstream equivalent). Measures what re-arming the
