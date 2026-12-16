@@ -1,4 +1,4 @@
-# //// Neoffice — added file (no upstream equivalent). neoffice-maintenance#310: with the CSRF guard armed, the
+# //// Neoffice — added file (no upstream equivalent). neoffice-maintenance#310: with the CSRF guard on, the
 # //// mobile app renews and revokes its token while its cookie jar adds the web page's session cookie. The two
 # //// routes are proven by their body, never by that cookie; every other route stays guarded.
 from unittest.mock import patch
@@ -70,7 +70,7 @@ class TestCSRFOfTheOAuthTokenRoutes(FrappeTestCase):
 		)
 		frappe.local.form_dict = frappe._dict(form or {})
 		frappe.local.response = frappe._dict(docs=[])
-		with patch.dict(frappe.local.conf, {"neoffice_csrf_enforce": 1, "ignore_csrf": 0}):
+		with patch.dict(frappe.local.conf, {"ignore_csrf": 0}):
 			HTTPRequest.validate_csrf_token(None)
 			validate_auth()
 

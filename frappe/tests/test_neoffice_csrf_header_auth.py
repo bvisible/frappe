@@ -1,6 +1,6 @@
-# //// Neoffice — added file (no upstream equivalent). neoffice-maintenance#310: with the CSRF
-# //// guard armed, a request that carries a session cookie AND a valid Authorization header of
-# //// the same user (the mobile app on Android) passes; everything else is refused as before.
+# //// Neoffice — added file (no upstream equivalent). neoffice-maintenance#310: the CSRF guard stands on every
+# //// site, with no key to set. A request that carries a session cookie AND a valid Authorization header of the
+# //// same user (the mobile app on Android) passes; everything else is refused as before.
 import base64
 from unittest.mock import patch
 
@@ -62,7 +62,7 @@ class TestCSRFWithHeaderCredentials(FrappeTestCase):
 
 		self.addCleanup(restore)
 
-	def _post(self, authorization=None, csrf_header=None, enforce=True):
+	def _post(self, authorization=None, csrf_header=None):
 		"""One POST carrying OWNER's session cookie, run through the two gates of app.py."""
 		headers = {"Cookie": "sid=cookie-session"}
 		if authorization:
@@ -77,7 +77,7 @@ class TestCSRFWithHeaderCredentials(FrappeTestCase):
 			user=OWNER, sid="cookie-session", data=frappe._dict(csrf_token=SESSION_TOKEN)
 		)
 		frappe.local.form_dict = frappe._dict()
-		with patch.dict(frappe.local.conf, {"neoffice_csrf_enforce": enforce, "ignore_csrf": 0}):
+		with patch.dict(frappe.local.conf, {"ignore_csrf": 0}):
 			HTTPRequest.validate_csrf_token(None)
 			validate_auth()
 
@@ -110,7 +110,3 @@ class TestCSRFWithHeaderCredentials(FrappeTestCase):
 		basic = base64.b64encode("{}:{}".format(*self.keys[OWNER]).encode()).decode()
 		with self.assertRaises(frappe.CSRFTokenError):
 			self._post(f"Basic {basic}")
-
-	def test_nothing_is_refused_while_the_site_is_not_armed(self):
-		self._post(enforce=False)
-		self._post("Bearer not-a-token-of-this-site", enforce=False)

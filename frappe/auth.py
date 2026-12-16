@@ -142,23 +142,12 @@ class HTTPRequest:
 # //// with validate_auth.
 def _neoffice_refuse_csrf(sent_token) -> None:
 	frappe.flags.disable_traceback = True
-	# //// Neoffice — upstream throws here unconditionally. The line was commented out by
-	# //// the very first commit of this fork (4c842a98fc, 2023-10-30, "First change v15")
-	# //// with no reason recorded, so CSRF protection has not existed on the fleet since.
-	# //// Re-arming it fleet-wide in one gesture would break whichever client had been
-	# //// relying on its absence, on every instance at once, with no way back but a
-	# //// deploy. So the throw comes back behind a SITE FLAG, default off:
-	# ////
-	# ////     bench --site <site> set-config neoffice_csrf_enforce true
-	# ////
-	# //// The code ships everywhere refusing nothing; an instance is armed when someone
-	# //// decides it is, and disarmed the same way in seconds if it bites. The
-	# //// observation keeps running in both modes -- what it records when armed is what
-	# //// a user actually hit, which is the only thing worth reading afterwards.
-	# //// Drop the flag and restore the bare throw once the fleet is armed. (#310)
+	# //// Neoffice — the throw is upstream's, as unconditional as upstream's. This fork had none from its first
+	# //// commit (4c842a98fc, 2023-10-30) to September 2026, then one behind a site key while the callers that
+	# //// sent no token were found and repaired. Every site is guarded now (neoffice-maintenance#310). Ours is the
+	# //// record of what was refused, written before the throw.
 	_neoffice_observe_csrf_refusal(sent_token)
-	if frappe.conf.get("neoffice_csrf_enforce"):
-		frappe.throw(_("Invalid Request"), frappe.CSRFTokenError)
+	frappe.throw(_("Invalid Request"), frappe.CSRFTokenError)
 
 
 # //// Neoffice — added function (no upstream equivalent). Bearer and token headers are only sent
@@ -196,8 +185,8 @@ def _neoffice_is_proven_by_its_body() -> bool:
 	return isinstance(method, str) and method in _NEOFFICE_METHODS_PROVEN_BY_THEIR_BODY
 
 
-# //// Neoffice — added function (no upstream equivalent). Measures what re-arming the
-# //// CSRF guard would cost, without paying it, and never records the token. See #310.
+# //// Neoffice — added function (no upstream equivalent). Records what the CSRF guard refuses,
+# //// and never the token. See #310.
 # //// Two causes, two answers:
 # //// - a token that looks real but belongs to another session comes from a tab opened
 # ////   before the session changed (a login in another tab, a new session). Upstream
@@ -207,8 +196,8 @@ def _neoffice_is_proven_by_its_body() -> bool:
 # ////   per route and per day, in the Redis hash neoffice:csrf_stale_token:<date> (kept
 # ////   14 days; read it with execute_command("HGETALL", frappe.cache.make_key(...))).
 # //// - no token, or a placeholder ("undefined", "None"), is a code path that never
-# ////   sends one and breaks for everyone once the site is armed: that one is an Error
-# ////   Log entry, one per route per hour.
+# ////   sends one and breaks for everyone: that one is an Error Log entry, one per route
+# ////   per hour.
 def _neoffice_observe_csrf_refusal(sent=None) -> None:
 	try:
 		path = getattr(frappe.request, "path", "") or "?"
@@ -225,12 +214,12 @@ def _neoffice_observe_csrf_refusal(sent=None) -> None:
 		frappe.cache.set_value(key, 1, expires_in_sec=3600)  # //// Neoffice — once per route per hour
 		agent = (frappe.get_request_header("User-Agent") or "")[:120]
 		user = getattr(getattr(frappe, "session", None), "user", None) or "?"
-		# //// Neoffice — deferred insert (Redis, flushed every 15 min by save_to_db). Once the site
-		# //// is armed, the refused request rolls its transaction back and an Error Log inserted in
-		# //// it went too: on osiris, armed since 10.09, not one refusal was ever recorded while
+		# //// Neoffice — deferred insert (Redis, flushed every 15 min by save_to_db). The refused
+		# //// request rolls its transaction back and an Error Log inserted in it goes too: on our
+		# //// test site, guarded since 10.09, not one refusal was ever recorded while
 		# //// nginx answered 192 POSTs with a 400 in a day (neoffice-maintenance#310).
 		frappe.log_error(
-			"CSRF would refuse this request: no token sent (observed, not refused)",
+			"CSRF refused this request: no token sent",
 			f"route: {method} {path}\n"
 			f"sent instead of a token: {sent[:12]!r}\n"  # //// Neoffice — a placeholder, never a token
 			f"user: {user}\n"
