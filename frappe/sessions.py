@@ -304,9 +304,28 @@ def get_csrf_token():
 
 
 def generate_csrf_token():
-	frappe.local.session.data.csrf_token = frappe.generate_hash()
+	# //// Neoffice — upstream keeps whatever this request drew. Two pages of one new session opened together (a screen and
+	# //// the service worker that keeps a copy of it, two tabs) each drew a token, the session kept the last one, and every
+	# //// call of the other page was refused: seen on a kitchen tablet at the moment it is paired (neoffice-maintenance#310).
+	frappe.local.session.data.csrf_token = _neoffice_first_csrf_token(frappe.generate_hash())
 	if not frappe.flags.in_test:
 		frappe.local.session_obj.update(force=True)
+
+
+# //// Neoffice — added function (no upstream equivalent), for generate_csrf_token. To drop when upstream draws one token
+# //// per session.
+def _neoffice_first_csrf_token(drawn: str) -> str:
+	"""The token of the first request that drew one for this session, for ten minutes; `drawn` when this one is the first."""
+	sid = frappe.local.session.sid
+	if not sid or sid == "Guest":  # one session for every visitor, and it keeps no token
+		return drawn
+	try:
+		key = frappe.cache.make_key(f"neoffice:first_csrf_token:{sid}")
+		if frappe.cache.execute_command("SET", key, drawn, "NX", "EX", 600):
+			return drawn
+		return frappe.as_unicode(frappe.cache.execute_command("GET", key) or drawn)
+	except redis.exceptions.RedisError:  # without Redis, as upstream does
+		return drawn
 
 
 class Session:
