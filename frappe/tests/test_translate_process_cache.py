@@ -152,16 +152,36 @@ class TestTranslationDictionaryHeldByTheProcess(FrappeTestCase):
 				frappe.local.db = own
 
 	@contextmanager
-	def another_worker_reads_as_the_cache_is_cleared(self, sees):
+	def another_worker_reads_as_the_cache_is_cleared(self, sees, commit_meanwhile=False):
 		"""A request of another worker comes in right after the cache of a Translation has been cleared, and before the
 		change is committed: it rebuilds the dictionary from a database that does not show the change yet, and `sees`
-		is the text it finds. Whatever the saving request does afterwards, the window is that one."""
+		is the text it finds. Whatever the saving request does afterwards, the window is that one.
+
+		With `commit_meanwhile`, the rebuild is still going on when the change is committed: the other worker has read
+		the database, and writes the dictionary in Redis after the commit."""
+		from frappe.geo.country_info import get_translated_countries as countries
+
 		clear = translation_controller.clear_user_translation_cache
 
 		def clear_then_another_worker_reads(lang):
 			clear(lang)
+			saving_request = frappe.local.db
+			committed = []
+
+			def commit_the_change_then_countries(country_lang):
+				if not committed:
+					committed.append(True)
+					saving_request.commit()
+				return countries(country_lang)
+
 			with self.another_worker():
-				self.says(sees, lang=lang)
+				if commit_meanwhile:
+					with patch(
+						"frappe.geo.country_info.get_translated_countries", commit_the_change_then_countries
+					):
+						self.says(sees, lang=lang)
+				else:
+					self.says(sees, lang=lang)
 
 		with patch.object(
 			translation_controller, "clear_user_translation_cache", clear_then_another_worker_reads
@@ -324,6 +344,32 @@ class TestTranslationDictionaryHeldByTheProcess(FrappeTestCase):
 
 			frappe.db.commit()
 			self.says("Sonde de l'utilisateur")
+
+	def test_a_dictionary_made_across_the_commit_of_a_new_translation_is_not_kept(self):
+		with self.a_process():
+			self.says("Sonde du cache")
+
+			# The other worker read the database before the commit and writes the dictionary after it.
+			with self.another_worker_reads_as_the_cache_is_cleared("Sonde du cache", commit_meanwhile=True):
+				self.translator_saves("Sonde de l'utilisateur")
+
+			self.says("Sonde de l'utilisateur")
+
+	def test_a_dictionary_made_across_the_commit_of_a_deleted_translation_is_not_kept(self):
+		with self.a_process():
+			translation = self.translator_saves("Sonde de l'utilisateur")
+			frappe.db.commit()
+			self.says("Sonde de l'utilisateur")
+
+			with (
+				self.another_worker_reads_as_the_cache_is_cleared(
+					"Sonde de l'utilisateur", commit_meanwhile=True
+				),
+				as_role(TRANSLATOR),
+			):
+				frappe.delete_doc("Translation", translation.name)
+
+			self.says("Sonde du cache")
 
 	# ------------------------------------------------------------------------ the ways the cache is cleared
 

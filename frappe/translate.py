@@ -199,6 +199,19 @@ def process_token_field(lang: str) -> str:
 	return f"token:{lang}"
 
 
+# //// Neoffice — added: the marker of the changes of the translations of a language (see `_merged_translations`).
+def cleared_field(lang: str) -> str:
+	"""The field of the merged hash of Redis that changes each time a Translation of `lang` is saved or deleted."""
+	return f"cleared:{lang}"
+
+
+def _read_cleared(lang: str):
+	"""What the marker says now: read in Redis, never in the copy that this request already holds."""
+	field = cleared_field(lang)
+	frappe.local.cache.get(frappe.cache.make_key(MERGED_TRANSLATION_KEY), {}).pop(field, None)
+	return frappe.cache.hget(MERGED_TRANSLATION_KEY, field)
+
+
 def _merged_translations(lang: str, generate) -> dict[str, str]:
 	"""The merged dictionary of `lang` that is in Redis: the copy this process holds if it is still that one.
 
@@ -219,6 +232,10 @@ def _merged_translations(lang: str, generate) -> dict[str, str]:
 		frappe.local.cache.setdefault(name, {})[lang] = held[1]
 		return held[1]
 
+	# //// Neoffice — the marker is read BEFORE anything is read from the database: a change committed after that makes
+	# //// it differ (see `forget_user_translations` of the Translation controller).
+	cleared = _read_cleared(lang)
+
 	if not token:
 		token = _write_new_token(token_field)
 
@@ -228,6 +245,16 @@ def _merged_translations(lang: str, generate) -> dict[str, str]:
 		return generate()
 
 	dictionary = frappe.cache.hget(MERGED_TRANSLATION_KEY, lang, generator=generate_and_renew_the_token)
+	# //// Neoffice — a Translation was saved or deleted while this dictionary was being made: it may hold the text from
+	# //// before the change, and it is in Redis now. Take it out (the clear of the change came before it was written, so
+	# //// it did not reach it). Upstream has no marker and keeps whatever it made.
+	if isinstance(dictionary, dict) and _read_cleared(lang) != cleared:
+		frappe.cache.hdel(USER_TRANSLATION_KEY, lang)
+		frappe.cache.hdel(MERGED_TRANSLATION_KEY, lang)
+		frappe.local.cache.setdefault(name, {})[lang] = (
+			dictionary  # this request keeps the one it made, as it did
+		)
+		return dictionary
 	if isinstance(dictionary, dict):
 		with _process_dictionaries_lock:
 			_process_dictionaries.pop(site_and_language, None)

@@ -3,7 +3,8 @@
 
 import frappe
 from frappe.model.document import Document
-from frappe.translate import MERGED_TRANSLATION_KEY, USER_TRANSLATION_KEY
+# //// Neoffice — `cleared_field`: the marker that `forget_user_translations` changes (see below).
+from frappe.translate import MERGED_TRANSLATION_KEY, USER_TRANSLATION_KEY, cleared_field
 from frappe.utils import sanitize_html
 
 
@@ -47,7 +48,10 @@ def clear_user_translation_cache(lang):
 	frappe.db.after_commit.add(lambda: forget_user_translations(lang))
 
 
-# //// Neoffice — the two `hdel` of the function above, kept apart so that they can run again after the commit.
+# //// Neoffice — the two `hdel` of the function above, kept apart so that they can run again after the commit. The
+# //// marker changes first: a rebuild that read the database before the change and writes the dictionary after the
+# //// `hdel` finds that it changed (see `frappe.translate._merged_translations`) and takes its dictionary out again.
 def forget_user_translations(lang):
+	frappe.cache.hset(MERGED_TRANSLATION_KEY, cleared_field(lang), frappe.generate_hash(length=16))
 	frappe.cache.hdel(USER_TRANSLATION_KEY, lang)
 	frappe.cache.hdel(MERGED_TRANSLATION_KEY, lang)
