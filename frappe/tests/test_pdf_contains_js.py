@@ -1,6 +1,7 @@
 # //// Neoffice — added file (no upstream equivalent). Tests for the pypdf 6 fix of frappe.utils.pdf.pdf_contains_js
 # //// (a JavaScript action behind an indirect object was no longer seen). Plain unittest: no site, no database.
 import unittest
+import warnings
 from io import BytesIO
 
 from pypdf import PdfWriter
@@ -93,7 +94,25 @@ class TestPdfContainsJs(unittest.TestCase):
 	def test_a_script_added_by_a_pdf_library_is_seen(self):
 		writer = PdfWriter()
 		writer.add_blank_page(width=72, height=72)
-		writer.add_js("app.alert(1);")
+		if not hasattr(writer, "add_js"):  # removed in pypdf 7: the hand-written files above still cover it
+			self.skipTest("this pypdf cannot add a script")
+		with warnings.catch_warnings():
+			warnings.simplefilter("ignore", DeprecationWarning)
+			writer.add_js("app.alert(1);")
+		buffer = BytesIO()
+		writer.write(buffer)
+		self.assertTrue(pdf_contains_js(buffer.getvalue()))
+
+	def test_a_script_in_a_pdf_encrypted_with_an_empty_password_is_seen(self):
+		# a viewer opens this file without asking for anything, and so does pypdf
+		writer = PdfWriter()
+		writer.add_blank_page(width=72, height=72)
+		if not hasattr(writer, "add_js"):
+			self.skipTest("this pypdf cannot add a script")
+		with warnings.catch_warnings():
+			warnings.simplefilter("ignore", DeprecationWarning)
+			writer.add_js("app.alert(1);")
+			writer.encrypt("", owner_password="owner-password", algorithm="RC4-128")
 		buffer = BytesIO()
 		writer.write(buffer)
 		self.assertTrue(pdf_contains_js(buffer.getvalue()))
