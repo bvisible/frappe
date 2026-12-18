@@ -334,9 +334,6 @@ scheduler_events = {
 		"frappe.desk.doctype.event.event.send_event_digest",
 		"frappe.email.doctype.notification.notification.trigger_daily_alerts",
 		"frappe.desk.form.document_follow.send_daily_updates",
-		# //// Neoffice — added: the daily report of the windows' sentinel (frappe/desk/dialog_sentinel.py); it writes
-		# //// nothing on a site where the sentinel is off.
-		"frappe.desk.dialog_sentinel.daily_report",
 		# //// Neoffice — added entry (frappe.storage backport): deletes unreferenced File Blob rows and their bytes after
 		# //// 24 h; returns at once on a site that never used the package. Delete with the backport.
 		"frappe.storage.gc.collect_garbage",
