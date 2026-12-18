@@ -14,6 +14,9 @@ import json
 import operator
 import os
 import re
+
+# //// Neoffice — the lock of the dictionaries a process holds (see `_process_dictionaries`).
+import threading
 from contextlib import contextmanager, suppress
 from csv import reader, writer
 
@@ -28,6 +31,20 @@ CSV_STRIP_WHITESPACE_PATTERN = re.compile(r"{\s?([0-9]+)\s?}")
 # Cache keys
 MERGED_TRANSLATION_KEY = "merged_translations"
 USER_TRANSLATION_KEY = "lang_user_translations"
+
+# //// Neoffice — the merged dictionary of a language (about 100,000 entries in French, 9 MB pickled) was read from
+# //// Redis and unpickled by every request that translated a string, 40 to 70 ms each time: the copy a request
+# //// makes dies with it. A process now holds it. A request trusts the copy of the process while two things hold:
+# //// the token stored beside the dictionary in Redis is the one the process loaded it under, and the dictionary is
+# //// still in Redis. Whatever empties or rebuilds it (a Translation saved, `clear_cache()`, `bench clear-cache`, a
+# //// Redis that lost the key, another process) makes the next request of every process read it again. Memory:
+# //// one dictionary per site and language, two at most per process, about 32 MB each.
+# //// Remove when upstream keeps it in a cache of the process itself (version-16: `frappe.client_cache`): put
+# //// `return frappe.cache.hget(MERGED_TRANSLATION_KEY, lang, generator=_merge_translations)` back in
+# //// `get_all_translations` and delete `_merged_translations` and the lines around it.
+_PROCESS_DICTIONARY_LIMIT = 2
+_process_dictionaries: dict[tuple[str, str], tuple[str, dict[str, str]]] = {}
+_process_dictionaries_lock = threading.Lock()
 
 
 def get_language(lang_list: list | None = None) -> str:
@@ -129,7 +146,9 @@ def get_lang_dict():
 def get_messages_for_boot():
 	"""Return all message translations that are required on boot."""
 
-	return get_all_translations(frappe.local.lang)
+	# //// Neoffice — a copy: the dictionary is held by the process, and a boot hook that changed `__messages` in place
+	# //// would change the translations of every later request of the process.
+	return dict(get_all_translations(frappe.local.lang))
 
 
 def get_all_translations(lang: str) -> dict[str, str]:
@@ -162,7 +181,9 @@ def get_all_translations(lang: str) -> dict[str, str]:
 		return all_translations
 
 	try:
-		return frappe.cache.hget(MERGED_TRANSLATION_KEY, lang, generator=_merge_translations)
+		# //// Neoffice — held by the process (see `_PROCESS_DICTIONARY_LIMIT`). Upstream: `return frappe.cache.hget(
+		# //// MERGED_TRANSLATION_KEY, lang, generator=_merge_translations)`.
+		return _merged_translations(lang, _merge_translations)
 	except Exception:
 		if frappe.flags and frappe.flags.in_test:
 			raise
@@ -170,6 +191,56 @@ def get_all_translations(lang: str) -> dict[str, str]:
 		# where locals are not initialized, translations don't make much sense there
 		frappe.logger().error("Unable to load translations", exc_info=True)
 		return {}
+
+
+# //// Neoffice — added: the dictionary of a language, held by the process (see `_PROCESS_DICTIONARY_LIMIT`).
+def process_token_field(lang: str) -> str:
+	"""The field of the merged hash of Redis that holds the token of the dictionary of `lang`."""
+	return f"token:{lang}"
+
+
+def _merged_translations(lang: str, generate) -> dict[str, str]:
+	"""The merged dictionary of `lang` that is in Redis: the copy this process holds if it is still that one.
+
+	The token is read BEFORE the dictionary, so that a dictionary rebuilt in between only makes this process read it
+	once more. The generator that rebuilds the dictionary writes a new token BEFORE the dictionary it makes, and the
+	dictionary has to be in Redis: whatever deleted it alone is enough to have every process read it again.
+	"""
+	name = frappe.cache.make_key(MERGED_TRANSLATION_KEY)
+	in_request = frappe.local.cache.get(name)
+	if in_request and lang in in_request:
+		return in_request[lang]  # asked before in this request, or invalidated in it (hdel clears this copy)
+
+	token_field = process_token_field(lang)
+	token = frappe.cache.hget(MERGED_TRANSLATION_KEY, token_field)
+	site_and_language = (frappe.local.site, lang)
+	held = _process_dictionaries.get(site_and_language)
+	if held and token and held[0] == token and frappe.cache.hexists(MERGED_TRANSLATION_KEY, lang):
+		frappe.local.cache.setdefault(name, {})[lang] = held[1]
+		return held[1]
+
+	if not token:
+		token = _write_new_token(token_field)
+
+	def generate_and_renew_the_token():
+		nonlocal token
+		token = _write_new_token(token_field)
+		return generate()
+
+	dictionary = frappe.cache.hget(MERGED_TRANSLATION_KEY, lang, generator=generate_and_renew_the_token)
+	if isinstance(dictionary, dict):
+		with _process_dictionaries_lock:
+			_process_dictionaries.pop(site_and_language, None)
+			while len(_process_dictionaries) >= _PROCESS_DICTIONARY_LIMIT:
+				del _process_dictionaries[next(iter(_process_dictionaries))]
+			_process_dictionaries[site_and_language] = (token, dictionary)
+	return dictionary
+
+
+def _write_new_token(token_field: str) -> str:
+	token = frappe.generate_hash(length=16)
+	frappe.cache.hset(MERGED_TRANSLATION_KEY, token_field, token)
+	return token
 
 
 def get_translations_from_apps(lang, apps=None):
