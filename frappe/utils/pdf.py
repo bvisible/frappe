@@ -4,6 +4,7 @@ import base64
 import contextlib
 import functools  # //// Neoffice — _print_format_styles_of() is cached (lru_cache)
 import io
+
 # //// Neoffice — see the block marker below: needed for cssutils.log.setLevel(CRITICAL)
 import logging
 import mimetypes
@@ -18,12 +19,14 @@ from bs4 import BeautifulSoup
 from packaging.version import Version
 from pdfkit.pdfkit import PDFKit as OriginalPDFKit
 from pypdf import PdfReader, PdfWriter, errors
+from pypdf.generic import IndirectObject  # //// Neoffice — pdf_contains_js resolves references
 
 import frappe
 from frappe import _
 from frappe.core.doctype.file.utils import find_file_by_url
 from frappe.utils import cstr, scrub_urls
 from frappe.utils.caching import redis_cache
+
 # //// Neoffice — added with get_host_url() at the end of this file (7382ae6ee5, cherry-picked
 # //// from develop cb8ac9b14f).
 from frappe.utils.data import get_url
@@ -540,6 +543,10 @@ def get_wkhtmltopdf_version():
 	return wkhtmltopdf_version or "0"
 
 
+# //// Neoffice — see pdf_contains_js: how deep a direct array or dictionary may nest before the file is refused.
+PDF_MAX_DIRECT_NESTING = 100
+
+
 def pdf_contains_js(file_content: bytes):
 	"""
 	Check if a PDF file contains JavaScript.
@@ -554,24 +561,48 @@ def pdf_contains_js(file_content: bytes):
 
 	reader = PdfReader(BytesIO(file_content))
 
-	def has_javascript(obj):
-		if isinstance(obj, dict):
-			for key, value in obj.items():
-				if key in ("/JS", "/JavaScript"):
-					return True
-				if has_javascript(value):
-					return True
-		elif isinstance(obj, list):
-			for item in obj:
-				if has_javascript(item):
-					return True
+	# //// Neoffice — resolve the indirect objects before looking inside them. With pypdf 6, `reader.trailer.get(
+	# //// "/Root", {})` and `dict.items()` hand back an unresolved IndirectObject: no key was ever seen, and a PDF
+	# //// whose catalogue holds a JavaScript OpenAction (or /AA, an annotation action, a /Names JavaScript tree) was
+	# //// accepted. frappe/frappe version-15 still has this. Upstream develop fixed it (frappe/frappe#43506) with a
+	# //// recursion that raises RecursionError on a chain of about 1000 linked objects (a long list of bookmarks), so
+	# //// we walk with a loop and read each reference once (a page points to its parent, which points back to its
+	# //// pages). To remove once frappe/frappe version-15 carries a fix that passes frappe/tests/test_pdf_contains_js.py.
+	seen = set()
+
+	def has_javascript(start):
+		to_visit = [(start, 0)]
+		while to_visit:
+			obj, nesting = to_visit.pop()
+			if isinstance(obj, IndirectObject):
+				reference = (obj.idnum, obj.generation)
+				if reference in seen:
+					continue
+				seen.add(reference)
+				obj = obj.get_object()
+				nesting = 0
+			if isinstance(obj, dict):
+				children = []
+				for key, value in obj.items():
+					if key in ("/JS", "/JavaScript"):
+						return True
+					if isinstance(value, (dict, list, IndirectObject)):
+						children.append(value)
+			elif isinstance(obj, list):
+				children = [item for item in obj if isinstance(item, (dict, list, IndirectObject))]
+			else:
+				continue
+			# Direct nesting is shallow in a real file. A file nested deeper than we follow is refused: we cannot
+			# say it holds no script.
+			if children and nesting >= PDF_MAX_DIRECT_NESTING:
+				return True
+			to_visit.extend((child, nesting + 1) for child in children)
 		return False
 
-	root = reader.trailer.get("/Root", {})
-	if has_javascript(root):
-		return True
-
+	# //// Neoffice — the catalogue is handed over as a reference: has_javascript() resolves it (see above).
 	try:
+		if has_javascript(reader.trailer.get("/Root")):
+			return True
 		for page in reader.pages:
 			if has_javascript(page):
 				return True
