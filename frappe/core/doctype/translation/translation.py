@@ -38,5 +38,16 @@ class Translation(Document):
 
 
 def clear_user_translation_cache(lang):
+	forget_user_translations(lang)
+	# //// Neoffice — the two dictionaries are forgotten a second time, once the change is committed. Upstream
+	# forgets them only here, before the commit: a request of another worker that comes in between rebuilds them from
+	# a database that does not show the change yet (a row just deleted is still there, a row just added is not) and
+	# puts the old text back in Redis, where it stays until the next full clear. Remove when upstream clears these
+	# two keys after the commit too.
+	frappe.db.after_commit.add(lambda: forget_user_translations(lang))
+
+
+# //// Neoffice — the two `hdel` of the function above, kept apart so that they can run again after the commit.
+def forget_user_translations(lang):
 	frappe.cache.hdel(USER_TRANSLATION_KEY, lang)
 	frappe.cache.hdel(MERGED_TRANSLATION_KEY, lang)

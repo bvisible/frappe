@@ -25,7 +25,9 @@ from babel.messages.mofile import write_mo
 from babel.messages.pofile import write_po
 
 import frappe
+import frappe.core.doctype.translation.translation as translation_controller
 import frappe.translate
+from frappe.database import get_db
 from frappe.gettext.translate import _compile_translation
 from frappe.tests.roles import as_role
 from frappe.tests.utils import FrappeTestCase
@@ -107,6 +109,7 @@ class TestTranslationDictionaryHeldByTheProcess(FrappeTestCase):
 	def forget_everything(self):
 		frappe.set_user("Administrator")
 		frappe.db.delete("Translation", {"source_text": SOURCE})
+		frappe.db.commit()  # a test that committed its row must not leave it behind
 		frappe.translate.clear_cache()
 
 	def write_catalogues(self, **messages_by_locale):
@@ -126,6 +129,44 @@ class TestTranslationDictionaryHeldByTheProcess(FrappeTestCase):
 		held = {} if held is None else held
 		with patch.object(frappe.translate, "_process_dictionaries", held, create=True):
 			yield held
+
+	@contextmanager
+	def another_worker(self):
+		"""The code that follows runs in another worker: a process of its own, on a connection of its own, which sees
+		only what has been committed."""
+		conf = frappe.local.conf
+		with self.a_process():
+			own = frappe.local.db
+			frappe.local.db = get_db(
+				socket=conf.db_socket,
+				host=conf.db_host,
+				port=conf.db_port,
+				user=conf.db_name,
+				password=conf.db_password,
+				cur_db_name=conf.db_name,
+			)
+			try:
+				yield
+			finally:
+				frappe.local.db.close()
+				frappe.local.db = own
+
+	@contextmanager
+	def another_worker_reads_as_the_cache_is_cleared(self, sees):
+		"""A request of another worker comes in right after the cache of a Translation has been cleared, and before the
+		change is committed: it rebuilds the dictionary from a database that does not show the change yet, and `sees`
+		is the text it finds. Whatever the saving request does afterwards, the window is that one."""
+		clear = translation_controller.clear_user_translation_cache
+
+		def clear_then_another_worker_reads(lang):
+			clear(lang)
+			with self.another_worker():
+				self.says(sees, lang=lang)
+
+		with patch.object(
+			translation_controller, "clear_user_translation_cache", clear_then_another_worker_reads
+		):
+			yield
 
 	@contextmanager
 	def watching_redis(self):
@@ -256,6 +297,33 @@ class TestTranslationDictionaryHeldByTheProcess(FrappeTestCase):
 			self.write_catalogues(fr={SOURCE: "Sonde, deuxième version"})
 			frappe.cache.hdel(MERGED_TRANSLATION_KEY, "fr")
 			self.assertEqual(frappe._(SOURCE, lang="fr"), "Sonde, deuxième version")
+
+	def test_a_translation_deleted_while_another_worker_rebuilds_the_dictionary_is_not_kept(self):
+		with self.a_process():
+			translation = self.translator_saves("Sonde de l'utilisateur")
+			frappe.db.commit()
+			self.says("Sonde de l'utilisateur")
+
+			# Not committed yet, the others still see the row: that is the text the other worker puts in Redis.
+			with (
+				self.another_worker_reads_as_the_cache_is_cleared("Sonde de l'utilisateur"),
+				as_role(TRANSLATOR),
+			):
+				frappe.delete_doc("Translation", translation.name)
+
+			frappe.db.commit()
+			self.says("Sonde du cache")
+
+	def test_a_translation_added_while_another_worker_rebuilds_the_dictionary_is_not_kept(self):
+		with self.a_process():
+			self.says("Sonde du cache")
+
+			# Not committed yet, the others do not see the row: the other worker puts the old text in Redis.
+			with self.another_worker_reads_as_the_cache_is_cleared("Sonde du cache"):
+				self.translator_saves("Sonde de l'utilisateur")
+
+			frappe.db.commit()
+			self.says("Sonde de l'utilisateur")
 
 	# ------------------------------------------------------------------------ the ways the cache is cleared
 
