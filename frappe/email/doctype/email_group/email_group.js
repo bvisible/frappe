@@ -62,6 +62,16 @@ frappe.ui.form.on("Email Group", {
 				},
 				__("Action")
 			);
+
+			//// Neoffice — the newsletter stays in our fork (Frappe 16 took it out, 32a87f53d6)
+			frm.add_custom_button(
+				__("New Newsletter"),
+				function () {
+					frappe.route_options = { email_group: frm.doc.name };
+					frappe.new_doc("Newsletter");
+				},
+				__("Action")
+			);
 		}
 
 		frm.trigger("preview_welcome_url");

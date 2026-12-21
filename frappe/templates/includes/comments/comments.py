@@ -85,6 +85,12 @@ def add_comment(
 	if route:
 		clear_cache(route)
 
+	# //// Neoffice — the author of a blog post is told of a comment, as on Frappe 15 (16 took it out with the blog, 64db88228f)
+	if doc.doctype == "Blog Post":
+		from frappe.website.doctype.blog_post.blog_post import tell_the_author_of_a_comment
+
+		tell_the_author_of_a_comment(doc, comment)
+
 	# revert with template if all clear (no backlinks)
 	template = frappe.get_template("templates/includes/comments/comment.html")
 	return template.render({"comment": comment.as_dict()})

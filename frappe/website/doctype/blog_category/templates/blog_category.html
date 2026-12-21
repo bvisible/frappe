@@ -1,0 +1,10 @@
+{% extends "templates/pages/blog.html" %}
+{# //// Neoffice — added file (no upstream equivalent on Frappe 16): version-15's own. Frappe 16 took the blog out of the framework (64db88228f); the blog of the site editor (builder), of Suite and of the client sites is built on it. #}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block script %}
+<script>
+    window.category = "{{ docname }}";
+</script>
+{% endblock %}

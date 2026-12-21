@@ -1,0 +1,16 @@
+{# //// Neoffice — added file (no upstream equivalent on Frappe 16): version-15's own. Frappe 16 took the newsletter out of the framework (32a87f53d6); the letters, the segments and the credits of neoffice_theme are built on it. #}
+<div class="web-list-item transaction-list-item">
+	<a href = "{{ route }}/">
+		<div class="row">
+			<div class="col-sm-8 text-left bold">
+				{{ doc.subject }}
+			</div>
+			<div class="col-sm-4">
+				<div class="text-muted text-right"
+					title="{{ frappe.utils.format_datetime(doc.modified, "medium") }}">
+					{{ frappe.utils.pretty_date(doc.modified) }}
+				</div>
+			</div>
+		</div>
+	</a>
+</div>

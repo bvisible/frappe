@@ -1,0 +1,14 @@
+{# //// Neoffice — added file (no upstream equivalent on Frappe 16): version-15's own. Frappe 16 took the newsletter out of the framework (32a87f53d6); the letters, the segments and the credits of neoffice_theme are built on it. #}
+<div style="text-align: justify;">
+    <div style="width: 600px;  margin: 10px auto;">
+        {{ message }}
+    </div>
+</div>
+
+{% if published and send_webview_link %}
+<div style="font-size: 12px; line-height: 20px;">
+    <div>
+        <a style="color: #687178; text-decoration: underline;" href="/newsletters/{{ name }}" target="_blank">View this email on the web</a>
+    </div>
+</div>
+{% endif %}

@@ -104,7 +104,17 @@ web_include_icons = [
 
 email_css = ["email.bundle.css"]
 
+# //// Neoffice — the blog and the newsletter stay in our fork (Frappe 16 took them out, 64db88228f and 32a87f53d6): the two hooks,
+# //// their two routes, the hourly send of a planned letter and their two lines in the global search, below.
+has_comment_permission = {
+	"doctype": "Blog Post",
+	"method": "frappe.website.doctype.blog_post.blog_post.guest_may_comment",
+}
+comment_rate_limit = "frappe.website.doctype.blog_settings.blog_settings.get_comment_limit"
+
 website_route_rules = [
+	{"from_route": "/blog/<category>", "to_route": "Blog Post"},  # //// Neoffice — see above
+	{"from_route": "/newsletters", "to_route": "Newsletter"},  # //// Neoffice — see above
 	{"from_route": "/kb/<category>", "to_route": "Help Article"},
 	{"from_route": "/profile", "to_route": "me"},
 	{"from_route": "/desk/<path:app_path>", "to_route": "desk"},
@@ -379,6 +389,7 @@ scheduler_events = {
 		"frappe.integrations.doctype.google_calendar.google_calendar.sync",
 	],
 	"hourly": [
+		"frappe.email.doctype.newsletter.newsletter.send_scheduled_email",  # //// Neoffice — see has_comment_permission
 		"frappe.automation_engine.scheduler.process_date_based",
 		"frappe.integrations.frappe_providers.trial_feedback.retry_pending_feedback",
 	],
@@ -533,6 +544,8 @@ global_search_doctypes = {
 		{"doctype": "ToDo"},
 		{"doctype": "Note"},
 		{"doctype": "Event"},
+		{"doctype": "Blog Post"},  # //// Neoffice — see has_comment_permission
+		{"doctype": "Newsletter"},  # //// Neoffice — same
 		{"doctype": "Dashboard"},
 		{"doctype": "Country"},
 		{"doctype": "Currency"},

@@ -1,0 +1,13 @@
+{# //// Neoffice — added file (no upstream equivalent on Frappe 16): version-15's own. Frappe 16 took the blog out of the framework (64db88228f); the blog of the site editor (builder), of Suite and of the client sites is built on it. #}
+{% if blog_title and not (form_dict.txt or form_dict.by) %}
+<div class="page-hero border-bottom">
+    <div class="container">
+        <h1 class="page-title">
+            {{ blog_title }}
+        </h1>
+		{% if blog_introduction -%}
+		<p class="blog-introduction">{{ blog_introduction }}</p>
+		{%- endif %}
+    </div>
+</div>
+{% endif %}

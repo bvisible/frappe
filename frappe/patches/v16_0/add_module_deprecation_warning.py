@@ -5,8 +5,7 @@ def execute():
 	module_app_map = {
 		"Social Module/ Energy Points System": ("eps", "system"),
 		"Offsite Backup Integrations (Google Drive, S3, Dropbox)": ("offsite_backups", "intergration"),
-		"Newsletter": ("newsletter", "functionality"),
-		"Blogs": ("blogs", "functionality"),
+		# //// Neoffice — the newsletter, the blog and the S3 backup stay in our fork: nothing to install for them
 	}
 	for module, (app, system_type) in module_app_map.items():
 		click.secho(
