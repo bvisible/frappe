@@ -192,6 +192,33 @@ class TestReportview(IntegrationTestCase):
 			exported_members = [cell for row in rows for cell in row if cell in set(members)]
 			self.assertEqual(exported_members, [members[1]], restriction)
 
+	# //// Neoffice — added test (#3291): a portal account exports what it holds the export right on (a customer, the
+	# //// tickets of the Helpdesk portal) through upstream's export, and hands no rows of its own to ours. The guard that
+	# //// refuses the second stood before both.
+	def test_a_portal_account_exports_by_its_right_and_hands_no_rows(self):
+		from frappe.core.doctype.doctype.test_doctype import new_doctype
+
+		portal_user = "reportview-export-website@example.com"
+		if not frappe.db.exists("User", portal_user):
+			frappe.get_doc(
+				doctype="User",
+				email=portal_user,
+				first_name="Export",
+				user_type="Website User",
+				send_welcome_email=0,
+			).insert(ignore_permissions=True)
+		doctype = new_doctype(permissions=[{"role": "All", "read": 1, "create": 1, "export": 1}]).insert()
+		self.addCleanup(frappe.delete_doc, "DocType", doctype.name, force=True)
+
+		with self.set_user(portal_user):
+			frappe.get_doc(doctype=doctype.name, some_fieldname="of the portal").insert()
+			frappe.local.form_dict = frappe._dict(
+				doctype=doctype.name, file_format_type="CSV", fields=("name", "some_fieldname"), filters={}
+			)
+			export_query()
+			self.assertIn("of the portal", frappe.response["filecontent"].decode("utf-8"))
+			self.assertRaises(frappe.PermissionError, export_query, data='[{"name": "a row"}]')
+
 	def test_extract_fieldname(self):
 		self.assertEqual(
 			extract_fieldnames("count(distinct `tabPhoto`.name) as total_count")[0], "tabPhoto.name"
