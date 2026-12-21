@@ -78,7 +78,8 @@ class TestCSRFWithHeaderCredentials(FrappeTestCase):
 		)
 		frappe.local.form_dict = frappe._dict()
 		with patch.dict(frappe.local.conf, {"ignore_csrf": 0}):
-			HTTPRequest.validate_csrf_token(None)
+			# 16 asks the request object about allowed referrers: an instance, made without its __init__
+			HTTPRequest.validate_csrf_token(HTTPRequest.__new__(HTTPRequest))
 			validate_auth()
 
 	def _token(self, email):

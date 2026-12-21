@@ -84,16 +84,13 @@ class TestUtilsDoesNotShadowConnectionError(unittest.TestCase):
 
 
 class TestPrintUtilsHasNoDeadAttachPrint(unittest.TestCase):
-	"""frappe/utils/print_utils.py carried a copy of frappe.attach_print that could never run: it
-	calls cint()/cstr(), which the module does not import. Every caller uses frappe.attach_print."""
+	"""On 15 our fork carried a second attach_print in frappe/utils/print_utils.py that could never run. On 16 that module
+	is where Frappe itself keeps it, and frappe.attach_print is the same function."""
 
-	def test_the_module_does_not_offer_a_broken_attach_print(self):
+	def test_there_is_one_attach_print(self):
 		from frappe.utils import print_utils
 
-		self.assertFalse(
-			hasattr(print_utils, "attach_print"),
-			"the dead copy is back; callers must use frappe.attach_print",
-		)
+		self.assertIs(print_utils.attach_print, frappe.attach_print)
 
 	def test_the_real_one_is_still_there(self):
 		self.assertTrue(callable(frappe.attach_print))
@@ -269,6 +266,7 @@ class TestASocketErrorKeepsItsText(unittest.TestCase):
 		a = EmailAccount.__new__(EmailAccount)
 		a.name = "test-account"
 		a.no_failed = 3  # past the "> 2" guard of the OSError branch
+		a.flags = frappe._dict()  # 16 reads a flag of the document there, and __new__ gives it none
 		server = MagicMock()
 		server.connect.side_effect = OSError("timed out")
 		with (
@@ -276,7 +274,8 @@ class TestASocketErrorKeepsItsText(unittest.TestCase):
 			patch.object(a, "db_set"),
 			patch.object(a, "handle_incoming_connect_error") as handle,
 		):
-			a.check_email_server_connection(server, in_receive=True)
+			with self.assertRaises(OSError):  # 16 says the error again once the account is dealt with
+				a.check_email_server_connection(server, in_receive=True)
 		return handle.call_args.kwargs["description"]
 
 	def test_a_logged_message_is_passed_as_its_text(self):
@@ -496,7 +495,8 @@ class TestTestsAreRefusedOnTheFleetProductionSite(unittest.TestCase):
 
 		import frappe
 
-		src = (Path(frappe.__file__).parent / "commands" / "utils.py").read_text(encoding="utf8")
+		# `run-tests` moved to commands/testing.py on 16
+		src = (Path(frappe.__file__).parent / "commands" / "testing.py").read_text(encoding="utf8")
 		self.assertIn('if site == "prod.local" and not os.environ.get("NEOFFICE_ALLOW_TESTS_ON_PROD")', src)
 		self.assertLess(
 			src.index('if site == "prod.local"'),

@@ -32,9 +32,8 @@ class TestAChildRowNamesItsParentExactly(FrappeTestCase):
 		)
 
 	def _allowed(self, parent):
-		return has_permission(
-			"Contact Email", "write", doc=self._row(parent), user=USER, raise_exception=False
-		)
+		# 16 has no `raise_exception`: the function answers, it never raises
+		return has_permission("Contact Email", "write", doc=self._row(parent), user=USER)
 
 	def test_the_stored_name_is_allowed(self):
 		self.assertTrue(self._allowed(self.note.name))

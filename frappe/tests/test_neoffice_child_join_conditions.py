@@ -70,6 +70,17 @@ class TestAChildJoinedIntoItsParentsListFollowsItsOwnHook(FrappeTestCase):
 		roles = self.listed(frappe.get_list)
 		self.assertEqual(roles, {KEPT["role"]})
 
+	def test_a_list_of_the_rows_themselves_reads_only_what_the_hook_lets_through(self):
+		"""Frappe 16 asks the hooks of the parent for a child listed through it: ours asks the child's too."""
+		rows = frappe.get_list(
+			"Has Role",
+			filters={"parent": "Administrator"},
+			parent_doctype="User",
+			pluck="role",
+			limit_page_length=0,
+		)
+		self.assertEqual(set(rows), {KEPT["role"]})
+
 	def test_nothing_is_narrowed_under_ignore_permissions(self):
 		roles = self.listed(frappe.get_all)
 		self.assertEqual(roles, self.held)

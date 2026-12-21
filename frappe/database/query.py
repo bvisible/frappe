@@ -1700,6 +1700,11 @@ class Engine:
 			# //// rows only. Upstream joins the parent on its name alone, and returns early for a Single parent, so
 			# //// rows of another parent type came out.
 			self.query = self.query.where(self.table.parenttype == self.permission_doctype)
+			# //// Neoffice — neoffice-maintenance#3221: the child's own permission_query_conditions hook, as Frappe 15
+			# //// applied it. Upstream 16 asks the parent's hooks only (`permission_doctype`): a list of the rows
+			# //// themselves (salary lines, a booking's health answers) and a Data Export gave the rows it hides.
+			for condition in self.get_child_hook_conditions(self.doctype):
+				self.query = self.query.where(condition)
 
 			parent_meta = frappe.get_meta(self.permission_doctype)
 			if parent_meta.issingle:

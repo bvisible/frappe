@@ -30,8 +30,19 @@ def stub_table():
 
 
 def column(table, fieldtype, default=None):
-	# DbColumn(table, fieldname, fieldtype, length, default, set_index, options, unique, precision)
-	return DbColumn(table, "neoffice_probe", fieldtype, None, default, 0, None, 0, None)
+	# 16 takes them by name only, and one more: not_nullable (None: the field says nothing about it)
+	return DbColumn(
+		table=table,
+		fieldname="neoffice_probe",
+		fieldtype=fieldtype,
+		length=None,
+		default=default,
+		set_index=0,
+		options=None,
+		unique=0,
+		precision=None,
+		not_nullable=None,
+	)
 
 
 class TestDecimalDefaultIsNotAChange(FrappeTestCase):

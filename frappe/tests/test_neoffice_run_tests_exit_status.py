@@ -1,37 +1,50 @@
 # //// Neoffice — added file (no upstream equivalent)
+import unittest
 from unittest.mock import patch
 
-from click.testing import CliRunner
-
 import frappe
-from frappe.commands.utils import run_tests
+from frappe.commands import testing
 from frappe.tests.utils import FrappeTestCase
 
 
-class _Result:
-	def __init__(self, failures=(), errors=()):
-		self.failures = list(failures)
-		self.errors = list(errors)
+class _Runner:
+	"""A runner whose only suite ends as it is told."""
+
+	def __init__(self, green):
+		self.green = green
+
+	def __call__(self, *args, **kwargs):
+		return self
+
+	def iterRun(self):
+		return [("frappe", "unit", unittest.TestSuite())]
+
+	def run(self, suite):
+		return frappe._dict(wasSuccessful=lambda: self.green)
 
 
 class TestRunTestsExitStatus(FrappeTestCase):
-	"""A red run must say so with its exit status, with or without CI set (maintenance#2881)."""
+	"""A red run must say so with its exit status, with or without CI set (maintenance#2881). Frappe 16 does it by itself
+	(`main` leaves by sys.exit(1)): kept here so that an upstream change of that is seen at the next merge."""
 
-	def _run(self, result):
-		context = frappe._dict(sites=["a.test.site"], verbose=False, force=False, profile=False)
+	def _exit_status(self, green):
 		with (
 			patch.dict("os.environ", {"CI": ""}),
-			patch("frappe.get_conf", return_value=frappe._dict(allow_tests=1)),
-			patch("frappe.init"),
-			patch("frappe.test_runner.main", return_value=result),
+			patch("frappe.testing.environment._cleanup_after_tests"),
+			patch("frappe.tests.utils.generators._clear_test_log"),
+			patch("frappe.testing.TestRunner", _Runner(green)),
+			patch("frappe.testing.discover_module_tests"),
+			patch("frappe.testing.environment._initialize_test_environment"),
+			patch.object(testing, "_setup_xml_output", return_value=None),
 		):
-			return CliRunner().invoke(run_tests, [], obj=context)
+			try:
+				testing.main(site=frappe.local.site, app="frappe", module="any", skip_before_tests=True)
+			except SystemExit as stopped:
+				return stopped.code
+		return 0
 
-	def test_a_failed_run_does_not_exit_zero(self):
-		self.assertEqual(self._run(_Result(failures=["one"])).exit_code, 1)
-
-	def test_an_error_does_not_exit_zero(self):
-		self.assertEqual(self._run(_Result(errors=["one"])).exit_code, 1)
+	def test_a_red_run_does_not_exit_zero(self):
+		self.assertEqual(self._exit_status(green=False), 1)
 
 	def test_a_green_run_exits_zero(self):
-		self.assertEqual(self._run(_Result()).exit_code, 0)
+		self.assertEqual(self._exit_status(green=True), 0)
