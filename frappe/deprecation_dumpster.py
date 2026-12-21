@@ -875,7 +875,12 @@ def get_compat_frappe_test_case_preparation(cfg):
 
 						module = frappe.get_module(module_name)
 						candidates.append((module, path, filename))
-			compat_preload_test_records_upfront(candidates)
+			# //// Neoffice — a record this site refuses is named, not fatal (tests/utils/generators.py, _load)
+			frappe.flags.test_records_upfront = True
+			try:
+				compat_preload_test_records_upfront(candidates)
+			finally:
+				frappe.flags.test_records_upfront = False
 
 	return FrappeTestCasePreparation(cfg)
 

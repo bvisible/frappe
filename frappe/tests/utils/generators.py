@@ -228,7 +228,19 @@ def _sync_records(
 					record["doctype"] = _sub_doctype
 
 				if do_create:
-					doc, was_created = _try_create(record, reset, commit)
+					# //// Neoffice — the records made for a whole app before its first test (deprecation_dumpster,
+					# //// compat_preload_test_records_upfront): upstream stops the run at the first one the site refuses, and a
+					# //// clone of a live instance (prodclone.local) refuses some (a leave type named in English, a root group
+					# //// in French). It is named and left out; a test that needs it fails on its own.
+					try:
+						doc, was_created = _try_create(record, reset, commit)
+					except Exception as error:
+						if not frappe.flags.test_records_upfront:
+							raise
+						frappe.db.rollback()  # each record before it is committed
+						frappe.clear_messages()
+						print(f"test record refused by this site: {record['doctype']}: {str(error)[:160]}")
+						continue
 					if was_created:
 						created.append(doc)
 					else:
