@@ -1,10 +1,7 @@
 {% from "templates/includes/login/macros.html" import alert_banner %}
 {% extends "templates/web.html" %}
-{% block navbar %}
-{% if show_language_picker %}
-    {{ super() }}
-{% endif %}
-{% endblock %}
+{#- //// Neoffice — upstream 16 drops the site header and footer on this page; ours keep them, as on 15:
+    //// the visitor keeps the site's menu and a way home. -#}
 {% macro email_login_body() -%}
 {% if not disable_user_pass_login or (ldap_settings and ldap_settings.enabled) %}
 <div class="page-card-body flex flex-col gap-4">

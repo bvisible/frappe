@@ -1,7 +1,7 @@
 {% from "frappe/templates/includes/avatar_macro.html" import avatar %}
 {% extends "templates/web.html" %}
-{% block navbar %}{% endblock %}
-{% block footer %}{% endblock %}
+{#- //// Neoffice — upstream 16 drops the site header and footer on this page; ours keep them, as on 15:
+    //// the visitor keeps the site's menu and a way home. -#}
 {% block page_content %}
 <script>
 	window.onload = function () {
