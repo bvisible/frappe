@@ -4,12 +4,14 @@
 from __future__ import annotations
 
 import email.utils
+import logging  # //// Neoffice — see inline_style_in_html
 import os
 import re
 from email import policy
 from email.charset import QP, Charset
 from email.mime.multipart import MIMEMultipart
 from email.utils import formataddr
+from html import unescape  # //// Neoffice — see _message_has_signature (maintenance#1521)
 from typing import TYPE_CHECKING
 
 import frappe
@@ -26,6 +28,7 @@ from frappe.utils import (
 	scrub_urls,
 	split_emails,
 	strip,
+	strip_html_tags,  # //// Neoffice — see _message_has_signature (maintenance#1521)
 	to_markdown,
 	validate_email_address,
 )
@@ -340,10 +343,21 @@ class EMail:
 			message_id = "<" + message_id + ">"
 		else:
 			message_id = get_message_id()
-			self.set_header("isnotification", "<notification>")
+			# //// Neoffice — upstream sets the non-standard `isnotification: <notification>` header here and
+			# //// below; ours sets the RFC 3834 `Auto-Submitted` and Exchange's `X-Auto-Response-Suppress`
+			# //// (6c17f3c478 2026-02-03 "fix: Use RFC 3834 Auto-Submitted header instead of custom
+			# //// Isnotification"). receive.py reads both the new and the legacy header.
+			# RFC 3834: Mark auto-generated emails to prevent mail loops
+			self.set_header("Auto-Submitted", "auto-generated")
+			# Microsoft Exchange: Suppress out-of-office replies
+			self.set_header("X-Auto-Response-Suppress", "All")
 
 		if is_notification:
-			self.set_header("isnotification", "<notification>")
+			# //// Neoffice — same two headers instead of `isnotification` (6c17f3c478, see above)
+			# RFC 3834: Mark auto-generated emails to prevent mail loops
+			self.set_header("Auto-Submitted", "auto-generated")
+			# Microsoft Exchange: Suppress out-of-office replies
+			self.set_header("X-Auto-Response-Suppress", "All")
 
 		self.set_header("Message-Id", message_id)
 
@@ -419,6 +433,9 @@ def get_formatted_html(
 	raw_html=False,
 	add_css=True,
 	wrapper="templates/emails/standard.html",
+	# //// Neoffice — the Communication the message belongs to: a person's mail and a rule's mail get two looks
+	# //// (neoffice_theme newsletter/email_looks.py). Upstream has no such argument; remove with the Email Design wrapper.
+	communication=None,
 ):
 	email_account = email_account or EmailAccount.find_outgoing(match_by_email=sender)
 
@@ -432,17 +449,85 @@ def get_formatted_html(
 	if raw_html:
 		rendered_email = message
 	else:
+		# //// added block
+		signature = None
+		if "<!-- signature-included -->" not in message:
+			signature = get_signature(email_account)
+			# //// Neoffice — the composer (communication.js, set_content) already writes the sending account's signature into the
+			# //// editor for an account that may read Email Account or has a personal one, and this render added it a second
+			# //// time under the message (maintenance#1521). Leave ours out when the message holds it. Remove when the composer
+			# //// is the only place that adds a signature, or when it writes the marker above.
+			if signature and _message_has_signature(message, signature):
+				signature = None
+
+		# //// Neoffice — guarded: Global Defaults and Company belong to erpnext. A bench
+		# //// without it (the CI of a frappe-only app such as insights) died here on every
+		# //// rendered e-mail with "DocType Global Defaults not found".
+		company_name = None
+		logo_path = None
+		if frappe.db.exists("DocType", "Global Defaults"):
+			company_name = frappe.db.get_single_value("Global Defaults", "default_company")
+			if company_name:
+				logo_path = frappe.db.get_value("Company", company_name, "company_logo")
+
+		footer_html = get_footer(email_account, footer)
+		# //// Neoffice — hoisted out of the params below so the DB wrapper gets it too:
+		# //// the Email Design replaces standard.html entirely, and a `header=` passed to
+		# //// sendmail (every reminder of frappe/erpnext/hrms) was silently dropped.
+		header_html = get_header(header)
+
 		params.update(
 			{
-				"brand_logo": get_brand_logo(email_account) if with_container or header else None,
+				"brand_logo": get_url(logo_path),  # ////get_brand_logo(email_account) if with_container or header else None,
 				"brand_name": get_brand_name() if with_container or header else None,
 				"with_container": with_container,
-				"header": get_header(header),
+				"header": header_html,  # //// Neoffice — computed above (upstream: get_header(header))
 				"content": message,
-				"footer": get_footer(email_account, footer),
+				"footer": footer_html,
+				"signature": signature,  # //// added
+				"company": company_name,  # //// added
 			}
 		)
-		rendered_email = frappe.get_template(wrapper).render(params)
+
+		# //// Neoffice: DB-driven default email wrapper (Email Design doctype, neoffice_theme).
+		# //// The active design (customer copy, else the fixture-shipped standard) replaces the
+		# //// file template; {{ email_content }} is substituted after jinja so user content is
+		# //// never template-evaluated. Any failure falls back to the file template below.
+		# //// 16: only in place of Frappe's own wrappers (standard, and the welcome / password mails' one, which
+		# //// v15 sent in the design too); a wrapper an app passes is kept.
+		rendered_email = None
+		if wrapper in (
+			"templates/emails/standard.html",
+			"templates/emails/auth_email.html",
+		) and "neoffice_theme" in frappe.get_installed_apps():
+			try:
+				from neoffice_theme.newsletter.api import render_default_email_design
+
+				# //// Neoffice — handed to the theme by flag, not by argument: a theme older or newer than this fork keeps
+				# //// working during a fleet update (no look chosen = the notification look). Reset in the finally below.
+				frappe.flags.nf_email_communication = communication
+				rendered_email = render_default_email_design(
+					content=message,
+					subject=subject,
+					signature=signature,
+					footer=footer_html,
+					print_html=print_html,
+					company_name=company_name,
+					site_url=get_url(),
+					# //// Neoffice — added argument: the wrapper replaces standard.html, which is
+					# //// the only place upstream renders the header.
+					header=header_html,
+				)
+			except Exception:
+				frappe.log_error("Default email design render failed", frappe.get_traceback())
+				rendered_email = None
+			finally:
+				# //// Neoffice — the flag set above never outlives the render (a later mail of the same worker starts clean)
+				frappe.flags.pop("nf_email_communication", None)
+
+		if rendered_email is None:
+			rendered_email = frappe.get_template(wrapper).render(params)
+
 
 	html = scrub_urls(rendered_email)
 
@@ -473,6 +558,11 @@ def get_email_html(
 
 def inline_style_in_html(html, add_css=True):
 	"""Convert email.css and html to inline-styled html."""
+	# //// Neoffice — premailer keeps the parsed style sheets AND the compiled CSS selectors in ONE cache of 128 entries
+	# //// (PREMAILER_CACHE_MAXSIZE, read when premailer is first imported). The e-mail style sheets hold more than 130
+	# //// selectors, so every e-mail pushed its own sheets out and parsed 19 kB of CSS again: about 70 of the 92 ms it
+	# //// took (measured on osiris, 06.12.2026: 23 ms with the larger cache). A value set by the process wins. Remove when upstream sizes its cache.
+	os.environ.setdefault("PREMAILER_CACHE_MAXSIZE", "1024")
 	from premailer import Premailer
 
 	from frappe.utils.jinja_globals import bundled_asset
@@ -486,8 +576,17 @@ def inline_style_in_html(html, add_css=True):
 	else:
 		css_files = None
 
+	# //// Neoffice — silence cssutils' parser log. It is a CSS 2.1-era parser, so every modern declaration of our
+	# //// print formats (custom properties, :has(), grid, break-before) is reported as an ERROR to the REAL stderr,
+	# //// i.e. into web.error.log (41 MB and about 75 000 such lines on one instance, 2026-09-08). Upstream 16 sends
+	# //// the print paths' messages to a "cssutils" log file (cssutils.log.setLog), not the e-mail inlining. cssutils.log
+	# //// is a module singleton, so this also covers the other callers of the process.
 	p = Premailer(
-		html=html, external_styles=css_files, strip_important=False, allow_loading_external_files=True
+		html=html,
+		external_styles=css_files,
+		strip_important=False,
+		allow_loading_external_files=True,
+		cssutils_logging_level=logging.CRITICAL,
 	)
 
 	return p.transform()
@@ -554,6 +653,11 @@ def add_attachment(fname, fcontent, content_type=None, parent=None, content_id=N
 	parent.attach(part)
 
 
+# //// Neoffice — the domain of our Message-IDs, shared with receive.InboundMail, which recognises
+# //// a reply to our own mail by it: upstream looks for the site name there (#392).
+MESSAGE_ID_DOMAIN = "neoemail.ch"
+
+
 def get_utf8_charset() -> Charset:
 	"""Return a UTF-8 charset with quoted-printable bodies, independent of the global `email.charset` registry."""
 	charset = Charset("utf-8")
@@ -562,8 +666,11 @@ def get_utf8_charset() -> Charset:
 
 
 def get_message_id():
-	"""Return Message ID created from doctype and name."""
-	return email.utils.make_msgid(domain=frappe.local.site)
+	"""Returns Message ID created from doctype and name"""
+	# Use neoemail.ch domain for Message-ID to ensure DMARC alignment
+	# Format: <hex@neoemail.ch> — no hyphens, pure alphanumeric for max compatibility
+	import uuid
+	return f"<{uuid.uuid4().hex}@{MESSAGE_ID_DOMAIN}>"  # //// Neoffice — see MESSAGE_ID_DOMAIN
 
 
 def get_signature(email_account):
@@ -571,6 +678,31 @@ def get_signature(email_account):
 		return "<br>" + email_account.signature
 	else:
 		return ""
+
+
+# //// Neoffice — maintenance#1521: the innermost quoted block, taken out repeatedly so that a reply to a reply goes too
+_QUOTED_BLOCK = re.compile(r"<blockquote\b(?:(?!<blockquote\b).)*?</blockquote>", re.IGNORECASE | re.DOTALL)
+
+
+def _message_has_signature(message, signature):
+	# //// Neoffice — whether `message` already holds the text of `signature` (maintenance#1521), compared as the composer
+	# //// does (text without tags), and blind to where the lines break: the editor writes a signature's <br> as two
+	# //// paragraphs. A reply quotes the earlier mails, which may carry the same signature: what sits in a quoted block
+	# //// does not count, so that the new mail still gets its own.
+	def text_of(html):
+		return re.sub(r"\s+", "", unescape(strip_html_tags(html or "")))
+
+	wanted = text_of(signature)
+	if not wanted:
+		return False
+
+	own = message or ""
+	while True:
+		unquoted = _QUOTED_BLOCK.sub(" ", own)
+		if unquoted == own:
+			break
+		own = unquoted
+	return wanted in text_of(own)
 
 
 def get_footer(email_account, footer=None):

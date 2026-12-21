@@ -52,31 +52,34 @@
    "unique": 1
   },
   {
-   "collapsible": 1,
-   "collapsible_depends_on": "charts",
-   "depends_on": "eval:doc.type===\"Workspace\"",
-   "fieldname": "tab_break_2",
-   "fieldtype": "Tab Break",
-   "label": "Dashboards"
+   "fieldname": "icon",
+   "fieldtype": "Icon",
+   "label": "Icon"
   },
   {
-   "fieldname": "charts",
-   "fieldtype": "Table",
-   "label": "Charts",
-   "options": "Workspace Chart"
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Title",
+   "reqd": 1,
+   "in_list_view": 1
   },
   {
-   "fieldname": "shortcuts",
-   "fieldtype": "Table",
-   "label": "Shortcuts",
-   "options": "Workspace Shortcut"
+   "fieldname": "sequence_id",
+   "fieldtype": "Float",
+   "label": "Sequence Id",
+   "in_list_view": 1
   },
   {
-   "fieldname": "restrict_to_domain",
+   "fieldname": "for_user",
+   "fieldtype": "Data",
+   "label": "For User"
+  },
+  {
+   "fieldname": "parent_page",
    "fieldtype": "Link",
-   "label": "Restrict to Domain",
-   "options": "Domain",
-   "search_index": 1
+   "label": "Parent Page",
+   "options": "Workspace",
+   "in_list_view": 1
   },
   {
    "fieldname": "module",
@@ -87,143 +90,6 @@
    "options": "Module Def",
    "reqd": 1,
    "description": "The module this workspace belongs to. Decides which module's dock entry and sidebar it appears under."
-  },
-  {
-   "fieldname": "column_break_3",
-   "fieldtype": "Column Break"
-  },
-  {
-   "collapsible": 1,
-   "collapsible_depends_on": "shortcuts",
-   "depends_on": "eval:doc.type===\"Workspace\"",
-   "fieldname": "tab_break_15",
-   "fieldtype": "Tab Break",
-   "label": "Shortcuts"
-  },
-  {
-   "collapsible": 1,
-   "collapsible_depends_on": "links",
-   "depends_on": "eval:doc.type===\"Workspace\"",
-   "fieldname": "tab_break_18",
-   "fieldtype": "Tab Break",
-   "label": "Link Cards"
-  },
-  {
-   "fieldname": "for_user",
-   "fieldtype": "Data",
-   "label": "For User"
-  },
-  {
-   "default": "0",
-   "description": "Checking this will hide custom doctypes and reports cards in Links section",
-   "fieldname": "hide_custom",
-   "fieldtype": "Check",
-   "label": "Hide Custom DocTypes and Reports"
-  },
-  {
-   "fieldname": "icon",
-   "fieldtype": "Icon",
-   "label": "Icon"
-  },
-  {
-   "fieldname": "links",
-   "fieldtype": "Table",
-   "label": "Links",
-   "options": "Workspace Link"
-  },
-  {
-   "default": "0",
-   "fieldname": "public",
-   "fieldtype": "Check",
-   "in_list_view": 1,
-   "in_standard_filter": 1,
-   "label": "Public",
-   "read_only": 1,
-   "search_index": 1
-  },
-  {
-   "fieldname": "title",
-   "fieldtype": "Data",
-   "label": "Title",
-   "reqd": 1
-  },
-  {
-   "fieldname": "parent_page",
-   "fieldtype": "Link",
-   "label": "Parent Page",
-   "options": "Workspace"
-  },
-  {
-   "default": "[]",
-   "fieldname": "content",
-   "fieldtype": "Long Text",
-   "hidden": 1,
-   "label": "Content"
-  },
-  {
-   "fieldname": "sequence_id",
-   "fieldtype": "Float",
-   "label": "Sequence Id"
-  },
-  {
-   "fieldname": "roles",
-   "fieldtype": "Table",
-   "label": "Roles",
-   "options": "Has Role"
-  },
-  {
-   "fieldname": "roles_tab",
-   "fieldtype": "Tab Break",
-   "label": "Roles"
-  },
-  {
-   "depends_on": "eval:doc.type===\"Workspace\"",
-   "fieldname": "quick_lists_tab",
-   "fieldtype": "Tab Break",
-   "label": "Quick Lists"
-  },
-  {
-   "fieldname": "quick_lists",
-   "fieldtype": "Table",
-   "label": "Quick Lists",
-   "options": "Workspace Quick List"
-  },
-  {
-   "default": "0",
-   "fieldname": "is_hidden",
-   "fieldtype": "Check",
-   "label": "Is Hidden"
-  },
-  {
-   "depends_on": "eval:doc.type===\"Workspace\"",
-   "fieldname": "number_cards_tab",
-   "fieldtype": "Tab Break",
-   "label": "Number Cards"
-  },
-  {
-   "fieldname": "number_cards",
-   "fieldtype": "Table",
-   "label": "Number Cards",
-   "options": "Workspace Number Card"
-  },
-  {
-   "depends_on": "eval:doc.type===\"Workspace\"",
-   "fieldname": "custom_blocks_tab",
-   "fieldtype": "Tab Break",
-   "label": "Custom Blocks"
-  },
-  {
-   "fieldname": "custom_blocks",
-   "fieldtype": "Table",
-   "label": "Custom Blocks",
-   "options": "Workspace Custom Block"
-  },
-  {
-   "depends_on": "doc.icon",
-   "fieldname": "indicator_color",
-   "fieldtype": "Select",
-   "label": "Indicator Color",
-   "options": "green\ncyan\nblue\norange\nyellow\ngray\ngrey\nred\npink\ndarkgrey\npurple\nlight-blue"
   },
   {
    "default": "Workspace",
@@ -258,21 +124,158 @@
    "options": "URL"
   },
   {
+   "fieldname": "column_break_3",
+   "fieldtype": "Column Break"
+  },
+  {
    "default": "0",
    "fieldname": "standard",
    "fieldtype": "Check",
    "label": "Standard"
   },
   {
+   "depends_on": "doc.icon",
+   "fieldname": "indicator_color",
+   "fieldtype": "Select",
+   "label": "Indicator Color",
+   "options": "green\ncyan\nblue\norange\nyellow\ngray\ngrey\nred\npink\ndarkgrey\npurple\nlight-blue"
+  },
+  {
+   "fieldname": "restrict_to_domain",
+   "fieldtype": "Link",
+   "label": "Restrict to Domain",
+   "options": "Domain",
+   "search_index": 1
+  },
+  {
+   "default": "0",
+   "description": "Checking this will hide custom doctypes and reports cards in Links section",
+   "fieldname": "hide_custom",
+   "fieldtype": "Check",
+   "label": "Hide Custom DocTypes and Reports"
+  },
+  {
+   "default": "0",
+   "fieldname": "public",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Public",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "is_hidden",
+   "fieldtype": "Check",
+   "label": "Is Hidden"
+  },
+  {
+   "default": "[]",
+   "fieldname": "content",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "label": "Content"
+  },
+  {
    "fieldname": "module_onboarding",
    "fieldtype": "Link",
    "label": "Module Onboarding",
    "options": "Module Onboarding"
+  },
+  {
+   "depends_on": "eval:doc.type===\"Workspace\"",
+   "fieldname": "number_cards_tab",
+   "fieldtype": "Tab Break",
+   "label": "Number Cards"
+  },
+  {
+   "fieldname": "number_cards",
+   "fieldtype": "Table",
+   "label": "Number Cards",
+   "options": "Workspace Number Card"
+  },
+  {
+   "collapsible": 1,
+   "collapsible_depends_on": "charts",
+   "depends_on": "eval:doc.type===\"Workspace\"",
+   "fieldname": "tab_break_2",
+   "fieldtype": "Tab Break",
+   "label": "Dashboards"
+  },
+  {
+   "fieldname": "charts",
+   "fieldtype": "Table",
+   "label": "Charts",
+   "options": "Workspace Chart"
+  },
+  {
+   "collapsible": 1,
+   "collapsible_depends_on": "shortcuts",
+   "depends_on": "eval:doc.type===\"Workspace\"",
+   "fieldname": "tab_break_15",
+   "fieldtype": "Tab Break",
+   "label": "Shortcuts"
+  },
+  {
+   "fieldname": "shortcuts",
+   "fieldtype": "Table",
+   "label": "Shortcuts",
+   "options": "Workspace Shortcut"
+  },
+  {
+   "collapsible": 1,
+   "collapsible_depends_on": "links",
+   "depends_on": "eval:doc.type===\"Workspace\"",
+   "fieldname": "tab_break_18",
+   "fieldtype": "Tab Break",
+   "label": "Link Cards"
+  },
+  {
+   "fieldname": "links",
+   "fieldtype": "Table",
+   "label": "Links",
+   "options": "Workspace Link"
+  },
+  {
+   "depends_on": "eval:doc.type===\"Workspace\"",
+   "fieldname": "quick_lists_tab",
+   "fieldtype": "Tab Break",
+   "label": "Quick Lists"
+  },
+  {
+   "fieldname": "quick_lists",
+   "fieldtype": "Table",
+   "label": "Quick Lists",
+   "options": "Workspace Quick List"
+  },
+  {
+   "depends_on": "eval:doc.type===\"Workspace\"",
+   "fieldname": "custom_blocks_tab",
+   "fieldtype": "Tab Break",
+   "label": "Custom Blocks"
+  },
+  {
+   "fieldname": "custom_blocks",
+   "fieldtype": "Table",
+   "label": "Custom Blocks",
+   "options": "Workspace Custom Block"
+  },
+  {
+   "fieldname": "roles_tab",
+   "fieldtype": "Tab Break",
+   "label": "Roles"
+  },
+  {
+   "fieldname": "roles",
+   "fieldtype": "Table",
+   "label": "Roles",
+   "options": "Has Role"
   }
  ],
  "in_create": 1,
  "links": [],
- "modified": "2026-08-12 06:00:00.000000",
+ "modified": "2026-12-21 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "Desk",
  "name": "Workspace",

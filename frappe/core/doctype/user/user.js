@@ -305,7 +305,12 @@ frappe.ui.form.on("User", {
 		frm.trigger("time_zone");
 	},
 	validate: function (frm) {
-		if (frm.roles_editor) {
+		//// Neoffice — upstream copies the role editor's checks into the roles of any document, a new one too. The editor
+		//// is built for a saved account only (onload) and stays on the form: a new account reached by the browser's
+		//// history after another account was opened got that account's roles, while its own roles tab showed none
+		//// (maintenance#3087). A new account keeps its own roles (a role profile sets them); the editor writes a saved
+		//// account's only.
+		if (frm.roles_editor && !frm.is_new()) {
 			frm.roles_editor.set_roles_in_table();
 		}
 	},
@@ -316,7 +321,14 @@ frappe.ui.form.on("User", {
 			frm.set_df_property("enabled", "read_only", 0);
 		}
 
-		if (frm.doc.name !== "Administrator") {
+		//// Neoffice — upstream: `if (frm.doc.name !== "Administrator")` — the email field is frozen
+		//// on the Administrator RECORD, for everyone. Ours tests the SESSION instead, and also exempts
+		//// a session whose full name is "admin": those two accounts can edit any user's email, every
+		//// other user has the field frozen on every record. TO REVIEW: 4c842a98fc (2023-10-30 "First
+		//// change v15", 57 files) carries no commit message, so the intent is not recorded — the
+		//// description above is read from the code. And a full-name match is not a permission: any
+		//// user renamed "admin" gets the same exemption.
+		if (frappe.session.user !== "Administrator" && frappe.session.user_fullname !== "admin") { //// added && frappe.session.user_fullname !== "admin"
 			frm.toggle_enable("email", frm.is_new());
 		}
 	},

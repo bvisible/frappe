@@ -3,7 +3,13 @@
 
 import functools
 import io
+# //// Neoffice — `import json` (here) and `import re` (below) added by 7446c62c35 (2023-11-15
+# //// "updates for v15 / restrict domains", 17 files). Upstream relies on the star-import of
+# //// frappe.utils.data further down for both. Harmless but redundant: fold back into upstream
+# //// at the merge unless the star-import is removed first.
+import json
 import os
+import re
 import shutil
 import sys
 import traceback
@@ -21,6 +27,9 @@ from collections.abc import (
 from email.header import decode_header, make_header
 from email.utils import formataddr, getaddresses, parseaddr
 from typing import TYPE_CHECKING, Any, Generic, TypeAlias, TypedDict
+# //// Neoffice — upstream has no urllib import here. 7446c62c35 added quote / urlparse. TO REVIEW: both are also
+# //// reachable through `from frappe.utils.data import *` below, which is where upstream gets them.
+from urllib.parse import quote, urlparse
 
 import orjson
 
@@ -32,6 +41,14 @@ from frappe.deprecation_dumpster import (
 	has_gravatar,
 	make_esc,
 )
+
+# //// Neoffice — added (7446c62c35, 2023-11-15 "updates for v15 / restrict domains"). 🔴 TO
+# //// REVIEW: upstream deliberately does NOT import frappe at the top of frappe.utils —
+# //// frappe/__init__.py imports frappe.utils very early, so a module-level `import frappe`
+# //// here is a circular import that only works by accident of ordering. The functions in this
+# //// file that use `frappe.` already rely on the name being resolvable at CALL time. Drop this
+# //// line at the next upstream merge unless something proves it is needed.
+import frappe
 
 # utility functions like cint, int, flt, etc.
 from frappe.utils.data import *

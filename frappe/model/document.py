@@ -531,10 +531,24 @@ class Document(_DocumentBase):
 				)
 
 			if not d:
-				frappe.throw(
-					_("{0} {1} not found").format(_(self.doctype), self.name),
-					frappe.DoesNotExistError(doctype=self.doctype),
-				)
+				# //// Neoffice — added (cb81bf5bbb, 2024-09-27 "Update document.py", empty message): mutes the
+				# //// message queue before the DoesNotExistError is thrown, so a missing document raises
+				# //// without also painting an error toast. Upstream throws with messages enabled.
+				# //// Restored in a finally (#205, 2026-09-08): the flag used to be set and never put back,
+				# //// so it stayed on for the REST of the request — frappe.msgprint returns early on it
+				# //// (frappe/__init__.py), so every later message from unrelated code was swallowed too.
+				# //// One get_doc on a document that no longer exists (a stale link, a deleted row) made
+				# //// the rest of that request silent, which is exactly when a user needs to be told.
+				# //// add flags.mute_messages
+				muted = frappe.flags.mute_messages
+				frappe.flags.mute_messages = True
+				try:
+					frappe.throw(
+						_("{0} {1} not found").format(_(self.doctype), self.name),
+						frappe.DoesNotExistError(doctype=self.doctype),
+					)
+				finally:
+					frappe.flags.mute_messages = muted
 
 			self.init_from_dict(d)
 		self.flags.pop("ignore_children", None)
@@ -1389,12 +1403,25 @@ class Document(_DocumentBase):
 		previous_modified = get_datetime(previous.modified) if previous.modified else None
 		original_modified = get_datetime(self._original_modified) if self._original_modified else None
 		if previous_modified != original_modified:
-			frappe.msgprint(
-				_(
-					"Error: {0} ({1}) has been modified after you have opened it. Please refresh to get the latest document."
-				).format(self.name, self.doctype),
-				raise_exception=frappe.TimestampMismatchError,
-			)
+			# //// Neoffice — upstream always raises TimestampMismatchError here ("Document has been
+			# //// modified after you have opened it"). 14e24eef60 (2025-03-12) makes the Shopping Cart
+			# //// Quotation reload silently instead: that document is rewritten by the webshop on every
+			# //// cart change, so a customer adding two items in a row hit the mismatch and lost the cart.
+			# //// The guard is narrow — doctype Quotation AND order_type "Shopping Cart" — every other
+			# //// document keeps upstream behaviour. TO REVIEW: the commit message is only its own title,
+			# //// so the symptom above is read from the code; and a silent reload discards whatever the
+			# //// caller had in hand.
+			# //// For Quotation with order_type="Shopping Cart", silently reload instead of showing error
+			if self.doctype == "Quotation" and self.get("order_type") == "Shopping Cart":
+				self.reload()
+			else:
+				# //// Neoffice — the message is upstream's since 15.130 (it names the document); the branch above stays ours.
+				frappe.msgprint(
+					_(
+						"Error: {0} ({1}) has been modified after you have opened it. Please refresh to get the latest document."
+					).format(self.name, self.doctype),
+					raise_exception=frappe.TimestampMismatchError,
+				)
 
 		if not self.meta.issingle and self._action != "discard":
 			self.check_docstatus_transition(previous.docstatus)
@@ -2012,11 +2039,14 @@ class Document(_DocumentBase):
 		val2 = doc.cast(val2, df)
 
 		if not compare(val1, condition, val2):
-			label = doc.meta.get_label(fieldname)
+			# //// Neoffice — the field's label in the person's language, and a space after the colon: the person read
+			# //// « Valeur incorrecte :Grand Total (Company Currency) doit être >= 0.0 » (neoffice-maintenance#2933).
+			label = _(doc.meta.get_label(fieldname), context=doc.doctype)
 			if doc.get("parentfield"):
-				msg = _("Incorrect value in row {0}:").format(doc.idx)
+				msg = _("Incorrect value in row {0}:").format(doc.idx) + " "
 			else:
-				msg = _("Incorrect value:")
+				# //// Neoffice — the space after the colon (neoffice-maintenance#2933).
+				msg = _("Incorrect value:") + " "
 
 			if condition == "in":
 				msg += _("{0} must be one of {1}").format(label, val2)
@@ -3972,6 +4002,16 @@ def copy_doc(doc: "Document", ignore_no_copy: bool = True) -> "Document":
 		d = dict(doc)
 	else:
 		d = doc
+
+	# //// Neoffice — duplicating an Item must not carry over its identity or
+	# //// opening stock. Read the doctype from the dict `d`: copy_doc also accepts
+	# //// plain dicts and test records. NEVER in the test path: the test
+	# //// runner copies every JSON test record through copy_doc, and clearing
+	# //// item_code there made every erpnext Item test record die in
+	# //// "Item Code is required" (same in_test exemption as docstatus above).
+	if not frappe.in_test and d.get("doctype") == "Item":
+		fields_to_clear += ["item_code", "item_name", "opening_stock", "published_in_website"]
+	# ////
 
 	newdoc = get_doc(copy.deepcopy(d))
 	newdoc.set("__islocal", 1)

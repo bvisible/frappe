@@ -38,6 +38,31 @@ after_app_uninstall = [
 page_js = {"setup-wizard": "public/js/frappe/setup_wizard.js"}
 
 # website
+# //// Neoffice — added hook: doctypes whose links keep going to the page instead of opening the
+# //// document's form in a dialog (frappe/desk/form_dialog.py, form/form_dialog.js) — developer and
+# //// setup records, where the full page is what one wants. Any app may add its own.
+link_dialog_exclude = [
+	"DocType",
+	"DocField",
+	"Customize Form",
+	"Custom Field",
+	"Property Setter",
+	"Module Def",
+	"Role",
+	"Role Profile",
+	"Report",
+	"Page",
+	"Print Format",
+	"Workspace",
+	"Dashboard",
+	"Dashboard Chart",
+	"Number Card",
+	"Server Script",
+	"Client Script",
+	"Web Page",
+	"Web Form",
+]
+
 app_include_js = [
 	"libs.bundle.js",
 	"billing.bundle.js",
@@ -47,11 +72,14 @@ app_include_js = [
 	"controls.bundle.js",
 	"report.bundle.js",
 	"telemetry.bundle.js",
+	# //// Neoffice — the cockpit's bundle (mounted by desk.js make_cockpit) and the pill of a list's filters are the theme's
+	# //// since 24.11.2026 (neoffice_theme first_assets.py, hooks app_include_js_first, read by www/app.py; #3262).
 ]
 
 app_include_css = [
 	"desk.bundle.css",
 	"report.bundle.css",
+	# //// Neoffice — the desk shell's sheet (cockpit.css) is the theme's since 24.11.2026 (app_include_css_first, www/app.py).
 ]
 app_include_icons = [
 	"/assets/frappe/icons/lucide/icons.svg",
@@ -91,6 +119,23 @@ website_redirects = [
 	{"source": r"/app/(.*)", "target": r"/desk/\1", "forward_query_parameters": True},
 	{"source": "/apps", "target": "/desk"},
 	{"source": "/app", "target": "/desk"},
+]
+
+# //// Neoffice — the pages frappe sends a person to stay open while the website is in maintenance (Website Profile
+# //// maintenance_mode, an instance without a showcase site): the portal home, a document's « view online » link, the
+# //// unsubscribe link of an e-mail, a workflow action sent by e-mail, the QR code of two-factor login. Every app declares
+# //// its own in this hook; frappe.website.path_resolver.website_route_stays_open reads them (neoffice-maintenance#2171).
+website_maintenance_open_routes = [
+	"me",
+	"profile",
+	"update-profile",
+	"third_party_apps",
+	"printview",
+	"message",
+	"unsubscribe",
+	"confirm_workflow_action",
+	"qrcode",
+	"website_script.js",
 ]
 
 base_template = "templates/base.html"
@@ -289,14 +334,31 @@ scheduler_events = {
 		"0/15 * * * *": [
 			"frappe.email.doctype.email_account.email_account.notify_unreplied",
 			"frappe.utils.global_search.sync_global_search",
+			# //// Neoffice — removed "frappe.automation.doctype.reminder.reminder.send_reminders" from here (d17232d736 "fix(reminders): a reminder fired up to 15 minutes EARLY, and had nowhere to be seen"): moved to the 2-minute cron group below — see the marker there.
 			"frappe.deferred_insert.save_to_db",
-			"frappe.automation.doctype.reminder.reminder.send_reminders",
 			"frappe.model.utils.link_count.update_link_count",
 			"frappe.utils.telemetry.pulse.client.send_queued_events",
 		],
 		# 10 minutes
-		"0/10 * * * *": [
+		# //// Neoffice — added entry (frappe.storage backport): holds cached copies of remote blobs; returns at once on a
+		# //// site that never used the package (see frappe.storage.in_use). Delete with the backport.
+		"0/10 * * * *": ["frappe.storage.cache.sweep_cache"],
+		# //// Neoffice — mail pulled every 2 min instead of 10 (upstream: "0/10"). A
+		# //// customer's mail could wait 10 minutes before becoming a ticket: not
+		# //// acceptable for support, and the first complaint heard in use
+		# //// (2026-08-13). The average wait drops from ~5 min to ~1 min. No pile-up:
+		# //// ScheduledJobType.enqueue() does not queue the job again while the
+		# //// previous run is still queued (is_job_in_queue), so a slow pull never stacks.
+		"0/2 * * * *": [
 			"frappe.email.doctype.email_account.email_account.pull",
+			# //// Neoffice — moved off the 15-minute group (upstream). A reminder
+			# //// asked for 15:02 is worth nothing if it can arrive at 15:15, and
+			# //// that was the first thing said about the feature once it was
+			# //// visible (2026-09-10). Here the lateness is bounded by 2 minutes.
+			# //// See send_reminders(): its window was widened by the same amount
+			# //// as the job frequency, so it also used to fire up to 15 minutes
+			# //// EARLY — that is fixed there, not here.
+			"frappe.automation.doctype.reminder.reminder.send_reminders",
 		],
 		# Hourly but offset by 30 minutes
 		"30 * * * *": [],
@@ -338,6 +400,9 @@ scheduler_events = {
 		"frappe.desk.doctype.event.event.send_event_digest",
 		"frappe.email.doctype.notification.notification.trigger_daily_alerts",
 		"frappe.desk.form.document_follow.send_daily_updates",
+		# //// Neoffice — added entry (frappe.storage backport): deletes unreferenced File Blob rows and their bytes after
+		# //// 24 h; returns at once on a site that never used the package. Delete with the backport.
+		"frappe.storage.gc.collect_garbage",
 		"frappe.flow.knowledge.ingest.sync_due_sources",
 	],
 	"daily_long": [],
@@ -348,6 +413,9 @@ scheduler_events = {
 		"frappe.website.doctype.personal_data_deletion_request.personal_data_deletion_request.remove_unverified_record",
 		"frappe.automation.doctype.auto_repeat.auto_repeat.make_auto_repeat_entry",
 		"frappe.core.doctype.log_settings.log_settings.run_log_clean_up",
+		# //// Neoffice — added entry (maintenance#1893): the search index keeps what a bulk delete removed,
+		# //// see prune_global_search() in utils/global_search.py.
+		"frappe.utils.global_search.prune_global_search",
 		"frappe.automation_engine.drainer.purge_queue",
 		"frappe.core.doctype.user_invitation.user_invitation.mark_expired_invitations",
 	],
@@ -627,6 +695,12 @@ persistent_cache_keys = [
 	"monitor-transactions",
 	"rate-limit-counter-*",
 	"rl:*",
+	# //// Neoffice — frappe.passwordless keeps its live codes, link tokens, mailbox proofs and the counters
+	# //// that limit them under this prefix (neoffice-maintenance#2192). Without it every `bench clear-cache` (each
+	# //// update, deploy and migrate runs one) deleted them: a person who had just been mailed a code was told it
+	# //// was invalid, and a rate-limit window that an operator's command could reset was no limit. Every key
+	# //// carries a TTL, so keeping them cannot grow the cache. To retire if frappe.passwordless leaves the fork.
+	"passwordless:*",
 	"concurrency:*",
 	"pulse-client:*",
 ]

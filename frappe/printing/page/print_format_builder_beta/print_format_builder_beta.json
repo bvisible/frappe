@@ -1,6 +1,6 @@
 {
  "content": null,
- "creation": "2021-07-10 12:22:16.138485",
+ "creation": "2022-03-07 17:13:59.328667",
  "docstatus": 0,
  "doctype": "Page",
  "idx": 0,
@@ -9,7 +9,7 @@
  "module": "Printing",
  "name": "print-format-builder-beta",
  "owner": "Administrator",
- "page_name": "Print Format Builder Beta",
+ "page_name": "print-format-builder-beta",
  "roles": [
   {
    "role": "System Manager"
@@ -19,5 +19,6 @@
  "standard": "Yes",
  "style": null,
  "system_page": 0,
- "title": "Print Format Editor"
+ "title": "Print Format Editor",
+ "restrict_to_domain": "Core"
 }

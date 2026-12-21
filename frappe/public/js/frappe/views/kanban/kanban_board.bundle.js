@@ -590,11 +590,18 @@ if (frappe.views.KanbanView) {
 		}
 
 		function bind_add_column() {
+			//// Neoffice — on the ToDo board a column is an option of the status field (see below): the server refuses
+			//// whoever may not create a Property Setter, and its refusal window named colleagues (maintenance#3318).
+			const route = frappe.get_route();
+			const makes_a_status = route[1] == "ToDo" && route[2] == "Kanban" && route[3] == "ToDo";
 			let doctype = self.cur_list.doctype;
 			let fieldname = self.cur_list.board.field_name;
 			const is_custom_field = frappe.meta.get_docfield(doctype, fieldname)?.is_custom_field;
+			//// Neoffice — 16 offers a new column only for a custom field. ToDo's status is a standard one, which
+			//// the branch below extends by a Property Setter: that board keeps the button, on that right instead.
+			const may_add = makes_a_status ? frappe.model.can_create("Property Setter") : is_custom_field;
 
-			if (!self.board_perms.write || !is_custom_field) {
+			if (!self.board_perms.write || !may_add) {
 				// If no write access to board, editing board (by adding column) should be blocked
 				// If standard field then users can't add options
 				self.$kanban_board.find(".add-new-column").remove();
@@ -621,7 +628,38 @@ if (frappe.views.KanbanView) {
 						var col = {
 							title: title.trim(),
 						};
-						store.add_column(col);
+						//// Neoffice — added branch (4c842a98fc, 2023-10-30 "First change v15", a 57-file commit with no
+						//// message; the method path was corrected by 12249186f3, 2023-12-01). Upstream always does
+						//// store.dispatch("add_column", col). On the ToDo kanban a column IS an option of the ToDo
+						//// status Select field, so creating one has to add that option to the field, not just to the
+						//// board: the call goes to neoffice_custom_fields.events.add_status_options and the page is
+						//// reloaded 3 s later. Everything else falls through to upstream's dispatch in the else branch.
+						//// The bare //// lines fencing the block, and the "close else" note, are the original author's.
+						//// Core → neoffice_custom_fields dependency, and the guard matches the untranslated route
+						//// literal ["List","ToDo","Kanban","ToDo"] — TO REVIEW at the merge: this belongs in the app,
+						//// not in the framework. No upstream equivalent (v15.120 or develop).
+						//// added
+						//get route if route egale ['List', 'ToDo', 'Kanban', 'ToDo']
+						var route = frappe.get_route();
+						if (route[0] == "List" && route[1] == "ToDo" && route[2] == "Kanban" && route[3] == "ToDo") {
+							frappe.call({
+								method: 'neoffice_custom_fields.events.add_status_options',
+								args: {
+									'new_options': title.trim()
+								},
+								callback: function(r) {
+									if (r.message) {
+										frappe.msgprint(r.message);
+										setTimeout(function() {
+											location.reload(); 
+										} , 3000);
+									}
+								}
+							});
+						} else {
+						////
+							store.add_column(col); //// Neoffice — 16: the store is Pinia; upstream's own call, as above
+						}/// close else
 						$compose_column_form.find("input").val("");
 						$compose_column.show();
 						$compose_column_form.hide();
@@ -1344,7 +1382,32 @@ if (frappe.views.KanbanView) {
 					var action = $btn.data().action;
 
 					if (action === "archive") {
-						store.archive_column(column);
+						//// Neoffice — the mirror of the add branch above, for archiving a column (same commits
+						//// 4c842a98fc / 12249186f3): upstream does store.dispatch("archive_column", column); ours calls
+						//// neoffice_custom_fields.events.remove_status_option on the ToDo kanban so the Select option
+						//// disappears with the column. TO REVIEW: the console.log(column.title) left in this branch.
+						//// added
+						var route = frappe.get_route();
+						if (route[0] == "List" && route[1] == "ToDo" && route[2] == "Kanban" && route[3] == "ToDo") {
+							console.log(column.title);
+							frappe.call({
+								method: 'neoffice_custom_fields.events.remove_status_option',
+								args: {
+									'column_to_remove': column.title
+								},
+								callback: function(r) {
+									if (r.message) {
+										frappe.msgprint(r.message);
+										setTimeout(function() {
+											location.reload(); 
+										} , 3000);
+									}
+								}
+							});
+						} else {
+						////
+							store.archive_column(column); //// Neoffice — 16: the store is Pinia; upstream's own call
+						} //// close else
 					} else if (action === "indicator") {
 						var color = $btn.data().indicator;
 						store.set_indicator({ column, color });

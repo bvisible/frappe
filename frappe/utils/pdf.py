@@ -2,6 +2,7 @@
 # License: MIT. See LICENSE
 import base64
 import contextlib
+import functools  # //// Neoffice — _print_format_styles_of() is cached (lru_cache)
 import io
 import mimetypes
 import os
@@ -126,8 +127,10 @@ def get_pdf(html, options=None, output: PdfWriter | None = None, smart_shrinking
 		{
 			"disable-javascript": "",
 			"disable-local-file-access": "",
-			"proxy": "http://0.0.0.0:0",
-			"bypass-proxy-for": _pdf_bypass_proxy_hosts(),
+			# //// Neoffice — neoffice-maintenance#3827: upstream 16 pins wkhtmltopdf to a dead proxy and lets it go
+			# //// around it for the site's hosts ("proxy", "bypass-proxy-for"): any port of those hosts is then
+			# //// reached directly, and a public image is blocked. Ours gives it a guard proxy below, which allows
+			# //// the site's hosts on their ports and public servers, so both options are left out here.
 		}
 	)
 
@@ -137,7 +140,20 @@ def get_pdf(html, options=None, output: PdfWriter | None = None, smart_shrinking
 
 	try:
 		# Set filename property to false, so no file is actually created
-		filedata = pdfkit.from_string(html, options=options or {}, verbose=True)
+		# //// Neoffice — neoffice-maintenance#3827: wkhtmltopdf loads the site and public servers only, through a
+		# //// proxy that checks every connection it opens (frappe/utils/pdf_network_guard.py). A frame it may
+		# //// not load fails the render, as an unreachable frame always did: the person reads which address.
+		from frappe.utils.pdf_network_guard import guarded_proxy
+
+		with guarded_proxy() as guard:
+			try:
+				filedata = pdfkit.from_string(
+					html, options={**(options or {}), "proxy": guard.url}, verbose=True
+				)
+			except OSError as error:
+				if not any(name in str(error) for name in PDF_CONTENT_ERRORS):
+					guard.throw_if_refused()
+				raise
 
 		from pypdf import PdfReader, PdfWriter
 
@@ -207,6 +223,13 @@ def get_chrome_pdf(print_format, html, options, output, pdf_generator=None):
 	if pdf_generator != "chrome":
 		# Use the default pdf generator
 		return
+	# //// Neoffice — inline the private images, as prepare_options() does for wkhtmltopdf (upstream 16 still does
+	# //// not for Chrome). The page carries the user's sid only inside a web request (page.set_cookies), so a PDF
+	# //// rendered from a background job (bulk print, a mail sent by the scheduler) lost every /private/files/
+	# //// image: a franking stamp, which carries the recipient's address and is private for that reason
+	# //// (neoffice-maintenance#1117), a letterhead kept private. _get_base64_image() checks that the user may
+	# //// read each file.
+	html = inline_private_images(html)
 	# scrubbing url to expand url is not required as we have set url.
 	# also, planning to remove network requests anyway 🤞
 	generator = ChromePDFGenerator()
@@ -295,10 +318,21 @@ def prepare_options(html, options):
 	)
 
 	if not options.get("margin-right"):
-		options["margin-right"] = "15mm"
+		# //// Neoffice — upstream defaults the left/right page margins to 15mm (its line is kept
+		# //// commented below). Ours defaults them to 0mm (e63ea0b9dc, 2025-03-15 "Fix margin PDF", 2
+		# //// files, with templates/print_formats/standard.html): the Oslo print formats set their own
+		# //// horizontal margins in CSS, so wkhtmltopdf's were added on top. See the crossed-assignment
+		# //// warning on the next block.
+		# //// options["margin-right"] = "15mm"
+		options["margin-right"] = "0mm"
 
 	if not options.get("margin-left"):
-		options["margin-left"] = "15mm"
+		# //// Neoffice — same override as margin-right just above (e63ea0b9dc). Until 2026-09-03 the two
+		# //// blocks were crossed (the margin-right test set margin-left and vice versa): harmless only
+		# //// when both were unset, wrong as soon as a print format set one of them. Fixed with the
+		# //// marking campaign (tracker #205); upstream's 15mm default is kept commented below.
+		# //// options["margin-left"] = "15mm"
+		options["margin-left"] = "0mm"
 
 	html, html_options = read_options_from_html(html)
 	options.update(html_options or {})
@@ -395,6 +429,18 @@ def get_print_format_styles(soup: "BeautifulSoup") -> list["cssutils.css.Propert
 	for style_tag in style_tags:
 		stylesheet += cstr(style_tag.string)
 
+	# //// Neoffice — parsed once per process per stylesheet. cssutils parsed the whole stylesheet of the format on
+	# //// every PDF to read a few page options: 0.2 to 0.5 s per render for a 70 KB stylesheet, twice per document
+	# //// rendered in two passes (a Swiss QR invoice), and the stylesheet only changes with the format or its theme.
+	# //// Same result, read from a cache keyed on the stylesheet itself. Drop if upstream caches it.
+	return list(_print_format_styles_of(stylesheet))
+
+
+# //// Neoffice — the body of get_print_format_styles() above, cached (see there).
+@functools.lru_cache(maxsize=32)
+def _print_format_styles_of(stylesheet: str) -> tuple:
+	import cssutils  # //// Neoffice — imported here as in upstream 16, which loads cssutils lazily
+
 	# Use css parser to tokenize the classes and their styles
 	parsed_sheet = cssutils.CSSParser(fetcher=lambda url: (None, "")).parseString(stylesheet)
 
@@ -409,15 +455,28 @@ def get_print_format_styles(soup: "BeautifulSoup") -> list["cssutils.css.Propert
 		if ".print-format" in [x.strip() for x in rule.selectorText.split(",")]:
 			valid_styles.extend(entry for entry in rule.style)
 
-	return valid_styles
+	# //// Neoffice — a tuple: the cached result is shared, each caller gets its own list (see above).
+	return tuple(valid_styles)
 
 
 def inline_private_images(html) -> str:
 	from bs4 import BeautifulSoup
 
 	soup = BeautifulSoup(html, "html.parser")
+	# //// Neoffice — every image used to be looked up, one by one. A dunning of 107 invoices draws 208 images: the
+	# //// logo 108 times (one File query each) and 100 QR codes already inline as `data:` URIs of about 13 KB each,
+	# //// which urlparse and mimetypes read for nothing. Measured on that document: 0.43 s of the 0.8 s the function
+	# //// took, twice per render. A `data:` source can never be a private file, and the lookup of one source gives
+	# //// the same answer the second time within a call, so the first is skipped and the second is remembered;
+	# //// the HTML that comes out is the same. Drops at the v16 merge only if upstream does the same.
+	looked_up = {}
 	for img in soup.find_all("img"):
-		if b64 := _get_base64_image(img["src"]):
+		src = img["src"]
+		if src.startswith("data:"):
+			continue
+		if src not in looked_up:
+			looked_up[src] = _get_base64_image(src)
+		if b64 := looked_up[src]:
 			img["src"] = b64
 	return str(soup)
 
@@ -483,9 +542,21 @@ def prepare_header_footer(soup: "BeautifulSoup"):
 			options[html_id] = fname
 		else:
 			if html_id == "header-html":
-				options["margin-top"] = "15mm"
+				# //// Neoffice — upstream reserves 15mm at the top/bottom of the page when a print format has
+				# //// no header/footer HTML (its lines are kept commented below). Ours reserves 0mm
+				# //// (d84cbaedbd, 2025-04-04 "update", 4 files): Neoffice print formats — the Oslo skin —
+				# //// draw their own margins inside the document, so wkhtmltopdf's reservation was added on
+				# //// top and pushed the content down. TO REVIEW: the commit is titled "update" with no body,
+				# //// so the reason above is read from the code and from the matching change in
+				# //// prepare_options(); this makes every print format on the site responsible for its own
+				# //// margins.
+				# //// options["margin-top"] = "15mm"
+				options["margin-top"] = "0mm"
 			elif html_id == "footer-html":
-				options["margin-bottom"] = "15mm"
+				# //// Neoffice — same override as margin-top just above: upstream 15mm, ours 0mm (d84cbaedbd,
+				# //// 2025-04-04 "update", empty message).
+				# //// options["margin-bottom"] = "15mm"
+				options["margin-bottom"] = "0mm"
 
 	return options
 
@@ -530,6 +601,10 @@ def get_wkhtmltopdf_version():
 	return wkhtmltopdf_version or "0"
 
 
+# //// Neoffice — see pdf_contains_js: how deep a direct array or dictionary may nest before the file is refused.
+PDF_MAX_DIRECT_NESTING = 100
+
+
 def pdf_contains_js(file_content: bytes):
 	"""
 	Check if a PDF file contains JavaScript.
@@ -547,33 +622,49 @@ def pdf_contains_js(file_content: bytes):
 
 	reader = PdfReader(BytesIO(file_content))
 
-	def has_javascript(obj, seen=None):
-		if seen is None:
-			seen = set()
-		if isinstance(obj, IndirectObject):
-			key = (obj.idnum, obj.generation)
-			if key in seen:
-				return False
-			seen.add(key)
-			obj = obj.get_object()
-		if isinstance(obj, dict):
-			for key, value in obj.items():
-				if key == "/Parent":
+	# //// Neoffice — (16: upstream now resolves references too, by the same kind of recursion, skipping /Parent)
+	# //// resolve the indirect objects before looking inside them. With pypdf 6, `reader.trailer.get(
+	# //// "/Root", {})` and `dict.items()` hand back an unresolved IndirectObject: no key was ever seen, and a PDF
+	# //// whose catalogue holds a JavaScript OpenAction (or /AA, an annotation action, a /Names JavaScript tree) was
+	# //// accepted. frappe/frappe version-15 still has this. Upstream develop fixed it (frappe/frappe#43506) with a
+	# //// recursion that raises RecursionError on a chain of about 1000 linked objects (a long list of bookmarks), so
+	# //// we walk with a loop and read each reference once (a page points to its parent, which points back to its
+	# //// pages). To remove once upstream carries a fix that passes frappe/tests/test_pdf_contains_js.py.
+	seen = set()
+
+	def has_javascript(start):
+		to_visit = [(start, 0)]
+		while to_visit:
+			obj, nesting = to_visit.pop()
+			if isinstance(obj, IndirectObject):
+				reference = (obj.idnum, obj.generation)
+				if reference in seen:
 					continue
-				if key == "/JS":
-					return True
-				if has_javascript(value, seen):
-					return True
-		elif isinstance(obj, list):
-			for item in obj:
-				if has_javascript(item, seen):
-					return True
+				# //// Neoffice — each indirect object is visited once.
+				seen.add(reference)
+				obj = obj.get_object()
+				nesting = 0
+			if isinstance(obj, dict):
+				children = []
+				for key, value in obj.items():
+					if key in ("/JS", "/JavaScript"):
+						return True
+					if isinstance(value, (dict, list, IndirectObject)):
+						children.append(value)
+			elif isinstance(obj, list):
+				children = [item for item in obj if isinstance(item, (dict, list, IndirectObject))]
+			else:
+				continue
+			# Direct nesting is shallow in a real file. A file nested deeper than we follow is refused: we cannot
+			# say it holds no script.
+			if children and nesting >= PDF_MAX_DIRECT_NESTING:
+				return True
+			to_visit.extend((child, nesting + 1) for child in children)
 		return False
 
-	root = reader.trailer.get("/Root", {})
-
+	# //// Neoffice — the catalogue is handed over as a reference: has_javascript() resolves it (see above).
 	try:
-		if has_javascript(root):
+		if has_javascript(reader.trailer.get("/Root")):
 			return True
 
 		for page in reader.pages:

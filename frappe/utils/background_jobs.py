@@ -305,6 +305,13 @@ def _execute_job(site, method, event, job_name, kwargs, user=None, is_async=True
 	retrying = False
 
 	if is_async:
+		# //// Neoffice — neoffice-maintenance#3804: in a worker without fork every job of every site runs in one
+		# //// process, and a job that failed BEFORE the `try` below (init, connect, the import of its method, a
+		# //// before_job hook) left frappe.local initialised, its database connection open (#3795). A leftover local
+		# //// is closed first; upstream 16 forces the init but does not close it. Drop the destroy when upstream
+		# //// closes a leftover local itself.
+		if getattr(frappe.local, "initialised", None):
+			frappe.destroy()
 		frappe.init(site, force=True, is_job=True)
 		frappe.connect()
 		if os.environ.get("CI"):
@@ -400,10 +407,33 @@ def _execute_job(site, method, event, job_name, kwargs, user=None, is_async=True
 				frappe.connect()
 			for after_job_task in frappe.get_hooks("after_job"):
 				frappe.call(after_job_task, method=method_name, kwargs=kwargs, result=retval)
-			frappe.local.job.after_job.run()
+			# //// Neoffice — when the job died hard enough that frappe.local was torn
+			# //// down, the re-init above rebuilt a local WITHOUT .job: this line then
+			# //// raised AttributeError('job') inside finally, REPLACING the real
+			# //// exception in every worker.error.log (fleet signature #91). The
+			# //// callbacks belonged to the destroyed local anyway — skip them and let
+			# //// the original error surface.
+			job = getattr(frappe.local, "job", None)
+			if job is not None:
+				job.after_job.run()
 
 			if is_async:
 				frappe.destroy()
+
+
+# //// Neoffice — added (neoffice-maintenance#3599): a bench can run its jobs without fork by a key of its
+# //// common_site_config.json too, and `bench worker` serves it (WorkerNoFork below), so a server keeps the supervisor
+# //// programs it has. Upstream 16 has the worker without fork for `bench worker-pool` and the variable only.
+def no_fork_wanted() -> bool:
+	"""The workers of this bench run their jobs without fork: `background_workers_nofork` in common_site_config.json,
+	or the upstream variable FRAPPE_BACKGROUND_WORKERS_NOFORK."""
+	return bool(
+		cint(frappe.get_conf().get("background_workers_nofork"))
+		or sbool(os.environ.get("FRAPPE_BACKGROUND_WORKERS_NOFORK", False))
+	)
+
+
+# //// Neoffice — end of the worker without fork key
 
 
 def start_worker(
@@ -426,6 +456,7 @@ def start_worker(
 	if queue:
 		queue = [q.strip() for q in queue.split(",")]
 	queues = get_queue_list(queue, build_queue_name=True)
+	no_fork = no_fork_wanted()  # //// Neoffice — the worker without fork (see WorkerNoFork)
 
 	if os.environ.get("CI"):
 		setup_loghandlers("ERROR")
@@ -439,7 +470,8 @@ def start_worker(
 	if frappe.utils.logger.json_logging:
 		log_rq_as_json()
 
-	worker = Worker(queues, connection=redis_connection)
+	# //// Neoffice — the worker without fork when the bench asks for it (see WorkerNoFork); upstream: Worker
+	worker = (WorkerNoFork if no_fork else Worker)(queues, connection=redis_connection)
 	worker.work(
 		logging_level=logging_level,
 		burst=burst,
@@ -521,6 +553,20 @@ class FrappeWorkerNoFork(FrappeWorker):
 		os.kill(os.getpid(), sig)
 
 
+# //// Neoffice — added (neoffice-maintenance#3599): `bench worker` without a process per job, run as upstream's
+# //// FrappeWorkerNoFork runs a job. A worker without fork runs new Python code after `bench restart` only.
+class WorkerNoFork(FrappeWorkerNoFork):
+	"""`bench worker` without a process per job (upstream has it for `bench worker-pool` only)."""
+
+	def work(self, *args, **kwargs):
+		kwargs["max_jobs"] = RQ_MAX_JOBS + random.randint(0, RQ_MAX_JOBS_JITTER)
+		# not FrappeWorker.work: `bench worker` starts no scheduler, `bench schedule` runs it
+		return Worker.work(self, *args, **kwargs)
+
+	def run_maintenance_tasks(self, *args, **kwargs):
+		return Worker.run_maintenance_tasks(self, *args, **kwargs)
+
+
 def start_worker_pool(
 	queue: str | None = None,
 	num_workers: int = 1,
@@ -560,7 +606,8 @@ def start_worker_pool(
 		logging_level = "WARNING"
 
 	# TODO: Make this true by default eventually. It's limited to RQ WorkerPool
-	if sbool(os.environ.get("FRAPPE_BACKGROUND_WORKERS_NOFORK", False)):
+	# //// Neoffice — upstream reads the variable only; no_fork_wanted() reads the bench key too (#3599)
+	if no_fork_wanted():
 		worker_klass = FrappeWorkerNoFork
 	else:
 		import multiprocessing

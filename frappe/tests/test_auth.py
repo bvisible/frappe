@@ -1,7 +1,8 @@
 # Copyright (c) 2021, Frappe Technologies Pvt. Ltd. and Contributors
 # License: MIT. See LICENSE
+# //// Neoffice — upstream's `import inspect` (15.127.0) is not carried: only its two login-link job tests used it
+# //// (see the note above test_correct_cookie_expiry_set).
 import datetime
-import inspect
 import time
 from unittest.mock import Mock, patch
 
@@ -19,7 +20,9 @@ from frappe.tests.test_api import FrappeAPITestCase
 from frappe.tests.utils.test_capabilities import TestService, requires_test_service
 from frappe.utils import get_datetime, get_site_url, get_url, now
 from frappe.utils.data import add_to_date, sha256_hash
-from frappe.www.login import _generate_temporary_login_link, _send_login_link, send_login_link
+# //// Neoffice — `_send_login_link` and `send_login_link` are not imported: see the note above
+# //// test_login_link_remembers_its_redirect.
+from frappe.www.login import _generate_temporary_login_link
 
 
 def add_user(email, password, username=None, mobile_no=None):
@@ -318,40 +321,11 @@ class TestAuth(IntegrationTestCase):
 		else:
 			self.fail("Rate limting not working")
 
-	def test_login_link_is_sent_from_a_job(self):
-		for email in (self.test_user_email, "no-such-user@example.com"):
-			with (
-				self.change_settings("System Settings", login_with_email_link=1),
-				patch("frappe.enqueue") as enqueue,
-				patch("frappe.sendmail") as sendmail,
-			):
-				inspect.unwrap(send_login_link)(email)
-
-			enqueue.assert_called_once()
-			self.assertEqual(enqueue.call_args.kwargs["lang"], frappe.local.lang)
-			sendmail.assert_not_called()
-
-	def test_login_link_job_gets_a_redirect_on_this_site_only(self):
-		from frappe.utils import set_request
-
-		site = get_url(allow_header_override=False)
-		for host, asked, expected in (
-			("login.test", "/desk/todo?x=1", f"{site}/desk/todo?x=1"),
-			("login.test", "https://evil.example.com/steal", f"{site}/desk"),
-			("evil.example.com", "http://evil.example.com/steal?x=1", f"{site}/steal?x=1"),
-			("login.test", None, None),
-		):
-			set_request(
-				method="POST", path="/api/method/frappe.www.login.send_login_link", base_url=f"http://{host}"
-			)
-			self.addCleanup(setattr, frappe.local, "request", None)
-			with (
-				self.change_settings("System Settings", login_with_email_link=1),
-				patch("frappe.enqueue") as enqueue,
-			):
-				inspect.unwrap(send_login_link)(self.test_user_email, asked)
-
-			self.assertEqual(enqueue.call_args.kwargs["redirect_to"], expected)
+	# //// Neoffice — upstream's tests of the login link sent from a job (15.127.0 and 16: sent from a job, redirect on
+	# //// this site only, request language) are not carried: they test `_send_login_link`, which our fork does not
+	# //// have. Our `send_login_link` is `passwordless.request_code` (maintenance#2370), which already mails from a job
+	# //// (`send_code_email` through `frappe.enqueue`), keeps a redirect to a path of this site only and answers the
+	# //// same for every address; frappe/tests/test_passwordless.py covers it.
 
 	def test_login_link_remembers_its_redirect(self):
 		from urllib.parse import parse_qs, urlparse
@@ -367,14 +341,8 @@ class TestAuth(IntegrationTestCase):
 		key = key_of(_generate_temporary_login_link(self.test_user_email, 10))
 		self.assertIsNone(frappe.cache.get_value(f"one_time_login_redirect:{key}"))
 
-	def test_login_link_job_uses_the_request_language(self):
-		self.addCleanup(setattr, frappe.local, "lang", frappe.local.lang)
-		sent_in = []
-		with patch("frappe.sendmail", side_effect=lambda **kwargs: sent_in.append(frappe.local.lang)):
-			_send_login_link(self.test_user_email, "de")
 
-		self.assertEqual(sent_in, ["de"])
-
+	# //// Neoffice — upstream's login-link job tests are not carried: our link is passwordless (#2370).
 	@requires_test_service(TestService.WEB_SERVER)
 	def test_correct_cookie_expiry_set(self):
 		client = FrappeClient(self.HOST_NAME, self.test_user_email, self.test_user_password)

@@ -169,6 +169,15 @@ def search_widget(
 	if isinstance(filters, str):
 		filters = json.loads(filters)
 
+	# //// Neoffice — the filters a client sends with a link search are refused on a field it may not read,
+	# //// on the doctypes an app guards (neoffice-maintenance#3382, frappe.desk.reportview.check_filters_permlevel):
+	# //// the search would otherwise read a hidden value by bisection. 16's query engine refuses it itself; kept
+	# //// for the custom search queries (`query`), which run their own SQL.
+	if filters:
+		from frappe.desk.reportview import check_filters_permlevel
+
+		check_filters_permlevel(frappe._dict(doctype=doctype), filters)
+
 	if searchfield:
 		sanitize_searchfield(searchfield)
 
@@ -682,3 +691,156 @@ def get_link_title(doctype: str, docname: str | int):
 			frappe.clear_last_message()
 
 	return docname
+
+
+# //// Neoffice ▼▼▼ — added block, no upstream equivalent: the Awesome Bar V2 backend. From
+# //// here to the end of the file is ours.
+# ////   • resolve_document (b6f135ea30, 2026-04-02 "feat(search): improve Awesome Bar with
+# ////     direct document navigation and smarter results") turns a typed document number into
+# ////     a direct "Go to" hit: exact match on __global_search.name, then prefix LIKE, then
+# ////     (2ce8e161a9, 2026-04-07) a contains-LIKE pass restricted to transactional doctypes so
+# ////     a partial number such as "00079" resolves. Results are filtered by get_can_read().
+# ////   • search_by_amount (f131a66b4a, 2026-04-07 "feat(search): search by amount") finds an
+# ////     invoice or order by its total; accepts "12.00" and "12,00" and skips doctypes the
+# ////     user cannot read or that lack the amount column.
+# //// Upstream v15 has neither endpoint. Companions: model/meta.py and utils/global_search.py (this lot). The search itself is
+# //// the theme's since 24.11.2026 (neoffice_theme search_model.js, desk_search.py, maintenance#3262): these two answer a desk
+# //// left open since before, and go once every instance has had the wave that follows.
+@frappe.whitelist()
+def resolve_document(name: str) -> list[dict]:
+	"""Resolve a document name/ID to its doctype and title.
+
+	Searches the __global_search table by exact name match first,
+	then falls back to prefix LIKE match. Results are filtered by
+	user permissions.
+
+	Args:
+		name: Document name or prefix to search for (e.g. "SINV-00123" or "SINV-001")
+
+	Returns:
+		List of dicts with doctype, name, and title (max 5 results)
+	"""
+	from frappe.desk.doctype.global_search_settings.global_search_settings import (
+		get_doctypes_for_global_search,
+	)
+
+	if not name or len(name) < 2:
+		return []
+
+	name = name.strip()
+	allowed_doctypes = list(
+		set(get_doctypes_for_global_search()) & set(frappe.get_user().get_can_read())
+	)
+	if not allowed_doctypes:
+		return []
+
+	gs = frappe.qb.Table("__global_search")
+
+	# Phase 1: exact match (uses unique index, very fast)
+	results = (
+		frappe.qb.from_(gs)
+		.select(gs.doctype, gs.name, gs.title)
+		.where(gs.name == name)
+		.where(gs.doctype.isin(allowed_doctypes))
+		.limit(5)
+		.run(as_dict=True)
+	)
+
+	if results:
+		return results
+
+	# Phase 2: prefix LIKE match (uses index prefix scan)
+	safe_name = name.replace("%", "\\%").replace("_", "\\_")
+	results = (
+		frappe.qb.from_(gs)
+		.select(gs.doctype, gs.name, gs.title)
+		.where(gs.name.like(f"{safe_name}%"))
+		.where(gs.doctype.isin(allowed_doctypes))
+		.limit(5)
+		.run(as_dict=True)
+	)
+
+	if results:
+		return results
+
+	# Phase 3: contains LIKE match (for partial numbers like "00079")
+	# Prioritize transactional doctypes (invoices, orders, quotations, delivery notes)
+	priority_doctypes = [
+		dt for dt in allowed_doctypes
+		if dt in (
+			"Sales Invoice", "Purchase Invoice", "Quotation", "Sales Order",
+			"Purchase Order", "Delivery Note", "Payment Entry", "Journal Entry",
+			"Stock Entry", "Material Request",
+		)
+	]
+	search_doctypes = priority_doctypes or allowed_doctypes
+
+	results = (
+		frappe.qb.from_(gs)
+		.select(gs.doctype, gs.name, gs.title)
+		.where(gs.name.like(f"%{safe_name}%"))
+		.where(gs.doctype.isin(search_doctypes))
+		.limit(5)
+		.run(as_dict=True)
+	)
+
+	return results
+
+
+@frappe.whitelist()
+def search_by_amount(amount: str) -> list[dict]:
+	"""Search transactional documents and Document Scan by total amount.
+
+	Supports both dot and comma as decimal separator.
+	Searches grand_total/total_amount fields on key transactional DocTypes.
+
+	Returns:
+		List of dicts with doctype, name, title, amount
+	"""
+	if not amount:
+		return []
+
+	# Normalize: replace comma with dot for decimal
+	amount = amount.strip().replace(",", ".")
+	try:
+		amount_val = float(amount)
+	except ValueError:
+		return []
+
+	allowed = set(frappe.get_user().get_can_read())
+	results = []
+
+	# DocTypes and their amount fields
+	AMOUNT_FIELDS = {
+		"Sales Invoice": ("grand_total", "customer_name"),
+		"Purchase Invoice": ("grand_total", "supplier_name"),
+		"Sales Order": ("grand_total", "customer_name"),
+		"Purchase Order": ("grand_total", "supplier_name"),
+		"Quotation": ("grand_total", "party_name"),
+		"Delivery Note": ("grand_total", "customer_name"),
+		"Payment Entry": ("paid_amount", "party_name"),
+		"Journal Entry": ("total_debit", "title"),
+		"Document Scan": ("total_amount", "supplier_name"),
+	}
+
+	for dt, (amount_field, title_field) in AMOUNT_FIELDS.items():
+		if dt not in allowed:
+			continue
+		if not frappe.db.has_column(dt, amount_field):
+			continue
+
+		try:
+			docs = frappe.get_all(
+				dt,
+				filters={amount_field: amount_val},
+				fields=["name", f"{title_field} as title", f"{amount_field} as amount"],
+				limit=3,
+				order_by="modified desc",
+			)
+			for d in docs:
+				d["doctype"] = dt
+			results.extend(docs)
+		except Exception:
+			pass
+
+	return results

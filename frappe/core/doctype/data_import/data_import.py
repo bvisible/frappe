@@ -165,19 +165,23 @@ class DataImport(Document):
 
 	def validate_doctype(self):
 		if self.reference_doctype in BLOCKED_DOCTYPES:
-			frappe.throw(_("Importing {0} is not allowed.").format(self.reference_doctype))
+			# //// Neoffice — upstream injects the raw (English) doctype name into a translated
+			# //// template, so the sentence came out half English; we translate the name too.
+			frappe.throw(_("Importing {0} is not allowed.").format(_(self.reference_doctype)))
 
 		meta = frappe.get_meta(self.reference_doctype)
 		if not cint(meta.allow_import):
 			frappe.throw(
+				# //// Neoffice — the doctype name is translated before it is injected, as above.
 				_("Data Import is not allowed for {0}. Enable 'Allow Import' in DocType settings.").format(
-					self.reference_doctype
+					_(self.reference_doctype)
 				)
 			)
 
 		if not frappe.has_permission(self.reference_doctype, "import"):
 			frappe.throw(
-				_("You do not have import permission for {0}").format(self.reference_doctype),
+				# //// Neoffice — same: the doctype name is translated before it is injected.
+				_("You do not have import permission for {0}").format(_(self.reference_doctype)),
 				frappe.PermissionError,
 			)
 
@@ -259,6 +263,10 @@ def get_preview_from_template(
 def form_start_import(data_import: str):
 	di: DataImport = frappe.get_doc("Data Import", data_import)
 	di.check_permission("write")
+	# //// Neoffice — the import right of the reference doctype is asked of whoever STARTS the import too: upstream
+	# //// asks it only when the Data Import is saved, so an account that may write Data Import (Admin) but not import
+	# //// the doctype (an Activity Manager, for objects) could start one an administrator had saved.
+	di.validate_doctype()
 	return di.start_import()
 
 

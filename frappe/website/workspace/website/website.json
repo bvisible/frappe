@@ -1,127 +1,31 @@
 {
- "charts": [
-  {
-   "chart_name": "Webpage Views",
-   "label": "Website Visits"
-  }
- ],
- "content": "[{\"id\":\"6zVvGE_xaw\",\"type\":\"chart\",\"data\":{\"chart_name\":\"Website Visits\",\"col\":12}},{\"id\":\"_cD8O3c7OX\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Published Web Pages\",\"col\":4}},{\"id\":\"7NNFjUlDOJ\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Published Web Forms\",\"col\":4}},{\"id\":\"VcwJUwrmU2\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Website Themes Available\",\"col\":4}}]",
- "creation": "2020-03-02 14:13:51.089373",
+ "charts": [],
+ "content": "[{\"id\":\"3ekXzXDNpa\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Accès rapide</b></span>\",\"col\":12}},{\"id\":\"GiBt27RDSR\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Blog Post\",\"col\":3}},{\"id\":\"ocqvMDDGsA\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Blogger\",\"col\":3}},{\"id\":\"qDxUkgoiNs\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Web Page\",\"col\":3}},{\"id\":\"0l11_pJCVj\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Popup\",\"col\":3}},{\"id\":\"9CWTnGUjDh\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"View Website\",\"col\":3}},{\"id\":\"2XzH0HGoLF\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"View Ecommerce\",\"col\":3}},{\"id\":\"Nnj4IF-GmJ\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"View Blog\",\"col\":3}},{\"id\":\"vigHLnZglJ\",\"type\":\"custom_block\",\"data\":{\"custom_block_name\":\"Google Site Kit\",\"col\":3}},{\"id\":\"YPOEPR6CvZ\",\"type\":\"spacer\",\"data\":{\"col\":12}},{\"id\":\"0xSRLJWacV\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Activer et désactiver</b></span>\",\"col\":12}},{\"id\":\"KNTcoSU_S3\",\"type\":\"custom_block\",\"data\":{\"custom_block_name\":\"Active website and ecommerce\",\"col\":3}},{\"id\":\"dyv3Iep2Rk\",\"type\":\"spacer\",\"data\":{\"col\":12}},{\"id\":\"fOUdrhsmE0\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Menu</b><span class=\\\"ml-2 collapse-indicator mb-1\\\" style=\\\"\\\"></span></span>\",\"col\":12}},{\"id\":\"JQZzcMKnOP\",\"type\":\"card\",\"data\":{\"card_name\":\"Ecommerce\",\"col\":4}},{\"id\":\"8aQ7Jj00Jh\",\"type\":\"card\",\"data\":{\"card_name\":\"Blog\",\"col\":4}},{\"id\":\"IDW7UZ6Lhm\",\"type\":\"card\",\"data\":{\"card_name\":\"Page &amp; Popup\",\"col\":4}},{\"id\":\"My6LLh4Rmy\",\"type\":\"card\",\"data\":{\"card_name\":\"Menu\",\"col\":4}},{\"id\":\"D-wYoYn00j\",\"type\":\"card\",\"data\":{\"card_name\":\"Website\",\"col\":4}},{\"id\":\"gPuMfTX2qf\",\"type\":\"card\",\"data\":{\"card_name\":\"Settings\",\"col\":4}}]",
+ "creation": "2022-03-07 17:13:48.842648",
  "custom_blocks": [],
  "docstatus": 0,
  "doctype": "Workspace",
  "for_user": "",
  "hide_custom": 0,
- "icon": "app-window",
- "idx": 5,
+ "icon": "website",
+ "idx": 0,
  "is_hidden": 0,
  "label": "Website",
- "links": [
-  {
-   "dependencies": "",
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "Website Settings",
-   "link_count": 0,
-   "link_to": "Website Settings",
-   "link_type": "DocType",
-   "onboard": 1,
-   "type": "Link"
-  },
-  {
-   "dependencies": "",
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "Website Theme",
-   "link_count": 0,
-   "link_to": "Website Theme",
-   "link_type": "DocType",
-   "onboard": 1,
-   "type": "Link"
-  },
-  {
-   "dependencies": "",
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "Website Script",
-   "link_count": 0,
-   "link_to": "Website Script",
-   "link_type": "DocType",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "dependencies": "",
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "About Us Settings",
-   "link_count": 0,
-   "link_to": "About Us Settings",
-   "link_type": "DocType",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "dependencies": "",
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "Contact Us Settings",
-   "link_count": 0,
-   "link_to": "Contact Us Settings",
-   "link_type": "DocType",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "dependencies": "",
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "Help Category",
-   "link_count": 0,
-   "link_to": "Help Category",
-   "link_type": "DocType",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "dependencies": "",
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "Help Article",
-   "link_count": 0,
-   "link_to": "Help Article",
-   "link_type": "DocType",
-   "onboard": 0,
-   "type": "Link"
-  }
- ],
- "modified": "2026-09-23 13:29:53.675855",
+ "links": [],
+ "modified": "2024-05-14 22:31:16.723634",
  "modified_by": "Administrator",
  "module": "Website",
  "name": "Website",
- "number_cards": [
-  {
-   "label": "Published Web Pages",
-   "number_card_name": "Published Web Pages"
-  },
-  {
-   "label": "Published Web Forms",
-   "number_card_name": "Published Web Forms"
-  },
-  {
-   "label": "Website Themes Available",
-   "number_card_name": "Website Themes Available"
-  }
- ],
+ "number_cards": [],
  "owner": "Administrator",
  "parent_page": "",
  "public": 1,
  "quick_lists": [],
- "restrict_to_domain": "",
+ "restrict_to_domain": "Website",
  "roles": [],
- "sequence_id": 14.0,
+ "sequence_id": 55.0,
  "shortcuts": [],
- "standard": 1,
  "title": "Website",
+ "standard": 1,
  "type": "Workspace"
 }

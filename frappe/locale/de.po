@@ -44805,3 +44805,171 @@ msgstr "{} in PATH nicht gefunden! Dies ist erforderlich, um ein Backup zu erste
 msgid "← Back to upload files"
 msgstr "← Zurück zum Hochladen von Dateien"
 
+#: frappe/model/delete_doc.py:253
+msgid "{0} {1}: Submitted Record cannot be deleted. {2}You must Cancel it first.{3}"
+msgstr "{0} {1}: Übermittelter Datensatz kann nicht gelöscht werden. Sie müssen {2} zuerst {3} abbrechen."
+
+#: frappe/templates/includes/login/login.js:187
+msgid "A new code is on its way."
+msgstr "Ein neuer Code ist unterwegs."
+
+#: frappe/www/login.html:194
+msgid "Forgot Password"
+msgstr "Passwort vergessen"
+
+#: frappe/www/login.html:259
+msgid "If this address can sign in with a code, it is on its way. Otherwise, use your password."
+msgstr "Falls sich diese Adresse mit einem Code anmelden kann, ist er unterwegs. Andernfalls verwenden Sie Ihr Passwort."
+
+#: frappe/templates/emails/passwordless_code.html:42
+msgid "If you did not ask for this email, ignore it: nobody can sign in without the code. Never share it with anyone."
+msgstr "Falls Sie diese E-Mail nicht angefordert haben, ignorieren Sie sie: Ohne den Code kann sich niemand anmelden. Geben Sie ihn niemandem weiter."
+
+#: frappe/templates/includes/login/login.js:183
+msgid "No account uses this address here."
+msgstr "Für diese Adresse existiert hier kein Konto."
+
+#: frappe/www/login-link.html:14
+msgid "Open this link in the browser where you asked for the code, or type the code from the email on that page."
+msgstr "Öffnen Sie diesen Link im Browser, in dem Sie den Code angefordert haben, oder geben Sie auf dieser Seite den Code aus der E-Mail ein."
+
+#: frappe/templates/emails/passwordless_code.html:26
+msgid "Or open this link on the device where you asked for the code:"
+msgstr "Oder öffnen Sie diesen Link auf dem Gerät, auf dem Sie den Code angefordert haben:"
+
+#: frappe/www/login-link.html:9
+msgid "Press the button to sign in on this device."
+msgstr "Drücken Sie die Schaltfläche, um sich auf diesem Gerät anzumelden."
+
+#: frappe/www/login.html:142 frappe/www/login.html:165
+msgid "Request a professional account"
+msgstr "Geschäftskonto beantragen"
+
+#: frappe/www/login.html:270
+msgid "Send a new code"
+msgstr "Neuen Code senden"
+
+#: frappe/templates/includes/login/login.js:188 frappe/www/login.html:248
+msgid "Send me a code"
+msgstr "Code an mich senden"
+
+#: frappe/templates/emails/passwordless_code.html:28
+#, python-brace-format
+msgid "Sign in to {0}"
+msgstr "Anmelden bei {0}"
+
+#: frappe/www/login.html:126 frappe/www/login.html:227
+msgid "Sign in with a code"
+msgstr "Mit einem Code anmelden"
+
+#: frappe/templates/includes/login/login.js:182
+msgid "Signing in with a code is not available for this account. Use your password."
+msgstr "Die Anmeldung mit einem Code ist für dieses Konto nicht verfügbar. Verwenden Sie Ihr Passwort."
+
+#: frappe/templates/emails/passwordless_code.html:20
+#, python-brace-format
+msgid "The code is valid for {0} minutes and works once."
+msgstr "Der Code ist {0} Minuten gültig und kann nur einmal verwendet werden."
+
+#: frappe/templates/includes/login/login.js:180
+msgid "This code is not valid. Check it and try again."
+msgstr "Dieser Code ist ungültig. Prüfen Sie ihn und versuchen Sie es erneut."
+
+#: frappe/passwordless.py:461 frappe/www/login-link.html:18
+msgid "This sign-in link is invalid or has expired. Ask for a new code."
+msgstr "Dieser Anmelde-Link ist ungültig oder abgelaufen. Fordern Sie einen neuen Code an."
+
+#: frappe/passwordless.py:327 frappe/passwordless.py:437
+msgid "Too many attempts from this connection. Try again in an hour."
+msgstr "Zu viele Versuche von dieser Verbindung aus. Versuchen Sie es in einer Stunde erneut."
+
+#: frappe/passwordless.py:242
+msgid "Too many codes were asked for this address. Try again in an hour."
+msgstr "Für diese Adresse wurden zu viele Codes angefordert. Versuchen Sie es in einer Stunde erneut."
+
+#: frappe/passwordless.py:233
+msgid "Too many sign-in requests from this connection. Try again in an hour."
+msgstr "Zu viele Anmeldeanfragen von dieser Verbindung aus. Versuchen Sie es in einer Stunde erneut."
+
+#: frappe/templates/includes/login/login.js:181
+msgid "Too many wrong codes. Ask for a new code."
+msgstr "Zu viele falsche Codes. Fordern Sie einen neuen Code an."
+
+#: frappe/www/login-link.html:16
+msgid "Type the code from the email on the page where you started to create your account."
+msgstr "Geben Sie den Code aus der E-Mail auf der Seite ein, auf der Sie die Erstellung Ihres Kontos begonnen haben."
+
+#: frappe/templates/emails/passwordless_code.html:35
+msgid "Type this code on the page to create your account."
+msgstr "Geben Sie diesen Code auf der Seite ein, um Ihr Konto zu erstellen."
+
+#: frappe/www/login.html:272
+msgid "Use my password"
+msgstr "Mein Passwort verwenden"
+
+#: frappe/templates/emails/passwordless_code.html:15
+#, python-brace-format
+msgid "Your sign-in code for {0}"
+msgstr "Ihr Anmeldecode für {0}"
+
+#: frappe/passwordless.py:299
+#, python-brace-format
+msgid "{0} is your sign-in code for {1}"
+msgstr "{0} ist Ihr Anmeldecode für {1}"
+
+#: frappe/templates/emails/passwordless_code.html:32
+msgid "Is that the wrong browser? Copy this link and paste it into the browser where you asked for the code:"
+msgstr "Ist das der falsche Browser? Kopieren Sie diesen Link und fügen Sie ihn im Browser ein, in dem Sie den Code angefordert haben:"
+
+#: frappe/www/login-link.html:16
+msgid "Copy the link"
+msgstr "Link kopieren"
+
+#: frappe/www/login-link.html:17
+msgid "Link copied. Paste it into the browser where you asked for the code."
+msgstr "Link kopiert. Fügen Sie ihn im Browser ein, in dem Sie den Code angefordert haben."
+
+#: frappe/www/login-link.html
+msgid "Open the app"
+msgstr "App öffnen"
+
+#: frappe/www/login-link.html
+msgid "Press the button to open the app and sign in."
+msgstr "Drücken Sie die Schaltfläche, um die App zu öffnen und sich anzumelden."
+
+#: frappe/www/login-link.html
+msgid "The app does not open, or this is not the phone where you asked? Type the code from the email in the app."
+msgstr "Die App öffnet sich nicht, oder ist dies nicht das Telefon, für das Sie es angefordert haben? Geben Sie den Code aus der E-Mail in der App ein."
+
+# //// Neoffice — neoffice-maintenance#3809, #3827, #3828: the messages of our own code (outbound requests, prints, a full disk)
+#: frappe/utils/public_request.py
+msgid "The address {0} does not lead to a public server."
+msgstr "Die Adresse {0} führt nicht zu einem öffentlichen Server."
+
+#: frappe/utils/public_request.py
+msgid "The address is not valid."
+msgstr "Die Adresse ist nicht gültig."
+
+#: frappe/utils/public_request.py
+msgid "Only an http or https address with a server name can be called."
+msgstr "Aufgerufen werden kann nur eine http- oder https-Adresse mit einem Servernamen."
+
+#: frappe/utils/public_request.py
+msgid "A request to an address written in the site does not go through a proxy."
+msgstr "Eine Anfrage an eine in der Website hinterlegte Adresse läuft nicht über einen Proxy."
+
+#: frappe/utils/pdf_network_guard.py
+msgid "This print cites {0}, which is neither this site nor a public server, so it is not loaded. Remove it from the print format, the letter head or the document."
+msgstr "Dieser Druck verweist auf {0}. Das ist weder diese Website noch ein öffentlicher Server, daher wird diese Adresse nicht geladen. Entfernen Sie sie aus dem Druckformat, dem Briefkopf oder dem Dokument."
+
+#: frappe/utils/pdf_network_guard.py
+msgid "Address not loaded"
+msgstr "Adresse nicht geladen"
+
+#: frappe/core/doctype/file/storage_full.py
+msgid "There is no space left to store this file. Delete files you no longer need, or ask your administrator for more space."
+msgstr "Es ist kein Speicherplatz mehr frei, um diese Datei zu speichern. Löschen Sie Dateien, die Sie nicht mehr brauchen, oder bitten Sie Ihren Administrator um mehr Speicherplatz."
+
+#: frappe/core/doctype/file/storage_full.py
+msgid "Storage full"
+msgstr "Speicher voll"

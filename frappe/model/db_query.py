@@ -237,6 +237,12 @@ class DatabaseQuery:
 			return []
 
 		result = self.build_and_run()
+		# //// Neoffice — a list of Version gives each row's data with only the fields its reader may read of the
+		# //// recorded document (neoffice-maintenance#2296; select_version_data_readably in prepare_args)
+		if self.doctype == "Version":
+			from frappe.core.doctype.version.version import filter_version_rows
+
+			result = filter_version_rows(self, result)
 
 		if self.with_comment_count:
 			self.add_comment_count(result)
@@ -330,6 +336,12 @@ from {tables}
 		self.set_optional_columns()
 		self.build_conditions()
 		self.apply_fieldlevel_read_permissions()
+		# //// Neoffice — the data of a Version is filtered for its reader once read, so it is selected only as a plain
+		# //// column, next to the doctype it records (neoffice-maintenance#2296; see version.py)
+		if self.doctype == "Version":
+			from frappe.core.doctype.version.version import select_version_data_readably
+
+			select_version_data_readably(self)
 		# read now: table prefixes and postgres casts below rewrite the fields
 		self.has_own_name = self.selects_own_name()
 		if self.with_comment_count and self.distinct and not self.has_own_name:
@@ -352,7 +364,10 @@ from {tables}
 		# left join parent, child tables
 		for child in self.tables[1:]:
 			parent_name = cast_name(f"{self.tables[0]}.name")
-			args.tables += f" {self.join} {child} on ({child}.parenttype = {frappe.db.escape(self.doctype)} and {child}.parent = {parent_name})"
+			child_join = f" {self.join} {child} on ({child}.parenttype = {frappe.db.escape(self.doctype)} and {child}.parent = {parent_name}"
+			# //// Neoffice — the child's own query conditions in the join (child_join_condition, neoffice-maintenance#3221).
+			# //// 16's get_list goes through database/query.py, which does the same in ChildTableField.apply_join.
+			args.tables += child_join + self.child_join_condition(child) + ")"
 
 		# left join link tables
 		for link in self.link_tables:
@@ -600,6 +615,23 @@ from {tables}
 					and table_name not in self.linked_table_aliases.values()
 				):
 					self.append_table(table_name)
+
+	# //// Neoffice — added (neoffice-maintenance#3221): a child table joined into its parent's list follows its own
+	# //// permission_query_conditions hook. Upstream joins it on the parent alone, so a column of a child row that a
+	# //// list of the child itself hides (a health answer of a booking, for a desk account that may not read health
+	# //// data) was read through the parent's report view. The condition goes in the join's ON clause: the parent row
+	# //// stays listed, the hidden child row's columns read empty. Only the child doctype's own hooks, not "*", and
+	# //// nothing under ignore_permissions. Keep at every merge while upstream joins child tables on parent alone.
+	def child_join_condition(self, child_table: str) -> str:
+		if self.flags.ignore_permissions:
+			return ""
+		doctype = child_table[4:-1]
+		conditions = []
+		for method in frappe.get_hooks("permission_query_conditions", {}).get(doctype, []):
+			condition = frappe.call(frappe.get_attr(method), self.user, doctype=doctype)
+			if condition and isinstance(condition, str):
+				conditions.append(f"({condition})")
+		return "".join(f" and {condition}" for condition in conditions)
 
 	def append_table(self, table_name):
 		self.tables.append(table_name)
@@ -1107,10 +1139,101 @@ from {tables}
 			if not only_if_shared and self.shared and conditions:
 				conditions = f"(({conditions}) or ({self.get_share_condition()}))"
 
+			# //// Neoffice — a list of child rows follows each row's parent (neoffice-maintenance#894).
+			# //// Each parent type of the table decides for its own rows (see get_child_row_parent_condition).
+			# //// This is the legacy query path: 16's get_list goes through database/query.py, which joins the
+			# //// named parent and, in our fork, filters the rows by its parenttype. Drop with this class.
+			if self.doctype_meta.istable and (parent_condition := self.get_child_row_parent_condition()):
+				conditions = f"({conditions}) and {parent_condition}" if conditions else parent_condition
+
 			return conditions
 
 		else:
 			return self.match_filters
+
+	# //// Neoffice — added (neoffice-maintenance#894); see the call in build_match_conditions. Drop, with
+	# //// _parent_read_condition and get_parent_doctypes, when this legacy class goes (16 deprecates it).
+	def get_child_row_parent_condition(self) -> str:
+		"""Keep the child rows whose parent the user could list: "" when that is every row.
+
+		A child row is read through its parent. Frappe's check for a list of child rows
+		(has_child_permission) asks only whether the user may read the parent doctype
+		they named, at doctype level, where one shared record is enough. Nothing then
+		applies that parent's own rules, and rows of every other parent type come out
+		too: an account allowed its own payslips listed every salary line of the company.
+
+		Here each parent type of the table decides for its own rows, with the conditions
+		a list of that parent would get (see _parent_read_condition):
+		- read in full: all its rows, one `parenttype in (...)` for all such parents;
+		- read with conditions: the rows whose parent passes them, one subquery each;
+		- not read: none of its rows.
+		When every parent is read in full, nothing is added and the query is unchanged.
+		"""
+		if self.user == "Administrator":
+			return ""
+
+		parents = get_parent_doctypes(self.doctype)
+		child_table = f"`tab{self.doctype}`"
+		open_parents, restricted = [], []
+		for parent in parents:
+			condition = self._parent_read_condition(parent)
+			if condition is None:
+				continue
+			if not condition:
+				open_parents.append(parent)
+				continue
+			parent_table = f"`tab{parent}`"
+			restricted.append(
+				f"({child_table}.`parenttype` = {frappe.db.escape(parent, percent=False)}"
+				f" and {child_table}.`parent` in (select {cast_name(f'{parent_table}.`name`')}"
+				f" from {parent_table} where {condition}\n))"
+			)
+
+		if len(open_parents) == len(parents):
+			return ""
+
+		branches = restricted
+		if open_parents:
+			names = ", ".join(frappe.db.escape(parent, percent=False) for parent in open_parents)
+			branches = [f"{child_table}.`parenttype` in ({names})", *restricted]
+
+		# No parent the user may read: no row.
+		return "(" + " or ".join(branches) + ")" if branches else "1=0"
+
+	# //// Neoffice — added (neoffice-maintenance#894), see get_child_row_parent_condition.
+	def _parent_read_condition(self, parent: str) -> str | None:
+		"""What a list of `parent` would show this user: None (nothing), "" (every record)
+		or a condition on `tab<parent>`.
+
+		Role-level read, as has_permission reads it without a document: a doctype read
+		"if owner" only is still read, and its owner condition comes from the match
+		conditions. The match conditions are the parent's own, built by the same code
+		as a list of the parent: User Permissions, permission_query_conditions hooks and
+		server scripts, if_owner, and the shares Frappe adds to them. Without a role read,
+		only the records shared with the user: a single share must not open every row of
+		the type, which the doctype-level check upstream relies on would.
+		"""
+		meta = frappe.get_meta(parent)
+		has_table = not (meta.issingle or is_virtual_doctype(parent))
+		role_permissions = frappe.permissions.get_role_permissions(meta, user=self.user)
+
+		if not role_permissions.get("read"):
+			if not has_table:
+				return None
+			shared = frappe.share.get_shared(parent, self.user, rights=["read"])
+			if not shared:
+				return None
+			names = ", ".join(frappe.db.escape(name, percent=False) for name in shared)
+			return cast_name(f"`tab{parent}`.`name`") + f" in ({names})"
+
+		if not has_table:
+			# A single or virtual parent has no records to filter on: its read decides.
+			return None if requires_owner_constraint(role_permissions) else ""
+
+		parent_query = DatabaseQuery(parent, user=self.user)
+		# As a list of the parent itself: User Permissions "applicable for" the parent apply.
+		parent_query.reference_doctype = parent
+		return parent_query.build_match_conditions()
 
 	def get_share_condition(self):
 		return (
@@ -1205,7 +1328,17 @@ from {tables}
 			):
 				conditions.append(condition)
 
-		return " and ".join(conditions) if conditions else ""
+		# //// Neoffice — every fragment is parenthesised before the AND join. A
+		# //// permission_query_conditions hook returns a bare SQL fragment, and a rule's
+		# //// natural shape is an OR — "mine, or shared with me, or public". AND binds
+		# //// tighter than OR, so one unwrapped fragment let its branches escape every
+		# //// other condition joined here AND the match conditions build_match_conditions
+		# //// puts in front: measured on a real site, 3 rows outside the narrowing
+		# //// condition came back (neoffice-maintenance#348). Found in suite, Raven and
+		# //// crm's Deal/Lead hooks; fixing each app leaves the next one exposed, so the
+		# //// framework does it once. The newline before ")" ends a trailing "--" comment
+		# //// a fragment might carry. Upstream (v15 and develop) joins unwrapped too.
+		return " and ".join(f"({c}\n)" for c in conditions) if conditions else ""
 
 	def _render_permission_criterion(self, criterion) -> str:
 		"""Render a pypika permission criterion to a namespaced SQL string."""
@@ -1377,6 +1510,47 @@ def cast_name(column: str) -> str:
 		return CAST_VARCHAR_PATTERN.sub(r"cast(\1 as varchar)", **kwargs)
 
 	return column
+
+
+# //// Neoffice — added (neoffice-maintenance#894), see DatabaseQuery.get_child_row_parent_condition.
+# //// Cached for the request: frappe.clear_cache (run on every DocType and Custom Field save)
+# //// empties the request cache, so a table added mid-request is seen.
+@frappe.request_cache
+def get_parent_doctypes(child_doctype: str) -> tuple[str, ...]:
+	"""Every doctype with a table field of this child doctype, standard or custom.
+
+	The same test as has_child_permission (the parent's meta has a table field with
+	this child as options), so that a row whose parenttype is anything else, such as a
+	doctype since deleted, is never taken for a readable parent's.
+	"""
+	candidates = set(
+		frappe.get_all(
+			"DocField",
+			filters={
+				"fieldtype": ("in", frappe.model.table_fields),
+				"options": child_doctype,
+				"parenttype": "DocType",
+			},
+			pluck="parent",
+		)
+	)
+	candidates |= set(
+		frappe.get_all(
+			"Custom Field",
+			filters={"fieldtype": ("in", frappe.model.table_fields), "options": child_doctype},
+			pluck="dt",
+		)
+	)
+	if not candidates:
+		return ()
+
+	existing = frappe.get_all("DocType", filters={"name": ("in", list(candidates))}, pluck="name")
+	parents = []
+	for parent in sorted(existing):
+		meta = frappe.get_meta(parent)
+		if not meta.istable and any(df.options == child_doctype for df in meta.get_table_fields()):
+			parents.append(parent)
+	return tuple(parents)
 
 
 def get_order_by(doctype, meta):

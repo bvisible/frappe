@@ -2,6 +2,8 @@
 # License: MIT. See LICENSE
 
 import datetime
+# //// Neoffice — mints the long client secret in validate() below (neoffice-maintenance#1985).
+import secrets
 import time
 
 import frappe
@@ -46,7 +48,10 @@ class OAuthClient(Document):
 	def validate(self):
 		self.client_id = self.name
 		if not self.client_secret:
-			self.client_secret = frappe.generate_hash(length=10)
+			# //// Neoffice — upstream gives the client a 10-character secret (40 bits), and the OpenID id token is signed with that
+			# //// secret (HS256, see frappe/oauth.py): one token seen is enough to guess it offline. A long random one instead
+			# //// (neoffice-maintenance#1985).
+			self.client_secret = secrets.token_hex(32)
 		self.validate_grant_and_response()
 		scopes = (self.scopes or "").split()
 		if access.MCP_SCOPE in scopes:

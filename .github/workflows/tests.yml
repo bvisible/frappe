@@ -1,0 +1,587 @@
+# //// Neoffice — added file (no upstream equivalent).
+#
+# The fork had NO test signal at all: upstream's `server-tests.yml` is
+# `disabled_manually` here (like Linters, Pre-commit and UI), and its last run
+# was 2026-02-16. Meanwhile 29 app repos run their suites against this fork on
+# every push — so a frappe regression that breaks an app IS caught, but nothing
+# ran frappe's own tests, including the ones we add.
+#
+# Re-enabling upstream's workflow was not the answer: it is a 4-way parallel
+# matrix over the whole suite, ~16-23 min wall each, and this branch takes ~6.7
+# real pushes a day. That is roughly 60 $/month of Actions on one repo.
+#
+# So this runs OUR DIVERGENCE ONLY: the test modules where this fork differs
+# from `upstream/version-15`, computed at run time. Today that is three modules;
+# it grows exactly when we add a test, and never when upstream does. A run is a
+# bench init plus a handful of modules.
+#
+# One module per `run-tests` call ON PURPOSE: `bench run-tests --module A
+# --module B` keeps only the LAST one — a silent way to test a fraction of what
+# you listed.
+name: Tests
+on:
+  # Armed on a MEASURED number, not an estimate: a run is 2.6 min, ~0.016 $, and
+  # this branch takes ~6.7 real pushes a day — about 3 $/month. Upstream's full
+  # matrix would have been ~60 $/month on this repo alone, against a 20 $/month
+  # budget for everything. That gap is the whole reason this runs the cases the
+  # fork touches instead of the suite upstream ships.
+  push:
+    branches: [version-15]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      full_suite:
+        description: "Run frappe's WHOLE suite instead of our divergence (slow, ~1 h of Actions)"
+        required: false
+        type: boolean
+        default: false
+      full_filter:
+        description: "With full_suite: only the test files whose path matches this regex (e.g. 'doctype/file/|installed_applications')"
+        required: false
+        type: string
+        default: ""
+      full_test:
+        description: "With full_suite: ONE test alone, module::Class::method, then the Email Queue rows it left"
+        required: false
+        type: string
+        default: ""
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    # The whole suite (workflow_dispatch, full_suite) runs past an hour: at 60 it
+    # was cancelled 58 minutes into the tests, every time (neoffice-maintenance#392).
+    # The cases mode, the one every push runs, keeps its hour.
+    timeout-minutes: ${{ inputs.full_suite && 180 || 60 }}
+    services:
+      mariadb:
+        image: mariadb:10.6
+        env:
+          MARIADB_ROOT_PASSWORD: root
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+      redis:
+        image: redis:alpine
+        ports: ["6379:6379"]
+    steps:
+      - name: Clone the fork at the pushed sha
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Which test CASES does this fork touch?
+        id: modules
+        run: |
+          set -o pipefail
+          git remote add upstream https://github.com/frappe/frappe.git 2>/dev/null || true
+          git fetch --quiet --depth=200 upstream version-15
+          if [ "${{ inputs.full_suite }}" = "true" ]; then
+            { echo "mode=full"; echo "cases="; } >> "$GITHUB_OUTPUT"
+            echo "Full suite requested."; exit 0
+          fi
+          CASES=$(python3 - <<'PY'
+          import ast, re, subprocess
+
+          BASE = "upstream/version-15"
+          files = subprocess.run(
+              ["git", "diff", "--name-only", f"{BASE}...HEAD", "--", "**/test_*.py"],
+              capture_output=True, text=True, check=True,
+          ).stdout.split()
+
+          out = []
+          for f in files:
+              try:
+                  src = open(f, encoding="utf-8").read()
+              except OSError:
+                  continue
+              rows = src.splitlines()
+              # frappe/test_runner.py matches the glob and is the RUNNER, not a suite.
+              if not re.search(r"^class [A-Za-z_]*\(.*TestCase", src, re.M):
+                  continue
+              diff = subprocess.run(
+                  ["git", "diff", "-U0", f"{BASE}...HEAD", "--", f],
+                  capture_output=True, text=True,
+              ).stdout
+              added = set()
+              for h in re.finditer(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", diff, re.M):
+                  start, count = int(h.group(1)), int(h.group(2) or 1)
+                  added.update(range(start, start + count))
+              module = f[:-3].replace("/", ".")
+              for node in ast.parse(src).body:
+                  if not isinstance(node, ast.ClassDef):
+                      continue
+                  if not any("TestCase" in ast.unparse(b) for b in node.bases):
+                      continue
+                  span = set(range(node.lineno, (node.end_lineno or node.lineno) + 1))
+                  touched = span & added
+                  if not touched:
+                      continue
+                  # Method grain when every touched line sits inside test methods: an upstream
+                  # test of the same class that we never touched (and that may need a mail
+                  # account or a server this CI lacks) says nothing about us. A touched setUp,
+                  # helper or class attribute concerns every test: then the whole class runs.
+                  hit, inside = [], set()
+                  for n in node.body:
+                      if isinstance(n, ast.FunctionDef) and n.name.startswith("test"):
+                          first = min([d.lineno for d in n.decorator_list] + [n.lineno])
+                          # The comment block and the blank line written right above a test (the
+                          # « //// Neoffice — added test » marker the fork rules ask for) belong to that
+                          # test. Left outside, they counted as touched lines of the class and made the
+                          # whole class run, upstream tests that need a mail account this CI lacks
+                          # included (frappe Tests red on test_export_report_via_email since
+                          # 749bb98555, neoffice-maintenance#2041).
+                          while first > 1 and (not rows[first - 2].strip() or rows[first - 2].lstrip().startswith("#")):
+                              first -= 1
+                          lines = set(range(first, (n.end_lineno or n.lineno) + 1))
+                          if lines & touched:
+                              hit.append(n.name)
+                              inside |= lines & touched
+                  if hit and not touched - inside:
+                      out.append(f"{module}::{node.name}::{','.join(sorted(hit))}")
+                  else:
+                      out.append(f"{module}::{node.name}")
+          print("|".join(sorted(set(out))))
+          PY
+          )
+          { echo "mode=cases"; echo "cases=$CASES"; } >> "$GITHUB_OUTPUT"
+          echo "Test cases this fork touches:"
+          echo "$CASES" | tr '|' '\n' | sed 's/^/  - /'
+          [ -n "$CASES" ] || echo "::notice::this fork touches no TestCase — the run only proves the bench builds"
+
+      - name: System deps
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq mariadb-client libcups2-dev
+
+      # //// Neoffice — the PDF engine upstream's CI installs (.github/helper/install.sh, wkhtmltox 0.12.6.1-2): without it
+      # //// test_generate_pdf, the mail of auto_repeat with its PDF and test_store_attachments died on the runner
+      # //// (neoffice-maintenance#1832). Every Neoffice instance has it.
+      - name: wkhtmltopdf, as upstream's CI
+        run: |
+          sudo apt-get install -yq xfonts-75dpi xfonts-base
+          wget -q -O /tmp/wkhtmltox.deb https://github.com/wkhtmltopdf/packaging/releases/download/0.12.6.1-2/wkhtmltox_0.12.6.1-2.jammy_amd64.deb
+          sudo apt-get install -yq /tmp/wkhtmltox.deb
+          wkhtmltopdf --version
+
+      # //// Neoffice — the mariadb client the runner installs now insists on TLS and the mariadb:10.6 service
+      # //// container offers none: « SSL is required, but the server does not support it » killed « New site »
+      # //// before one test ran (neoffice-maintenance#2041, red since 137f0a5643). Told once, in the client's own
+      # //// configuration, for the SET GLOBAL call and frappe's own restore of the new site. Drop when the
+      # //// service container offers TLS or upstream's workflow does the same.
+      - name: Tell the mariadb client to skip TLS
+        run: printf '[client]\nskip-ssl\n' > ~/.my.cnf
+
+      - name: Init bench on THIS sha
+        run: |
+          pip install frappe-bench
+          # bench validates --frappe-branch with `git ls-remote`, where a SHA is
+          # neither a head nor a tag ("Invalid branch or tag"). Give the commit
+          # under test a branch name instead — exact for push, PR and dispatch alike.
+          git -C "$GITHUB_WORKSPACE" branch -f ci-under-test "${{ github.sha }}"
+          bench init --skip-redis-config-generation --skip-assets \
+            --frappe-path "$GITHUB_WORKSPACE" --frappe-branch ci-under-test \
+            --python "$(which python)" ~/frappe-bench
+          ~/frappe-bench/env/bin/pip install --quiet "setuptools<81"
+          # frappe's dev dependencies (Faker, hypothesis, freezegun...): without them a
+          # suite that imports one dies at import time, and the run said PASS anyway (#357).
+          cd ~/frappe-bench && bench setup requirements --dev
+
+      - name: New site
+        working-directory: /home/runner/frappe-bench
+        run: |
+          mariadb --host 127.0.0.1 --port 3306 -u root -proot \
+            -e "SET GLOBAL character_set_server = 'utf8mb4'; SET GLOBAL collation_server = 'utf8mb4_unicode_ci';"
+          bench set-config -g db_host 127.0.0.1
+          bench set-config -g redis_cache redis://127.0.0.1:6379
+          bench set-config -g redis_queue redis://127.0.0.1:6379
+          bench set-config -g redis_socketio redis://127.0.0.1:6379
+          bench new-site test_site --db-root-password root --admin-password admin --no-mariadb-socket
+          bench --site test_site set-config allow_tests true
+          # //// Neoffice — upstream 15.124.0 (bfa38b7df9) throttles User creation again in tests, at 60 a
+          # //// minute (throttle_user_creation); the suites that create accounts in bulk need a higher ceiling,
+          # //// as the shared CI of the apps sets it (neoffice-ci frappe-app-ci.yml). Not as high here: upstream's
+          # //// TestUser.test_signup patches the creation count to 301 and expects "Throttled", so the limit stays
+          # //// under 301.
+          bench --site test_site set-config throttle_user_limit 300 --parse
+          # Both modes: upstream's CI site config names the host the site is served on. Without it,
+          # get_url() falls back on the host of whatever request the process last set up -- a test's
+          # set_request(path="/") makes it http://localhost:8000, a site that does not exist, and the
+          # HTTP tests then sign in nowhere (the implicit OAuth grant test, neoffice-maintenance#1762).
+          bench --site test_site set-config host_name http://test_site:8000
+          if [ "${{ steps.modules.outputs.mode }}" = "full" ]; then
+            # The whole suite runs on upstream's own CI site config (.github/helper/db/mariadb.json):
+            # outgoing mail to an SMTP sink on 2525, server scripts on, the monitor,
+            # and NO developer_mode. Under developer_mode, test_no_delete_doc really deleted the
+            # Address DocType, folder included, and later modules died importing it; and every mail
+            # test failed on "Please setup default outgoing Email Account" (#392).
+            bench --site test_site set-config auto_email_id test@example.com
+            bench --site test_site set-config mail_server localhost
+            bench --site test_site set-config -p mail_port 2525
+            bench --site test_site set-config mail_login test@example.com
+            bench --site test_site set-config mail_password test
+            bench --site test_site set-config -p monitor 1
+            # -p goes through ast.literal_eval: Python's True, not JSON's true (the first try died on it)
+            bench --site test_site set-config -p server_script_enabled True
+          else
+            bench --site test_site set-config developer_mode 1
+            # //// Neoffice — a sender identity for the cases too: after the v15.124 merge the selection reaches
+            # //// upstream's TestUser.test_signup, which expects the welcome mail to be QUEUED (it answers "check your
+            # //// email"); on a site with no sender, sendmail raised and it answered "ask your administrator".
+            # //// Nothing is sent: the mails stay in the queue, no worker runs here.
+            bench --site test_site set-config auto_email_id test@example.com
+            bench --site test_site set-config mail_server localhost
+            bench --site test_site set-config -p mail_port 2525
+            bench --site test_site set-config mail_login test@example.com
+            bench --site test_site set-config mail_password test
+          fi
+          # FrappeTestCase reads ADMIN_PASSWORD from the site config (frappe/tests/utils.py), and
+          # upstream's CI site config carries it. Ours did not: every test that logs in as
+          # Administrator died on "Incomplete login details" (test_brute_security, #392).
+          bench --site test_site set-config admin_password admin
+          # //// Neoffice — two more keys of upstream's CI site config (.github/helper/db/mariadb.json), and the
+          # //// assets link its `bench build --app frappe` leaves (we init with --skip-assets and build nothing). Without
+          # //// them TestBackups' `bench restore` stopped on « MySQL root password: », and every test of test_email_body
+          # //// died in setUp on sites/assets/frappe/images/frappe-favicon.svg (neoffice-maintenance#1832).
+          bench --site test_site set-config root_login root
+          bench --site test_site set-config root_password root
+          mkdir -p sites/assets
+          [ -e sites/assets/frappe ] || ln -s ../../apps/frappe/frappe/public sites/assets/frappe
+          # --skip-assets leaves no sites/assets/assets.json, and frappe's error page reads it
+          # (jinja_globals.bundled_asset). A 404 on the served site then crashed INSIDE
+          # handle_exception, the dev server never closed that request's transaction, and its
+          # metadata lock on tabCustom Field held every later run-tests at before_tests' TRUNCATE:
+          # two TIMEOUTs in a row, seen by SHOW FULL PROCESSLIST on 2026-09-13 (#392).
+          mkdir -p sites/assets
+          [ -f sites/assets/assets.json ] || echo '{}' > sites/assets/assets.json
+
+      - name: Compile the translation catalogues
+        working-directory: /home/runner/frappe-bench
+        run: |
+          # A deploy compiles every locale/*.po into .mo; --skip-assets leaves none here, and
+          # without them _() finds no catalogue. frappe's own translation tests then asserted
+          # against English the first time a change made them run: test_translation_with_context
+          # read "Change" for "Changement" (neoffice-maintenance#667, 2026-10-04).
+          bench compile-po-to-mo --app frappe
+
+      # //// Neoffice — in both modes (neoffice-maintenance#1832): the cases this fork touches include upstream's mail
+      # //// tests, which send through the sink (TestEmailIntegrationTest).
+      - name: SMTP sink, for the whole suite
+        run: |
+          # upstream's server-tests.yml runs this very image as a service: the site's outgoing
+          # mail (mail_server localhost:2525, set above) lands here instead of failing to connect
+          # //// Neoffice — and its web API on 3000, as upstream's service maps it: TestEmailIntegrationTest reads
+          # //// the received mails there (ConnectionRefused on localhost:3000 without it, neoffice-maintenance#1832).
+          docker run -d --name smtp_sink -p 2525:25 -p 3000:80 rnwood/smtp4dev:3.7.1
+
+      # //// Neoffice — upstream's CI builds frappe's assets (install.sh: bench build --app frappe); the whole suite
+      # //// needs them where a test reads a bundle: test_inline_styling inlines email.bundle.css, which is not
+      # //// there with --skip-assets (neoffice-maintenance#1832). The cases mode keeps its bare bench.
+      # //// Neoffice — and in the cases mode when the cases hold the mail integration tests (neoffice-maintenance#1832): the
+      # //// print test_store_attachments attaches is a PDF whose images are frappe's assets (« PDF generation failed because
+      # //// of broken image links » on a bare bench). Any other push keeps its bare bench.
+      - name: Build frappe's assets, for the whole suite
+        if: steps.modules.outputs.mode == 'full' || contains(steps.modules.outputs.cases, 'TestEmailIntegrationTest')
+        working-directory: /home/runner/frappe-bench
+        run: CI=Yes bench build --app frappe
+
+      - name: Serve the site, for the tests that call it over HTTP
+        working-directory: /home/runner/frappe-bench
+        run: |
+          # Some upstream tests POST to get_url(), i.e. http://test_site:8000 — the rate
+          # limit test of reset_password does. Upstream's CI serves the site for them; here
+          # they died on "NameResolutionError: test_site" (#357). The server outlives the step.
+          echo "127.0.0.1 test_site" | sudo tee -a /etc/hosts > /dev/null
+          nohup bench serve --port 8000 --noreload > /tmp/serve.log 2>&1 &
+          # The whole suite also enqueues jobs and waits for them (rq_job, prepared_report):
+          # upstream's CI runs workers, and here each such test died on a 60 s wait
+          # (neoffice-maintenance#392). The cases mode keeps its bare site.
+          if [ "${{ steps.modules.outputs.mode }}" = "full" ]; then
+            nohup bench worker --queue default,short,long > /tmp/worker.log 2>&1 &
+          fi
+          for i in $(seq 1 60); do
+            if curl -sf -o /dev/null http://test_site:8000/api/method/ping; then echo "site served after ${i}s"; exit 0; fi
+            sleep 1
+          done
+          echo "::warning::test_site:8000 never answered"; tail -40 /tmp/serve.log
+
+      - name: Run them
+        working-directory: /home/runner/frappe-bench
+        env:
+          # read as a variable, never pasted into the script: a regex carries quotes and pipes
+          FULL_FILTER: ${{ inputs.full_filter }}
+          FULL_TEST: ${{ inputs.full_test }}
+        run: |
+          # What decides is the exit status of run-tests, never the one of the last
+          # command of a pipe. `run-tests | tail -40` answered with tail's 0, and the
+          # default shell of a step has no pipefail: this workflow could not go red on
+          # a test, and cut 9 of 11 errors out of the log on top of it (#357).
+          set -o pipefail
+          if [ "${{ steps.modules.outputs.mode }}" = "full" ]; then
+            # The whole suite, ONE module per run-tests call, each under a deadline. In a
+            # single process it hung 2 h 46 in test_commands (add-database-index: an ALTER
+            # TABLE waiting on a metadata lock) and printed no traceback at all, since
+            # unittest keeps them for the end of the run (neoffice-maintenance#392). Per
+            # module, a hang costs its deadline and reads TIMEOUT, and each module prints
+            # its own tracebacks. A doctype module runs as --doctype, which builds its test
+            # records (same reason as the cases below). --verbose: one line per test.
+            if [ -n "$FULL_TEST" ]; then
+              # ONE test alone (module::Class::method), then the Email Queue rows it left. The
+              # module-end diagnostic cannot see a failing test's rows: the next test's setUp deletes
+              # them first (seven mail reds on the fork only, 2026-09-13, #392).
+              mod="${FULL_TEST%%::*}"; test_name="${FULL_TEST##*::}"
+              echo "+ bench --site test_site --verbose run-tests --module $mod --test $test_name"
+              bench --site test_site --verbose run-tests --module "$mod" --test "$test_name" < /dev/null > /tmp/mod.log 2>&1 || true
+              cat /tmp/mod.log
+              echo "--- Email Queue rows after the test"
+              echo "SELECT q.name, q.status, q.retry, q.sender, IFNULL(q.email_account, '-') AS account, LEFT(SUBSTRING_INDEX(SUBSTRING_INDEX(q.message, 'Subject: ', -1), '\n', 1), 60) AS subject, (SELECT GROUP_CONCAT(CONCAT(r.recipient, '=', r.status)) FROM \`tabEmail Queue Recipient\` r WHERE r.parent = q.name) AS recipients, LEFT(REPLACE(IFNULL(q.error, ''), '\n', ' | '), 1500) AS error FROM \`tabEmail Queue\` q ORDER BY q.creation DESC LIMIT 6;" \
+                | bench --site test_site mariadb 2>&1 | cut -c1-2000 | head -16 || true
+              # then a probe: does the setup wizard of before_tests (which mutes mail while it runs)
+              # complete, and can a queue row sent at once pass can_send_now()? (#392)
+              printf '%s\n' \
+                'import frappe' \
+                'from unittest.mock import patch' \
+                'frappe.init(site="test_site", sites_path=".")' \
+                'frappe.connect()' \
+                'print("setup complete before:", frappe.is_setup_complete(), "| mute flag:", frappe.flags.mute_emails)' \
+                'try:' \
+                '    from frappe.utils.install import before_tests' \
+                '    before_tests()' \
+                'except Exception:' \
+                '    print("before_tests raised:", frappe.get_traceback()[-1500:])' \
+                'print("setup complete after:", frappe.is_setup_complete(), "| mute flag:", frappe.flags.mute_emails)' \
+                'frappe.flags.in_test = True' \
+                'from frappe import are_emails_muted' \
+                'from frappe.email.doctype.email_queue.email_queue import QueueBuilder' \
+                'if not frappe.db.exists("Email Account", "_Test Email Account 1"):' \
+                '    raise SystemExit("no _Test Email Account 1 on the site")' \
+                'account = frappe.get_doc("Email Account", "_Test Email Account 1")' \
+                'account.default_outgoing = 1' \
+                'account.always_use_account_name_as_sender_name = 0' \
+                'account.always_use_account_email_id_as_sender = 0' \
+                'with patch.object(QueueBuilder, "get_outgoing_email_account", return_value=account):' \
+                '    queue = QueueBuilder(recipients=["test1@example.com"], sender="admin@example.com", subject="probe 392", message="probe").process(send_now=False)' \
+                'print("queue:", queue.name, queue.status, queue.sender, "| muted:", are_emails_muted(), "| to be sent:", queue.is_to_be_sent(), "| suspended:", frappe.db.get_default("suspend_email_queue"), "| can send now:", queue.can_send_now())' \
+                'try:' \
+                '    queue.send()' \
+                'except Exception:' \
+                '    print("send raised:", frappe.get_traceback()[-1500:])' \
+                'queue.reload()' \
+                'print("after send:", queue.status, [(r.recipient, r.status) for r in queue.recipients], (queue.error or "")[:600])' \
+                'frappe.db.rollback()' \
+                'frappe.destroy()' > /tmp/probe_392.py
+              echo "--- probe"
+              (cd sites && ../env/bin/python /tmp/probe_392.py) 2>&1 | tail -40 || true
+              exit 0
+            fi
+            : > /tmp/full_results
+            (cd apps/frappe && find frappe -name 'test_*.py' -not -name 'test_runner.py' -not -path '*/node_modules/*' | sort) > /tmp/full_modules
+            if [ -n "$FULL_FILTER" ]; then
+              grep -E -- "$FULL_FILTER" /tmp/full_modules > /tmp/full_modules.kept || true
+              mv /tmp/full_modules.kept /tmp/full_modules
+              echo "filter '$FULL_FILTER': $(wc -l < /tmp/full_modules) test files"
+            fi
+            # A module past its deadline tends to leave the environment stuck: on 2026-09-12 every
+            # module after File hit its ten minutes, one after the other, until the run was cut at
+            # three hours without a single verdict printed (#392). So each verdict prints the moment
+            # it is known, whatever a module left running is killed, a TIMEOUT shows the processes
+            # and the database's threads, and two TIMEOUTs in a row stop the run.
+            timeouts_in_a_row=0
+            while read -r f; do
+              grep -qE '^class [A-Za-z_]*\(.*TestCase' "apps/frappe/$f" || continue
+              mod="${f%.py}"; mod="${mod//\//.}"; dir="${f%/*}"; doctype=""
+              # --doctype imports test_<doctype>.py and nothing else: it ran test_data_import three
+              # times in place of test_importer and test_exporter, and died on Data Export, whose
+              # file is test_data_exporter.py (ModuleNotFoundError). Any other file: --module.
+              case "$dir" in
+                */doctype/*)
+                  if [ "${f##*/}" = "test_${dir##*/}.py" ]; then
+                    doctype=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["name"])' "apps/frappe/$dir/${dir##*/}.json" 2>/dev/null || true)
+                  fi ;;
+              esac
+              if [ -n "$doctype" ]; then
+                cmd=(bench --site test_site --verbose run-tests --doctype "$doctype")
+              else
+                cmd=(bench --site test_site --verbose run-tests --module "$mod")
+              fi
+              echo "::group::$mod"
+              echo "+ ${cmd[*]}"
+              rc=0
+              timeout --kill-after=30 600 "${cmd[@]}" < /dev/null > /tmp/mod.log 2>&1 || rc=$?
+              cat /tmp/mod.log
+              if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+                echo "--- deadline reached: what is still running, and what the database is doing"
+                ps -eo pid,ppid,etimes,args --forest | grep -E "bench|frappe|python|rq" | grep -v grep | cut -c1-220 | head -60 || true
+                mariadb --host 127.0.0.1 --port 3306 -u root -proot -e "SHOW FULL PROCESSLIST" 2>&1 | cut -c1-300 | head -40 || true
+              fi
+              # a run-tests child that outlived the deadline would keep its locks for the next module
+              pkill -9 -f -- "--verbose run-tests" 2>/dev/null || true
+              echo "::endgroup::"
+              if [ "$rc" -eq 0 ]; then verdict=PASS; elif [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then verdict=TIMEOUT; else verdict=FAIL; fi
+              echo "$verdict $mod · $(grep -E '^Ran [0-9]+ test' /tmp/mod.log | tail -1)" | tee -a /tmp/full_results
+              # a red mail module says why its queue rows never reached Sent: the error lives in the
+              # row, not in the test's traceback (7 such reds on the fork only, 2026-09-13, #392)
+              if [ "$verdict" = FAIL ] && case "$mod" in *email*|*user_invitation*) true ;; *) false ;; esac; then
+                echo "--- the last Email Queue rows, and why they did not reach Sent"
+                echo "SELECT q.name, q.status, q.retry, q.sender, IFNULL(q.email_account, '-') AS account, LEFT(SUBSTRING_INDEX(SUBSTRING_INDEX(q.message, 'Subject: ', -1), '\n', 1), 60) AS subject, (SELECT GROUP_CONCAT(CONCAT(r.recipient, '=', r.status)) FROM \`tabEmail Queue Recipient\` r WHERE r.parent = q.name) AS recipients, LEFT(REPLACE(IFNULL(q.error, ''), '\n', ' | '), 300) AS error FROM \`tabEmail Queue\` q ORDER BY q.creation DESC LIMIT 6; SELECT defkey, defvalue FROM \`tabDefaultValue\` WHERE defkey = 'suspend_email_queue';" \
+                  | bench --site test_site mariadb 2>&1 | cut -c1-1000 | head -16 || true
+                grep -h -E '"mute_emails"' sites/test_site/site_config.json sites/common_site_config.json 2>/dev/null || echo "mute_emails: not set in any config"
+              fi
+              if [ "$verdict" = TIMEOUT ]; then timeouts_in_a_row=$((timeouts_in_a_row + 1)); else timeouts_in_a_row=0; fi
+              if [ "$timeouts_in_a_row" -ge 2 ]; then
+                echo "::error::two modules in a row reached their deadline: the environment is stuck, the run stops here"
+                break
+              fi
+            done < /tmp/full_modules
+            echo "::group::Serve and worker: last lines"
+            tail -80 /tmp/serve.log 2>/dev/null || true
+            echo "---"
+            tail -80 /tmp/worker.log 2>/dev/null || true
+            echo "::endgroup::"
+            echo "::group::Summary: one line per module"
+            for v in PASS FAIL TIMEOUT; do echo "$v: $(grep -c "^$v " /tmp/full_results || true)"; done
+            grep -E '^(FAIL|TIMEOUT) ' /tmp/full_results || echo "no FAIL or TIMEOUT"
+            echo "::endgroup::"
+            ! grep -qE '^(FAIL|TIMEOUT) ' /tmp/full_results
+            exit $?
+          fi
+          CASES="${{ steps.modules.outputs.cases }}"
+          if [ -z "$CASES" ]; then echo "Nothing to run."; exit 0; fi
+          # A doctype suite reads its test records (`_Test Role 2`, the test users).
+          # `--module --case` never builds them; `--doctype` does. So a class of a
+          # doctype module runs as `--doctype X --test <each of its methods>`: the
+          # same class, with its records.
+          cat > /tmp/case_args.py <<'PY'
+          import ast, json, os, sys
+
+          mod, case = sys.argv[1], sys.argv[2]
+          parts = mod.split(".")
+          doctype, methods = "", []
+          if "doctype" in parts[:-1]:
+              i = parts.index("doctype")
+              meta = os.path.join("apps/frappe", *parts[: i + 2], parts[i + 1] + ".json")
+              try:
+                  doctype = json.load(open(meta, encoding="utf-8"))["name"]
+              except (OSError, KeyError, ValueError):
+                  doctype = ""
+          if doctype:
+              tree = ast.parse(open(os.path.join("apps/frappe", *parts) + ".py", encoding="utf-8").read())
+              for node in tree.body:
+                  if isinstance(node, ast.ClassDef) and node.name == case:
+                      methods = [n.name for n in node.body if isinstance(n, ast.FunctionDef) and n.name.startswith("test")]
+          print(doctype)
+          print(" ".join(methods))
+          PY
+          : > /tmp/results
+          # Classes whose tests lean on what the others of the class leave behind (the signed-in
+          # user, a doctype, the users' permissions): alone, the methods we touched fail on the
+          # setup the class would have given them (TestDBQuery: test_nested_permission and
+          # test_permission_fragments_are_parenthesised, a PermissionError). They run whole.
+          WHOLE_CLASS=" frappe.tests.test_db_query::TestDBQuery "
+          # One CASE per call, at the grain of our divergence: the class we added in
+          # test_email_account.py, not upstream's TestInboundMail — which needs an
+          # inbound-mail fixture no bare CI site has, and whose red says nothing about
+          # us — and in an upstream class, only the methods we touched.
+          # `|| true` so one red never hides the others.
+          echo "$CASES" | tr '|' '\n' | while read -r entry; do
+            [ -n "$entry" ] || continue
+            # module::Class, or module::Class::m1,m2 when only those methods are ours
+            mod="${entry%%::*}"; rest="${entry#*::}"; case_name="${rest%%::*}"
+            picked=""; [ "$rest" = "$case_name" ] || picked="${rest#*::}"
+            case "$WHOLE_CLASS" in *" $mod::$case_name "*) picked="" ;; esac
+            echo "::group::$case_name${picked:+ [$picked]} ($mod)"
+            args=$(python3 /tmp/case_args.py "$mod" "$case_name" || true)
+            doctype=$(printf '%s\n' "$args" | sed -n 1p); methods=$(printf '%s\n' "$args" | sed -n 2p)
+            [ -z "$picked" ] || methods="${picked//,/ }"
+            if [ -n "$doctype" ] && [ -n "$methods" ]; then
+              cmd=(bench --site test_site run-tests --doctype "$doctype")
+              for m in $methods; do cmd+=(--test "$m"); done
+            elif [ -n "$picked" ]; then
+              # only the methods we touched in an upstream class of a plain module: `--module` with
+              # `--test` (what the full suite's single-test mode does). The branch below ran the whole
+              # class, so a test of upstream's that needs a mail account this CI lacks went red with
+              # the method we added next to it (test_export_report_via_email, #2041).
+              cmd=(bench --site test_site run-tests --module "$mod")
+              for m in ${picked//,/ }; do cmd+=(--test "$m"); done
+            else
+              # a plain module runs its whole class: `--case` with `--test` breaks the
+              # runner (`_run_unittest` reads `_tests` off a TestCase)
+              cmd=(bench --site test_site run-tests --module "$mod" --case "$case_name")
+            fi
+            echo "+ ${cmd[*]}"
+            # a test that calls the served site over HTTP fails on what the SERVER did, and
+            # that lands in /tmp/serve.log, not in the test's traceback (#1762: the implicit
+            # OAuth grant said only "None is not true"). The full mode prints its tail; here,
+            # only what this case made the server write.
+            served=$(wc -l < /tmp/serve.log 2>/dev/null || echo 0)
+            if "${cmd[@]}" < /dev/null > /tmp/case.log 2>&1; then
+              tail -40 /tmp/case.log
+              echo "PASS $entry" >> /tmp/results
+            else
+              tail -600 /tmp/case.log
+              echo "FAIL $entry" >> /tmp/results
+              if [ "$(wc -l < /tmp/serve.log 2>/dev/null || echo 0)" -gt "$served" ]; then
+                echo "--- what the served site wrote during this case"
+                tail -n +"$((served + 1))" /tmp/serve.log | tail -150
+              fi
+              # under CI=true the served site logs only exceptions: a refused sign-in is not
+              # one, but the site always records it, reason included, and commits it
+              echo "--- the last sign-ins the site recorded"
+              echo "SELECT creation, user, operation, status, LEFT(subject, 90) AS subject FROM \`tabActivity Log\` WHERE operation IN ('Login', 'Logout') OR status = 'Failed' ORDER BY creation DESC LIMIT 6;" \
+                | bench --site test_site mariadb 2>&1 | cut -c1-300 | head -10 || true
+              # a server-side exception rolls the request back, sign-in row included: its trace
+              # is in the Error Log
+              echo "--- the last errors the site logged"
+              printf '%s\n' "SELECT creation, method, LEFT(REPLACE(error, '\n', ' | '), 500) AS error FROM \`tabError Log\` ORDER BY creation DESC LIMIT 3;" \
+                | bench --site test_site mariadb 2>&1 | cut -c1-700 | head -6 || true
+              # what the site answers the fixture user the HTTP tests sign in with (upstream's
+              # test records: test@example.com / Eastern_43A1W)
+              echo "--- signing in over HTTP as the fixture user, as the HTTP tests do"
+              curl -s -m 20 -o /tmp/signin.out -w 'HTTP %{http_code}\n' --data-urlencode usr=test@example.com \
+                --data-urlencode pwd=Eastern_43A1W http://test_site:8000/api/method/login || true
+              head -c 500 /tmp/signin.out 2>/dev/null; echo
+            fi
+            echo "::endgroup::"
+          done || true
+          echo "--- résultats ---"; cat /tmp/results
+          ! grep -q '^FAIL ' /tmp/results
+
+      - name: Report to the fleet tracker (via the hub)
+        if: always()
+        env:
+          CI_SECRET: ${{ secrets.CI_REPORT_SECRET }}
+        run: |
+          # The hub's answer is read, not discarded. Until 2026-09-12 this repository
+          # had no CI_REPORT_SECRET: every report came back 403 {"ok": false} inside a
+          # green step, and no red run of the fork ever reached the tracker. A report
+          # that does not land now leaves a warning on the run; it never turns it red.
+          if [ -z "$CI_SECRET" ]; then
+            echo "::warning title=CI report not sent::no CI_REPORT_SECRET on this repository: this run opens and closes no tracker issue"
+            exit 0
+          fi
+          resp=$(curl -sS --max-time 20 -X POST \
+            "https://neoservice.neoffice.me/api/method/neoffice_devops.github.ci.report" \
+            --data-urlencode "secret=$CI_SECRET" \
+            --data-urlencode "repo=${{ github.repository }}" \
+            --data-urlencode "app=frappe" \
+            --data-urlencode "sha=${{ github.sha }}" \
+            --data-urlencode "run_url=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            --data-urlencode "conclusion=${{ job.status }}" \
+            --data-urlencode "ref=${{ github.ref_name }}" \
+            --data-urlencode "summary=cases this fork touches: ${{ steps.modules.outputs.cases }}" 2>&1) || true
+          echo "$resp"
+          if ! printf '%s' "$resp" | python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin).get("message", {}).get("ok") else 1)' 2>/dev/null; then
+            short=$(printf '%s' "$resp" | tr -d '\r\n' | cut -c1-200)
+            echo "::warning title=CI report refused::the hub did not accept this run's report (${short:-no answer}): no tracker issue was opened or closed"
+          fi

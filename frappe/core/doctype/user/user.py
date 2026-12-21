@@ -3,7 +3,7 @@
 
 from collections.abc import Iterable
 from datetime import timedelta
-from functools import cached_property, lru_cache
+from functools import cached_property, lru_cache, wraps  # //// Neoffice — lot 9: wraps, for in_the_users_language
 from typing import Any
 
 import frappe
@@ -57,6 +57,20 @@ desk_properties = (
 	"show_my_space",
 	"dock_mode",
 )
+
+
+
+# //// Neoffice — added (multilingual lot 9, neoffice-maintenance#2037; no upstream equivalent): a method of a User that writes a
+# //// mail to that user does it in the language the apps give that user (hook `document_print_language`: their own, when the site
+# //// speaks it); none keeps the language in force, so a site that speaks one language is untouched.
+def in_the_users_language(method):
+	@wraps(method)
+	def in_language(self, *args, **kwargs):
+		# //// Neoffice — lot 9: the language the apps give this user, not the field's value (see above)
+		with frappe.translate.print_language(frappe.translate.document_print_language("User", self.name, self)):
+			return method(self, *args, **kwargs)
+
+	return in_language
 
 
 class User(Document):
@@ -240,7 +254,8 @@ class User(Document):
 
 		if self.name not in STANDARD_USERS and not self.flags.skip_email_from_name:
 			self.email = self.name
-			self.validate_email_type(self.name)
+			# //// Neoffice — a new user is named by an address alone (maintenance#2860), see validate_email_type.
+			self.validate_email_type(self.name, exact=self.is_new())
 
 		if self.email:
 			self.email = self.email.strip().lower()
@@ -543,10 +558,22 @@ class User(Document):
 
 		return link
 
+	# //// Neoffice — the pre-40ce7e36c0 name, kept as an alias. Since the v15.123 merge frappe's own
+	# //// callers use `_reset_password`, but our erpnext fork (request for quotation) still says
+	# //// `reset_password()` until it is merged with upstream too. It delegates, so an app that
+	# //// overrides `_reset_password` is honoured through either name (#351, #353). Drop once no
+	# //// app of the bench calls `reset_password()`.
+	def reset_password(self, send_email=False, password_expired=False):
+		return self._reset_password(send_email=send_email, password_expired=password_expired)
+
 	def get_fullname(self):
 		"""get first_name space last_name"""
 		return (self.first_name or "") + ((self.first_name and " ") or "") + (self.last_name or "")
 
+	# //// Neoffice — multilingual lot 9 (neoffice-maintenance#2037): the welcome and the password reset mails are written in the
+	# //// language their recipient reads the desk or the shop in (User.language: stamped from the page a visitor signed up on),
+	# //// not in the language of whoever triggers them. No language keeps the one in force, as upstream.
+	@in_the_users_language
 	def password_reset_mail(self, link):
 		reset_password_template = frappe.db.get_system_setting("reset_password_template")
 
@@ -562,6 +589,7 @@ class User(Document):
 			wrapper=None if reset_password_template else "templates/emails/auth_email.html",
 		)
 
+	@in_the_users_language  # //// Neoffice — lot 9, see password_reset_mail
 	def send_welcome_mail_to_user(self):
 		from frappe.email.email_body import get_brand_name
 		from frappe.utils import get_url
@@ -736,7 +764,8 @@ class User(Document):
 			throw(_("User {0} cannot be renamed").format(self.name))
 
 		self.validate_no_pending_owner_sweep(old_name, new_name)
-		self.validate_email_type(new_name)
+		# //// Neoffice — a renamed user too is named by an address alone (maintenance#2860).
+		self.validate_email_type(new_name, exact=True)
 		self.validate_email_domain(new_name)
 
 	def validate_no_pending_owner_sweep(self, *names):
@@ -756,10 +785,23 @@ class User(Document):
 					).format(frappe.bold(name))
 				)
 
-	def validate_email_type(self, email):
-		from frappe.utils import validate_email_address
+	def validate_email_type(self, email, exact=False):
+		from frappe.utils import EMAIL_MATCH_PATTERN, validate_email_address
 
-		validate_email_address(email, True)
+		# //// Neoffice — `exact`: the name is an address and nothing else (maintenance#2860). validate_email_address
+		# //// finds an address in a string and returns that address, so on 18.11 a vulnerability scanner made 17
+		# //// enabled Website Users on a shop's signup named `sample@email.tst' and 2*3*8=6*8 and 'a9is'='a9is`,
+		# //// `sample@email.tst%c0%a7...` or a <script> payload. Only for a new or renamed user: an existing one keeps
+		# //// saving as before. Upstream checks the found address only, and its pattern only the beginning of it
+		# //// (`sample@email.tst&n948154=v924635` passed whole): the name must be the found address and match the whole
+		# //// pattern.
+		email = (email or "").strip()
+		found = validate_email_address(email, True)
+		if exact and ((found or "").lower() != email.lower() or not EMAIL_MATCH_PATTERN.fullmatch(email)):
+			throw(
+				_("{0} is not a valid Email Address").format(frappe.utils.escape_html(email)),
+				frappe.InvalidEmailAddressError,
+			)
 
 	def validate_email_domain(self, email):
 		"""Users other than Administrator and Guest can't get an email on the reserved `.invalid` domain."""
@@ -786,7 +828,21 @@ class User(Document):
 			)
 
 		if frappe.db.exists("Notification Settings", old_name):
-			frappe.rename_doc("Notification Settings", old_name, new_name, force=True, show_alert=False)
+			# //// Neoffice — upstream calls rename_doc without ignore_permissions. eef7fe55a7 (2025-11-25
+			# //// "fix: add ignore_permissions when renaming Notification Settings on User rename"):
+			# //// renaming a User also renames its per-user Notification Settings document, and the acting
+			# //// user does not normally hold write permission on that doctype, so the rename aborted
+			# //// half-way and left the two names out of sync. Through the model function: the whitelisted
+			# //// frappe.rename_doc keeps upstream's signature, without ignore_permissions
+			# //// (neoffice-maintenance#1758).
+			rename_doc(
+				"Notification Settings",
+				old_name,
+				new_name,
+				force=True,
+				show_alert=False,
+				ignore_permissions=True,
+			)
 
 		for token_cache, connected_app in frappe.get_all(
 			"Token Cache", filters={"user": new_name}, fields=["name", "connected_app"], as_list=True
@@ -1629,8 +1685,25 @@ def create_contact(user, ignore_links=False, ignore_mandatory=False):
 	if user.name in ["Administrator", "Guest"]:
 		return
 
+	# //// Neoffice — the User arrives here as the copy serialized when on_update
+	# //// ENQUEUED this job (enqueue_after_commit). By the time it runs, the user may
+	# //// have been renamed (a portal user first named after the company, then aligned
+	# //// on the real contact), and the stale names overwrote the contact's real ones.
+	# //// Re-read the user as it is now; keep the passed copy if it is gone.
+	if frappe.db.exists("User", user.name):
+		user = frappe.get_doc("User", user.name)
+
 	contact_name = get_contact_name(user.email)
-	if not contact_name:
+	# //// Neoffice — upstream CREATES a Contact when the user has none (the whole `if not
+	# //// contact_name:` branch, neutralised here by wrapping it in a ''' string literal) and only
+	# //// UPDATES an existing one in the `else`. Ours never creates: it updates when a Contact
+	# //// already exists and does nothing otherwise. TO REVIEW: 4c842a98fc (2023-10-30 "First
+	# //// change v15", 57 files) and 4390b1bef4 ("Update user.py") both carry an empty message, so
+	# //// the reason is not recorded anywhere — and the disabled branch is kept as a triple-quoted
+	# //// string, i.e. dead code every upstream merge will conflict on. Decide before the v15.120
+	# //// merge: delete it, or restore upstream behaviour behind an explicit switch.
+	# //// commented
+	'''if not contact_name:
 		try:
 			contact = frappe.get_doc(
 				{
@@ -1655,8 +1728,10 @@ def create_contact(user, ignore_links=False, ignore_mandatory=False):
 				ignore_permissions=True, ignore_links=ignore_links, ignore_mandatory=ignore_mandatory
 			)
 		except frappe.DuplicateEntryError:
-			pass
-	else:
+			pass'''
+	# ////
+ 
+	if contact_name: # //// adapted if replacing the else
 		try:
 			contact = frappe.get_doc("Contact", contact_name)
 			contact.first_name = user.first_name

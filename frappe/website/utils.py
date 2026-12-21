@@ -556,6 +556,9 @@ WEBSITE_PAGE_CACHE_PREFIX = "website_page::"
 def cache_html(func):
 	@wraps(func)
 	def cache_html_decorator(*args, **kwargs):
+		# //// Neoffice multi-site: sub-key includes the resolved Website Profile so two
+		# //// domains sharing one site never serve each other's cached HTML.
+		cache_sub_key = f"{frappe.local.lang}:{getattr(frappe.local, 'website_profile', None) or 'default'}"
 		cache_key = f"{WEBSITE_PAGE_CACHE_PREFIX}{args[0].path}"
 
 		cache_headers = {"Cache-Control": "private,max-age=300,stale-while-revalidate=10800"}
@@ -563,8 +566,10 @@ def cache_html(func):
 		if can_cache(no_cache):
 			html = None
 			page_cache = frappe.cache.get_value(cache_key)
-			if page_cache and frappe.local.lang in page_cache:
-				html = page_cache[frappe.local.lang]
+			# //// Neoffice — read under cache_sub_key, upstream under frappe.local.lang (7e662a90ec 2026-07-08
+			# //// "feat(multi-site): website_page cache keyed by website profile + per-profile robots.txt")
+			if page_cache and cache_sub_key in page_cache:
+				html = page_cache[cache_sub_key]
 			if html:
 				frappe.local.response.from_cache = True
 				frappe.local.response_headers.update(cache_headers)
@@ -573,7 +578,8 @@ def cache_html(func):
 		context = args[0].context
 		if can_cache(context.no_cache):
 			page_cache = frappe.cache.get_value(cache_key) or {}
-			page_cache[frappe.local.lang] = html
+			# //// Neoffice — written under cache_sub_key, upstream under frappe.local.lang (7e662a90ec, see above)
+			page_cache[cache_sub_key] = html
 			frappe.cache.set_value(cache_key, page_cache, expires_in_sec=30 * 60)
 			frappe.local.response_headers.update(cache_headers)
 

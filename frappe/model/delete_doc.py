@@ -177,6 +177,16 @@ def delete_doc(
 				)
 			doc = frappe.get_doc(doctype, name)
 
+			# //// Neoffice — expose the reload context on the doc. delete_doc()
+			# //// runs after_delete even when for_reload=True (the delete+insert
+			# //// path of reload_doc/migrate), and controllers like
+			# //// Workspace.after_delete use it to delete their module source
+			# //// folder in developer_mode — so a plain reload_doc(force=True)
+			# //// of a Workspace wiped the very file it had just read (lost
+			# //// workspace/activities twice, 23-24.08.2026). Controllers can now
+			# //// tell a real deletion from a reload.
+			doc.flags.for_reload = for_reload
+
 			if not for_reload:
 				update_flags(doc, flags, ignore_permissions)
 				check_permission_and_not_submitted(doc)
@@ -314,11 +324,16 @@ def check_permission_and_not_submitted(doc):
 	# check if submitted
 	if doc.meta.is_submittable and doc.docstatus.is_submitted():
 		frappe.msgprint(
-			_("{0} {1}: Submitted Record cannot be deleted. You must {2} Cancel {3} it first.").format(
+			# //// Neoffice — upstream wraps "Cancel" in a link to the ERPNext documentation; ours drops the link
+			# //// (82cacdadb7 2026-02-27 "fix: remove dead erpnext.com link from submitted record deletion
+			# //// message") and names the action in bold (585e632ea2 2026-02-27 "fix: use {2}{3} placeholders for
+			# //// bold in submitted record message": the tags stay out of the msgid so the catalogs match it).
+			_("{0} {1}: Submitted Record cannot be deleted. {2}You must Cancel it first.{3}").format(
 				_(doc.doctype),
 				doc.name,
-				"<a href='https://docs.frappe.io/erpnext/user/manual/en/delete-submitted-document' target='_blank'>",
-				"</a>",
+				# //// Neoffice — bold tags instead of upstream's <a href=…docs.frappe.io…> / </a> (see above)
+				"<b>",
+				"</b>",
 			),
 			raise_exception=True,
 		)

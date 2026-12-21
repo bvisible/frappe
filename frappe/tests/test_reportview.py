@@ -5,7 +5,13 @@ import json
 
 import frappe
 from frappe.core.doctype.user_permission.test_user_permission import create_user
-from frappe.desk.reportview import _reorder_by_visible_names, export_query, extract_fieldnames, get
+from frappe.desk.reportview import (  # //// Neoffice — get_distinct_values: see the test at the end
+	_reorder_by_visible_names,
+	export_query,
+	extract_fieldnames,
+	get,
+	get_distinct_values,
+)
 from frappe.tests import IntegrationTestCase
 from frappe.utils import get_user_by_email
 
@@ -257,6 +263,34 @@ class TestReportview(IntegrationTestCase):
 		email_queue = frappe.get_all("Email Queue")
 
 		self.assertTrue(email_queue, "Email was not enqueued")
+
+	# //// Neoffice — added test (maintenance#2054): get_distinct_values, our fork's endpoint at the end of
+	# //// reportview.py, read with ignore_permissions=True. It must refuse a Website User, serve a permitted
+	# //// user, and refuse anything but a bare field the caller may read.
+	def test_get_distinct_values_permissions(self):
+		website_user = "reportview-distinct-website@example.com"
+		if not frappe.db.exists("User", website_user):
+			frappe.get_doc(
+				doctype="User",
+				email=website_user,
+				first_name="Distinct",
+				user_type="Website User",
+				send_welcome_email=0,
+			).insert(ignore_permissions=True)
+
+		with self.set_user(website_user):
+			self.assertRaises(frappe.PermissionError, get_distinct_values, "Role", "name", 10000)
+			self.assertRaises(frappe.PermissionError, get_distinct_values, "DocType", "module")
+			# every user's own User record is shared with them, and only that one comes back
+			self.assertEqual([row.name for row in get_distinct_values("User", "name", 10000)], [website_user])
+
+		names = {row.name for row in get_distinct_values("Role", "name", 10000)}
+		self.assertIn("System Manager", names)
+		self.assertEqual(len(get_distinct_values("Role", "name", 1)), 1)
+
+		self.assertRaises(frappe.DataError, get_distinct_values, "Role", "count(name)")
+		self.assertRaises(frappe.DataError, get_distinct_values, "Role", "`tabUser`.`email`")
+		self.assertRaises(frappe.DataError, get_distinct_values, "Role", "no_such_field")
 
 	def test_export_ignores_link_titles_argument(self):
 		"""Regression: the report view exports with the same args it renders the table with."""

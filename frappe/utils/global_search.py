@@ -506,6 +506,91 @@ def delete_for_document(doc):
 	frappe.db.delete("__global_search", {"doctype": doc.doctype, "name": doc.name})
 
 
+# //// Neoffice — added functions (maintenance#1893), run daily (hooks.py, daily_maintenance) and by the
+# //// patch v15_0.neoffice_global_search_prune. Upstream removes a row of __global_search only through
+# //// delete_doc(), so the index keeps the documents a bulk delete removed (Log Settings' clean-up of the
+# //// logs, ERPNext's Transaction Deletion Record), the ones a rolled-back request had queued
+# //// (sync_value_in_queue pushes to Redis before the commit) or deleted before the 15-minute sync, and
+# //// the doctypes that index nothing any more: 2.7 M of the 3.7 M rows of osiris pointed to no document.
+# //// Remove if upstream cleans its index.
+def doctype_indexed(doctype: str) -> bool:
+	"""Whether the documents of the doctype have a row in __global_search (Meta.get_global_search_fields)."""
+	if not frappe.db.exists("DocType", doctype):
+		return False
+	return bool(frappe.get_meta(doctype).get_global_search_fields())
+
+
+def prune_global_search(doctypes: list[str] | None = None):
+	"""Remove the rows of __global_search no search returns: those of a doctype that indexes nothing, and
+	those whose document no longer exists. `doctypes` limits it to these doctypes."""
+	if frappe.local.conf.get("disable_global_search"):
+		return
+	if doctypes is None:
+		doctypes = frappe.db.sql_list("select distinct doctype from `__global_search`")
+	for doctype in doctypes:
+		if doctype == "Static Web Page":
+			# The routes of add_route_to_global_search(), no document behind them
+			continue
+		try:
+			indexed = doctype_indexed(doctype)
+			meta = frappe.get_meta(doctype) if indexed else None
+		except Exception:
+			frappe.log_error("Global search prune skipped a doctype", f"{doctype}\n{frappe.get_traceback()}")
+			continue
+		if not indexed:
+			_delete_search_rows(doctype)
+		elif not (meta.issingle or meta.is_virtual):
+			_delete_search_rows(doctype, _missing_documents(doctype))
+
+
+def _missing_documents(doctype: str) -> list[str]:
+	"""The names in the index of the doctype that have no document."""
+	names = frappe.db.sql_list("select name from `__global_search` where doctype = %s", doctype)
+	missing = []
+	for i in range(0, len(names), 1000):
+		chunk = names[i : i + 1000]
+		# Compared case-blind, as the database compares names
+		existing = {
+			cstr(n).casefold() for n in frappe.get_all(doctype, filters={"name": ("in", chunk)}, pluck="name")
+		}
+		missing.extend(n for n in chunk if cstr(n).casefold() not in existing)
+	return missing
+
+
+def _delete_search_rows(doctype: str, names: list[str] | None = None):
+	"""Delete the rows of the doctype (all of them, or those of `names`), committed by batches of 1000."""
+	if names is None:
+		names = frappe.db.sql_list("select name from `__global_search` where doctype = %s", doctype)
+	for i in range(0, len(names), 1000):
+		frappe.db.delete("__global_search", {"doctype": doctype, "name": ("in", names[i : i + 1000])})
+		frappe.db.commit()
+
+
+# //// Neoffice — the entity doctypes of the search (5ca9112574 / 599cca5304 / cfaa702efe), shown
+# //// before the transactional ones; a module constant since maintenance#822, which also gives
+# //// them a pool of their own in search().
+# Entity doctypes shown first — these are the "who/what" that users
+# care about most. Transactional doctypes come after.
+ENTITY_PRIORITY = [
+	"Item", "Customer", "Supplier", "Contact", "Employee", "Lead",
+	"Address", "User", "Voice Note", "Document Scan", "Archived Document",
+]
+
+
+# //// Neoffice — every word goes into MATCH ... AGAINST ('+word*' IN BOOLEAN MODE) (query_builder/custom.py),
+# //// escaped for SQL but not for the boolean parser: « (test) », « <img », « %%%% » or a lone « - » were a
+# //// syntax error (1064) for every caller, the search page included (maintenance#1892). The operators that need
+# //// balancing or never belong in a name ( ) " * ~ < > go; any other mark stays only between two word
+# //// characters (SINV-2026-0001, info@example.com). Remove if upstream sanitises the boolean query.
+BOOLEAN_ONLY = re.compile(r'[()"*~<>]')
+LONE_MARKS = re.compile(r"(?<!\w)[^\w\s]+|[^\w\s]+(?!\w)")
+
+
+def search_words(text: str) -> str:
+	"""The text a boolean full-text query can take: operators without a word around them removed."""
+	return " ".join(LONE_MARKS.sub(" ", BOOLEAN_ONLY.sub(" ", text or "")).split())
+
+
 @frappe.whitelist()
 def search(text: str, start: int = 0, limit: int = 20, doctype: str = ""):
 	"""
@@ -528,7 +613,8 @@ def search(text: str, start: int = 0, limit: int = 20, doctype: str = ""):
 		return []
 
 	for word in set(text.split("&")):
-		word = word.strip()
+		# //// Neoffice — upstream: `word = word.strip()`; see the marker on search_words() (maintenance#1892).
+		word = search_words(word)
 		if not word:
 			continue
 
@@ -539,7 +625,9 @@ def search(text: str, start: int = 0, limit: int = 20, doctype: str = ""):
 			.select(global_search.doctype, global_search.name, global_search.content, rank.as_("rank"))
 			.where(rank)
 			.orderby("rank", order=frappe.qb.desc)
-			.limit(limit)
+			# //// Neoffice — upstream: `.limit(limit)`. Widened to at least 100 rows by e9da79644d so the
+			# //// per-doctype diversification below has a pool to draw from — see the block marker there.
+			.limit(max(cint(limit), 100))
 		)
 
 		if doctype:
@@ -552,23 +640,106 @@ def search(text: str, start: int = 0, limit: int = 20, doctype: str = ""):
 
 		result = query.run(as_dict=True)
 
+		# //// Neoffice — the entities rank below their own documents: a customer named in 257
+		# //// invoices had them fill the pool above, and the customer itself never reached the
+		# //// per-doctype diversification below - searching a customer's name did not find the
+		# //// customer (maintenance#822, search R4). A second, small pool of entities only.
+		if not doctype and not cint(start):
+			entities = [dt for dt in ENTITY_PRIORITY if dt in allowed_doctypes]
+			if entities:
+				seen = {(r.doctype, r.name) for r in result}
+				extra = (
+					frappe.qb.from_(global_search)
+					.select(global_search.doctype, global_search.name, global_search.content, rank.as_("rank"))
+					.where(rank)
+					.where(global_search.doctype.isin(entities))
+					.orderby("rank", order=frappe.qb.desc)
+					.limit(20)
+				).run(as_dict=True)
+				result.extend(r for r in extra if (r.doctype, r.name) not in seen)
+
 		results.extend(result)
 
-	# sort results based on allowed_doctype's priority
-	for doctype in allowed_doctypes:
-		for r in results:
-			if r.doctype == doctype and r.rank > 0.0:
-				try:
-					meta = frappe.get_meta(r.doctype)
-					doc = frappe.get_lazy_doc(r.doctype, r.name)
-					if meta.image_field:
-						r.image = doc.get(meta.image_field)
-					if meta.title_field:
-						r.title = doc.get(meta.title_field)
-					if frappe.has_permission(r.doctype, doc=doc):
-						sorted_results.append(r)
-				except Exception:
-					frappe.clear_messages()
+	# //// Neoffice ▼▼▼ — upstream sorts the fulltext hits by walking allowed_doctypes and appending
+	# //// every row of each doctype in turn (a plain 12-line loop). Three of our commits replaced
+	# //// it, all for the Awesome Bar V2:
+	# ////   • b6f135ea30 (2026-04-02 "improve Awesome Bar with direct document navigation and
+	# ////     smarter results"): a `name LIKE` fallback when fulltext returns nothing, so a typed
+	# ////     document number still finds its document;
+	# ////   • e9da79644d (2026-04-02 "diversify global search results and support item code
+	# ////     lookup"): take the top N PER doctype instead of the top N overall — high-volume
+	# ////     doctypes (Sales Invoice) were drowning out Customer/Contact/Item;
+	# ////   • 5ca9112574 (2026-04-02 "prioritize entity doctypes over transactional") + 599cca5304
+	# ////     (Document Scan) + cfaa702efe (Archived Document): a fixed ENTITY_PRIORITY order, so
+	# ////     the result order stops depending on the iteration order of a Python set.
+	# //// The `.limit(max(cint(limit), 100))` above belongs to the same work (e9da79644d): the SQL
+	# //// pool has to be wider than the page size for the per-doctype quota to have anything to
+	# //// choose from. ▲▲▲ block ends at `return sorted_results`.
+	# Fallback: search by document name if fulltext returned nothing
+	if not results and text.strip():
+		global_search = frappe.qb.Table("__global_search")
+		# Escape LIKE wildcards in user input
+		safe_text = text.strip().replace("%", "\\%").replace("_", "\\_")
+		name_query = (
+			frappe.qb.from_(global_search)
+			.select(global_search.doctype, global_search.name, global_search.content)
+			.where(global_search.name.like(f"%{safe_text}%"))
+			.where(global_search.doctype.isin(allowed_doctypes))
+			.orderby(global_search.name)
+			.limit(cint(limit))
+		)
+		if cint(start) > 0:
+			name_query = name_query.offset(cint(start))
+
+		name_results = name_query.run(as_dict=True)
+		for r in name_results:
+			r.rank = 1.0
+		results.extend(name_results)
+
+	# Diversify results: take top N per doctype to ensure variety
+	# Without this, high-volume doctypes (Sales Invoice) drown out
+	# important entity types (Customer, Contact)
+	from collections import defaultdict
+
+	grouped = defaultdict(list)
+	for r in results:
+		if r.rank > 0.0:
+			grouped[r.doctype].append(r)
+
+	# //// Neoffice — removed the inline ENTITY_PRIORITY list that used to sit here (3f8553f719
+	# //// "fix(search): a customer is found by its name..."): promoted to the module constant
+	# //// above so search() can also draw its own entity pool from it — see the block marker there.
+	def doctype_sort_key(dt):
+		if dt in ENTITY_PRIORITY:
+			return (0, ENTITY_PRIORITY.index(dt))
+		return (1, dt)
+
+	ordered_doctypes = sorted(grouped.keys(), key=doctype_sort_key)
+
+	max_per_doctype = max(5, cint(limit) // max(len(grouped), 1))
+	sorted_results = []
+
+	for dt in ordered_doctypes:
+		doctype_results = grouped[dt]
+		doctype_results.sort(key=lambda x: x.get("rank", 0), reverse=True)
+		# //// Neoffice — upstream 16 loads each hit, gives it its image and title and keeps it only if the
+		# //// reader may read it; kept inside our quota, which counts the permitted hits only.
+		kept = 0
+		for r in doctype_results:
+			if kept >= max_per_doctype:
+				break
+			try:
+				meta = frappe.get_meta(r.doctype)
+				doc = frappe.get_lazy_doc(r.doctype, r.name)
+				if meta.image_field:
+					r.image = doc.get(meta.image_field)
+				if meta.title_field:
+					r.title = doc.get(meta.title_field)
+				if frappe.has_permission(r.doctype, doc=doc):
+					sorted_results.append(r)
+					kept += 1
+			except Exception:
+				frappe.clear_messages()
 
 	return sorted_results
 

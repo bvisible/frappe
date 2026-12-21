@@ -7,7 +7,10 @@ import os
 import posixpath
 import re
 import shutil
+import unicodedata # //// added
 import zipfile
+# //// Neoffice — for _without_unreadable_attachments (frappe.storage backport)
+from collections.abc import Iterator
 from urllib.parse import quote, unquote
 
 import filetype
@@ -116,6 +119,10 @@ class File(Document):
 		self.validate_attachment_limit()
 		self.set_file_type()
 		self.validate_file_extension()
+		# //// Neoffice — our check runs first, next to upstream's validate_private_file_access below: it
+		# //// compares every spelling of the URL that lands on the same private file, where upstream compares
+		# //// the string only (neoffice-maintenance#1738; see _validate_private_file_access_in_every_spelling).
+		self._validate_private_file_access_in_every_spelling()
 		self.validate_private_file_access()
 
 		if self.is_folder:
@@ -133,15 +140,81 @@ class File(Document):
 				)
 			return
 
+		# //// added if
+		if self.file_name:
+			base_name = self.file_name
+			# //// Neoffice — 16 imports the image library where it is used (frappe.utils.image, which lets a
+			# //// truncated image load); on 15 this was the module's `import PIL` and `from PIL import Image`.
+			from PIL import UnidentifiedImageError
+
+			from frappe.utils.image import Image
+
+			try:
+				self.file_name = re.sub(r"/", "", self.file_name)
+				# //// Neoffice — split around the last dot only when the name HAS one: rfind() gave -1
+				# //// on "pixel", the stem lost its last letter and the whole name came back as the
+				# //// "extension" ("pixe.pixel"). Same slip as in validate_file_url (#392).
+				stem, dot, extension = self.file_name.rpartition(".")
+				if not dot:
+					stem, extension = self.file_name, ""
+				self.file_name = stem
+				# //// Neoffice — TO REVIEW: these two regexes became raw strings (were plain strings)
+				# //// (9d08c46 "fix(file): a File's URL keeps naming the file on disk") — reason not
+				# //// stated in the commit
+				self.file_name = re.sub(r"[-]\d+x\d+", '', self.file_name)
+				self.file_name = re.sub(r"\d+x\d+", '', self.file_name)
+				self.file_name = unicodedata.normalize('NFKD', self.file_name).encode('ascii', 'ignore').decode('ascii')
+				#self.file_name = re.sub(r'[^\w\s-]', '', self.file_name.lower())
+				self.file_name = re.sub(r'[-\s]+', '-', self.file_name).strip('-_')
+				# //// Neoffice — a name that was nothing but a size ("1200x800.png") came out empty
+				# //// and the image was stored as ".png": a dot file, which web servers commonly
+				# //// refuse to serve. Such a name is kept as it was.
+				self.file_name = self.file_name or stem
+				stream = io.BytesIO(self.content)
+				img = Image.open(stream)
+				if img.info.get("transparency", None) is not None:
+					extension = "png"
+				if img.mode == "P":
+					transparent = img.info.get("transparency", -1)
+					# //// Neoffice — `_count`, not `_`: a `_` bound here makes `_` local to all of before_insert, and
+					# //// upstream's own `_("A folder cannot have a File URL")` above then raised UnboundLocalError.
+					for _count, index in img.getcolors():
+						if index == transparent:
+							extension = "png"
+				elif img.mode == "RGBA":
+					extrema = img.getextrema()
+					if extrema[3][0] < 255:
+						extension = "png"
+				self.file_name = self.file_name + ("." + extension if extension else "")  # //// Neoffice — no bare dot
+			except (UnidentifiedImageError, TypeError):
+				# //// Neoffice — TypeError too: when content is still a str
+				# //// (base64 not yet decoded — decode happens later in
+				# //// save_file), io.BytesIO(str) raised here and killed every
+				# //// File.insert with text content. Not an image -> same
+				# //// fallback as an unreadable one.
+				self.file_name = base_name
+		# ////
+
 		if self.is_remote_file:
 			# a remote file has no local blob to hash
 			self.content_hash = None
 			self.validate_remote_file()
 		else:
+			# //// Neoffice — get_content() below reads the file at this URL before validate() ever runs, and our
+			# //// validate_file_url may point the record at another file on disk (a "cleaned" name). The path and
+			# //// the access are checked on the URL actually read, before reading it: a URL outside the files
+			# //// folder was read and copied into a record its creator could read (neoffice-maintenance#1742).
+			if self.file_url and not self.get("content"):
+				self.validate_file_url()
+				self.validate_file_path()
+				self._validate_private_file_access_in_every_spelling()
 			self.save_file(content=self.get_content())
 			self.flags.new_file = True
 			frappe.db.after_rollback.add(self.on_rollback)
 
+		# //// Neoffice — before_save() checks a new File only when this method did not: save_file may since have
+		# //// pointed the record at an older copy of the same content, which is the uploader's own content.
+		self.flags.private_file_access_checked = True
 		if not self.is_remote_file:
 			self.validate_duplicate_entry()  # Hash is generated in save_file
 
@@ -200,9 +273,36 @@ class File(Document):
 			self.handle_is_private_changed()
 
 		self.validate_file_path()
+		# //// Neoffice — validate_file_url may point the record at another file on disk (see there), whose
+		# //// "cleaned" name can hold a ".." segment: that path is checked too (neoffice-maintenance#1742).
+		url_before_cleaning = self.file_url
 		self.validate_file_url()
+		if self.file_url != url_before_cleaning:
+			self.validate_file_path()
 		self.validate_file_on_disk()
 		self.file_size = frappe.form_dict.file_size or self.file_size
+
+	def before_save(self):
+		"""//// Neoffice — added method: the private-file check of before_insert, for the two cases it misses.
+
+		- A saved File that gets a new URL: upstream checks it too, since 15.125.0 (bb96baf2bc, the version-15
+		  backport of develop #43876), but in validate(). The Suite's File override (suite.drive.overrides.file)
+		  never calls this validate() for a saved File, so the check lives here.
+		- A new File that did not go through this before_insert(): the same override skips it for Drive's own
+		  inserts, and one of them, Drive's create_link, takes its URL from the caller.
+
+		A URL that handle_is_private_changed() moved between /files and /private/files is the same file, not
+		a new one: it is not checked (neoffice-maintenance#1738)."""
+		if self.is_folder or not self.file_url:
+			return
+
+		if self.is_new():
+			if not self.flags.private_file_access_checked:
+				self._validate_private_file_access_in_every_spelling()
+			return
+
+		if self.has_value_changed("file_url") and self.file_url != self.flags.file_url_set_by_privacy_change:
+			self._validate_private_file_access_in_every_spelling()
 
 	def validate_attachment_change(self):
 		"""Apply the stored row's permission and protection before its document or content changes."""
@@ -291,7 +391,14 @@ class File(Document):
 		if not self.is_new():
 			filters["name"] = ["!=", self.name]
 
-		private_files = frappe.get_all("File", filters=filters, fields=["name", "owner"])
+		# //// Neoffice — "file_url" is read too (upstream reads name and owner only), see below.
+		private_files = frappe.get_all("File", filters=filters, fields=["name", "owner", "file_url"])
+		# //// Neoffice — the database compares a URL without case or accents, the disk byte for byte: a
+		# //// record spelled differently names other bytes, and must not vouch for this one (a record of
+		# //// the user's own with another spelling passed upstream's owner test), see
+		# //// _validate_private_file_access_in_every_spelling (neoffice-maintenance#1828). Kept through the
+		# //// v15.125.0 merge, which rewrote this method to read every private record of the URL.
+		private_files = [private_file for private_file in private_files if private_file.file_url == self.file_url]
 		if not private_files:
 			return
 
@@ -311,6 +418,102 @@ class File(Document):
 			_("You do not have permission to access this file"),
 			frappe.PermissionError,
 		)
+
+	def _validate_private_file_access_in_every_spelling(self):
+		"""//// Neoffice — added method, run next to upstream's validate_private_file_access (kept as upstream
+		wrote it): the user must be able to read an existing private file their new record names.
+
+		Upstream's check (972ccf61b7, v15.121.2, GHSA-gvg7-4p32-j648) looked the URL up as a string and read
+		the first record only; since 15.125.0 (bb96baf2bc) it is the develop form (#43876): every private
+		record sharing the URL is considered, reading any one of them is enough, and a saved record does not
+		vouch for itself. This one has always been that, and adds (neoffice-maintenance#1738):
+		- the URL is compared in every spelling that lands on the same private file (`_private_file_urls`):
+		  upstream compares the string only, so "/private/files/./a.pdf", "/private/files//a.pdf" or a full URL
+		  of this site reach the file past it (still true of upstream 15.125.0);
+		- a Guest is never the owner of a Guest's upload (the rule of `has_permission` below; upstream
+		  accepts the owner match for Guest too);
+		- Administrator returns first, so system flows never resolve a path here;
+		- it also runs where upstream's does not: in before_save() and after our validate_file_url() pointed
+		  the record at another file (see there).
+		Drop it, and its two helpers, when upstream's check resolves the path itself."""
+		if not self.file_url:
+			return
+
+		user = frappe.session.user
+		if user == "Administrator":
+			return
+
+		urls = self._private_file_urls()
+		if not urls:
+			return
+
+		filters = {"file_url": ("in", list(urls)), "is_private": 1}
+		if not self.is_new():
+			filters["name"] = ("!=", self.name)
+
+		private_files = frappe.get_all("File", filters=filters, fields=["name", "owner", "file_url"])
+		# //// Neoffice — the database compares without case or accents, the disk byte for byte: a record
+		# //// spelled differently names other bytes and vouches for nothing here (neoffice-maintenance#1828).
+		private_files = [private_file for private_file in private_files if private_file.file_url in urls]
+		if not private_files:
+			return
+
+		# a file can be attached to multiple documents; access to any one of them is enough
+		for private_file in private_files:
+			if user != "Guest" and user == private_file.owner:
+				return
+
+			if has_permission(frappe.get_doc("File", private_file.name), "read", user=user):
+				return
+
+		# //// Neoffice — upstream says "You do not have permission to access this file", a message no
+		# //// catalog translates: the refusal of a download, which says the same, is translated already.
+		frappe.throw(
+			_("You don't have permission to access this file"),
+			frappe.PermissionError,
+		)
+
+	def _private_file_urls(self) -> set[str]:
+		"""//// Neoffice — added method (see _validate_private_file_access_in_every_spelling): the spellings
+		of this record's URL under which a private file can be on record. The URL as given and unquoted
+		(validate() unquotes it later), and the canonical URL of the file the URL lands on, once dot segments, doubled slashes and links
+		are resolved — with and without its leading slash: Drive (the Suite) records its files as
+		"private/files/Users/…". A URL of another site names no file here."""
+		urls = set()
+		if not self.is_remote_file:
+			urls.update((self.file_url, unquote(self.file_url)))
+
+		local_url = self._url_read_from_disk()
+		if not local_url:
+			return urls
+
+		if local_url.startswith("/private/files/"):
+			path = get_files_path(*local_url.split("/private/files/", 1)[1].split("/"), is_private=1)
+		else:
+			path = get_files_path(*local_url.split("/files/", 1)[1].split("/"))
+		private_root = os.path.realpath(get_files_path(is_private=1))
+		real_path = os.path.realpath(path)
+		if real_path != private_root and os.path.commonpath((private_root, real_path)) == private_root:
+			relative_path = os.path.relpath(real_path, private_root)
+			urls.update(("/private/files/" + relative_path, "private/files/" + relative_path))
+
+		return urls
+
+	def _url_read_from_disk(self) -> str | None:
+		"""//// Neoffice — added method: the "/files/…" or "/private/files/…" URL that get_full_path() reads
+		this record from — a bare name goes to the record's files folder, and a full URL of this site's files
+		loses the site (the same tests as there). None for a URL of another site and for anything else, which
+		get_full_path() maps to no files folder. Never raises: a Drive link is any text its creator typed."""
+		url = self.file_url or ""
+		if url.startswith(URL_PREFIXES):
+			site_url = get_url()
+			if not ("/files/" in url and url.startswith(site_url)):
+				return None
+			url = url.split(site_url, 1)[1]
+		elif "/" not in url:
+			url = ("/private/files/" if self.is_private else "/files/") + url
+
+		return url if url.startswith(("/files/", "/private/files/")) else None
 
 	def after_rename(self, *args, **kwargs):
 		for successor in self.get_successors():
@@ -367,15 +570,29 @@ class File(Document):
 		return frappe.get_all("File", filters={"folder": self.name}, pluck="name")
 
 	def validate_file_path(self):
-		if self.is_remote_file:
+		# //// Neoffice — upstream returns here for every remote URL, but get_full_path() reads a full URL of
+		# //// this site ("https://<site>/files/…") from the disk: only a URL it leaves as a URL is skipped, and
+		# //// a URL of this site may name either files folder (its is_private comes from a "/private" prefix it
+		# //// does not have). Without it such a URL, kept by a save that skips validate() (the Suite's File
+		# //// override), was read outside the files folder by get_content() (neoffice-maintenance#1742).
+		if self.is_remote_file and not self._url_read_from_disk():
 			return
 
 		if self.file_url and ".." in self.file_url.split("/"):
 			frappe.throw(_("The File URL you've entered is incorrect"), title=_("Invalid File URL"))
 
-		base_path = os.path.realpath(get_files_path(is_private=self.is_private))
+		# //// Neoffice — a full URL of this site may name either files folder (see the marker above).
+		if self.is_remote_file:
+			base_paths = (get_files_path(), get_files_path(is_private=1))
+		else:
+			base_paths = (get_files_path(is_private=self.is_private),)
 		file_path = os.path.realpath(self.get_full_path())
-		if os.path.commonpath((base_path, file_path)) != base_path:
+		# //// Neoffice — upstream tests one base_path; the file must sit in one of base_paths (04b01b6e1a
+		# //// 2026-10-20 "fix(file): no File reaches a private file its creator may not read, nor a path outside files").
+		if not any(
+			os.path.commonpath((base_path, file_path)) == base_path
+			for base_path in map(os.path.realpath, base_paths)
+		):
 			frappe.throw(
 				_("The File URL you've entered is incorrect"),
 				title=_("Invalid File URL"),
@@ -391,6 +608,42 @@ class File(Document):
 				_("URL must start with http:// or https://"),
 				title=_("Invalid URL"),
 			)
+
+		# //// added code
+		self.file_url = unquote(self.file_url)
+		path = '/files/' if self.file_url.startswith('/files/') else '/private/files/'
+		# //// Neoffice — split around the last dot only when the file HAS an extension. rfind() gave
+		# //// -1 on "/files/logo": the stem lost its last letter and the whole URL came back as the
+		# //// "extension" ("/files/log./files/logo"), so validate_file_on_disk refused every file
+		# //// without one: 4 of frappe's own File tests (neoffice-maintenance#392). A dot in a folder
+		# //// name ("/files/v1.2/logo") is no extension either.
+		stem, dot, extension = self.file_url[len(path):].rpartition(".")
+		if not dot or "/" in extension:
+			stem, extension = self.file_url[len(path):], ""
+		# //// Neoffice — the cleaned name is built into a local `clean_url` instead of overwriting
+		# //// self.file_url directly, so it can be compared against self.file_url below before
+		# //// deciding which one wins (9d08c46 "fix(file): a File's URL keeps naming the file on disk").
+		clean_url = stem
+		clean_url = re.sub(r"[-]\d+x\d+", '', clean_url)
+		clean_url = re.sub(r"\d+x\d+", '', clean_url)
+		clean_url = unicodedata.normalize('NFKD', clean_url).encode('ascii', 'ignore').decode('ascii')
+		#clean_url = re.sub(r'[^\w\s-]', '', clean_url.lower())
+		clean_url = re.sub(r'[-\s]+', '-', clean_url).strip('-_')
+		# //// Neoffice — no trailing dot when there was no extension (see above).
+		clean_url = path + clean_url + ("." + extension if extension else "")
+		# //// Neoffice — the URL names a file already on disk, and nothing here renames that file.
+		# //// This block used to adopt the cleaned URL whenever it differed, which pointed the
+		# //// record at a file that does not exist ("File … does not exist") — or at another file
+		# //// that happens to carry the cleaned name. Only images (before_insert) and desk uploads
+		# //// (handler.upload_file) are renamed before they are written, so a document created by
+		# //// code with a space or an accent in its name — every attachment a Communication builds
+		# //// from a print — could not be stored at all, and a legacy upload named with spaces
+		# //// could not be attached again: get_content() calls this method before reading
+		# //// (neoffice-maintenance#662). The cleaned URL now wins only when it is the one on disk.
+		if clean_url != self.file_url and not _url_on_disk(self.file_url) and _url_on_disk(clean_url):
+			self.file_url = clean_url
+		self.is_private = cint(self.is_private)
+		# ////
 
 	def handle_is_private_changed(self):
 		if self.is_remote_file:
@@ -436,6 +689,8 @@ class File(Document):
 		frappe.db.after_rollback.add(self.on_rollback)
 
 		self.file_url = updated_file_url
+		# //// Neoffice — the same file under its new folder: before_save() does not take it for a new URL.
+		self.flags.file_url_set_by_privacy_change = updated_file_url
 		update_existing_file_docs(self)
 
 		if (
@@ -632,6 +887,7 @@ class File(Document):
 		from requests.exceptions import HTTPError, SSLError
 
 		from frappe.utils.image import Image, ImageOps
+		from frappe.utils.public_request import NonPublicAddressError  # //// Neoffice — #3809, see below
 
 		if not self.file_url:
 			return
@@ -641,7 +897,8 @@ class File(Document):
 				image, filename, extn = get_local_image(self.file_url)
 			else:
 				image, filename, extn = get_web_image(self.file_url)
-		except (HTTPError, SSLError, OSError, TypeError):
+		# //// Neoffice — neoffice-maintenance#3809: an address that does not lead to a public server is not read
+		except (HTTPError, SSLError, OSError, TypeError, NonPublicAddressError):
 			return
 
 		size = width, height
@@ -816,7 +1073,12 @@ class File(Document):
 			return self._content
 
 		if self.file_url:
+			# //// Neoffice — validate_file_url unquotes the URL and may point it at another file on disk: the
+			# //// path read is the one checked (neoffice-maintenance#1742).
+			url_before_cleaning = self.file_url
 			self.validate_file_url()
+			if self.file_url != url_before_cleaning:
+				self.validate_file_path()
 		file_path = self.get_full_path()
 
 		if encodings is None:
@@ -884,9 +1146,16 @@ class File(Document):
 		if isinstance(self._content, str):
 			self._content = self._content.encode()
 		self.check_content()
-		with open(file_path, "wb+") as f:
-			f.write(self._content)
-			os.fsync(f.fileno())
+		# //// Neoffice — neoffice-maintenance#3828: a full disk or quota stops the upload with a message, not an
+		# //// HTTP 500, and leaves no partial file; a file rewritten in place gets its content back when the
+		# //// request rolls back (storage_full.py).
+		from frappe.core.doctype.file.storage_full import stop_when_storage_is_full
+
+		restore = self.on_rollback if self.flags.original_content else None
+		with stop_when_storage_is_full(file_path, len(self._content), after_rollback=restore):
+			with open(file_path, "wb+") as f:
+				f.write(self._content)
+				os.fsync(f.fileno())
 
 		frappe.db.after_rollback.add(self.on_rollback)
 
@@ -919,15 +1188,56 @@ class File(Document):
 		self.is_private = cint(self.is_private)
 		self.content_type = mimetypes.guess_type(self.file_name)[0]
 
+		# //// Neoffice — hook point `file_content_transformers` (#1526): an app may rewrite the bytes of a
+		# //// file before they are size-checked, hashed and written. Upstream has nothing here but the EXIF
+		# //// strip below; neoffice_theme declares the function that shrinks public images. Each hook is called
+		# //// as hook(content, file_name, content_type, is_private) and returns the new bytes, or None to leave
+		# //// the file alone; one that raises is logged and skipped, so a transformer never fails an upload.
+		# //// It sits BEFORE the EXIF strip: a transformer that rewrites a photograph applies its orientation and
+		# //// leaves its metadata behind, and the strip (a pixel copy saved again at quality 75, orientation lost)
+		# //// would compress it a second time. It sits before the hash: a hook run after the insert (after_insert,
+		# //// doc_events) finds the heavy file already written and hashed, and two uploads of one photograph then
+		# //// make two files where a hash taken on the optimised bytes makes one.
+		# //// Remove when: upstream offers such a hook, or the ERP shrinks its images some other way.
+		transformed = False
+		if isinstance(self._content, bytes):
+			for method in frappe.get_hooks("file_content_transformers"):
+				try:
+					new_content = frappe.get_attr(method)(
+						self._content, self.file_name, self.content_type, self.is_private
+					)
+				except Exception:
+					frappe.log_error("File content transformer failed", f"{method}\n{frappe.get_traceback()}")
+					continue
+				if isinstance(new_content, bytes) and new_content:
+					self._content = new_content
+					transformed = True
+
 		# transform file content based on site settings
 		if (
 			self.content_type
 			and self.content_type == "image/jpeg"
 			and frappe.get_system_settings("strip_exif_metadata_from_uploaded_images")
+			# //// Neoffice — a transformer that rewrote the bytes has left the metadata behind (see above)
+			and not transformed
 		):
-			from frappe.utils.image import strip_exif_data
+			# //// Neoffice — tolerate unreadable content: content_type comes from
+			# //// the file EXTENSION, so a mislabeled or truncated "jpeg" made
+			# //// PIL raise inside strip_exif_data and killed the whole upload
+			# //// with a 500. EXIF stripping is best-effort hygiene, not a
+			# //// validation step: keep the original bytes when PIL cannot read.
+			try:
+				# //// Neoffice — a JPEG that carries no EXIF is left as it is. strip_exif_data copies every pixel
+				# //// into a new image and saves it again at quality 75: a list of every pixel in memory, the
+				# //// progressive encoding of an optimised file lost, and new bytes (a new hash) each time a
+				# //// stored image passes through here, so attaching an existing image to another document
+				# //// wrote another copy of it on the disk.
+				if _carries_exif(self._content):
+					from frappe.utils.image import strip_exif_data
 
-			self._content = strip_exif_data(self._content, self.content_type)
+					self._content = strip_exif_data(self._content, self.content_type)
+			except Exception:
+				pass
 
 		self.file_size = self.check_max_file_size()
 		self.content_hash = get_content_hash(self._content)
@@ -1121,6 +1431,24 @@ class File(Document):
 		return zip_file.getvalue()
 
 
+# //// Neoffice — added function (no upstream equivalent), used by File.save_file (#1526).
+def _carries_exif(content: bytes) -> bool:
+	"""True when the image holds EXIF (or XMP) metadata that strip_exif_data would remove."""
+	from frappe.utils.image import Image
+
+	info = Image.open(io.BytesIO(content))
+	return bool(info.getexif() or info.info.get("xmp") or info.info.get("XML:com.adobe.xmp"))
+
+
+# //// Neoffice — added function (no upstream equivalent), used by File.validate_file_url.
+def _url_on_disk(file_url: str) -> bool:
+	"""Whether the local ``file_url`` names a file inside this site's files folder."""
+	is_private = file_url.startswith("/private/files/")
+	base = os.path.realpath(get_files_path(is_private=is_private))
+	path = os.path.realpath(get_files_path(*file_url.split("/files/", 1)[1].split("/"), is_private=is_private))
+	return path.startswith(base + os.sep) and os.path.isfile(path)
+
+
 def on_doctype_update():
 	frappe.db.add_index("File", ["attached_to_doctype", "attached_to_name"])
 	frappe.db.add_index("File", ["file_url(100)"])
@@ -1177,9 +1505,12 @@ def get_permission_query_conditions(user: str | None = None) -> str:
 	# Custom DocPerm rows can outlive their DocType, drop those
 	# before frappe.get_meta() below assumes the doctype still exists.
 	candidate_doctypes = get_doctypes_with_read(user)
-	existing_doctypes = set(
-		frappe.get_all("DocType", filters={"name": ["in", candidate_doctypes]}, pluck="name")
-	)
+	# //// Neoffice — and keep only the doctypes that have a File attached. Upstream read the meta of
+	# //// EVERY doctype the user may read (two loops below), on each File list query: ~1,200 on a full
+	# //// bench, 1 s with a warm cache and over 20 s right after a cache clear or a migrate, the first
+	# //// time a desk user opened anything listing files. A doctype with no File attached adds nothing
+	# //// a File row can match, so the condition selects exactly the same files.
+	existing_doctypes = set(_doctypes_with_attachments(candidate_doctypes))
 	readable_doctypes = [dt for dt in candidate_doctypes if dt in existing_doctypes]
 
 	openly_readable_doctypes, owner_restricted_doctypes = _split_doctypes_by_owner_constraint(
@@ -1217,6 +1548,31 @@ def get_permission_query_conditions(user: str | None = None) -> str:
 		conditions.append(_scoped_attachment_condition(doctype, user, " AND ".join(field_conditions)))
 
 	return "(" + " OR ".join(conditions) + ")"
+
+
+# //// Neoffice — added function (no upstream equivalent), see get_permission_query_conditions.
+def _doctypes_with_attachments(doctypes: list[str]) -> list[str]:
+	"""The existing DocTypes among `doctypes` that have at least one File attached.
+
+	The kinds attached come from a loose scan of the `attached_to_doctype` index (one step per kind,
+	not per file), and the database matches them to the DocTypes with its own collation, as the File
+	condition will. Both reads share the transaction of the File query that uses the result.
+	"""
+	if not doctypes:
+		return []
+	file_table = frappe.qb.DocType("File")
+	attached = (
+		frappe.qb.from_(file_table)
+		.select(file_table.attached_to_doctype)
+		.distinct()
+		.where(file_table.attached_to_doctype.isnotnull())
+		.run(pluck=True)
+	)
+	if not attached:
+		return []
+	return frappe.get_all(
+		"DocType", filters=[["name", "in", doctypes], ["name", "in", attached]], pluck="name"
+	)
 
 
 def _scoped_attachment_condition(doctype: str, user: str, exists_condition: str) -> str:
@@ -1316,6 +1672,47 @@ def _get_user_permission_field_conditions(doctype, user_permissions, strict_user
 			conditions.append(f"(ifnull({field}, '') = '' OR {field} IN ({docs_list}))")
 
 	return conditions
+
+
+# //// Neoffice — added function (no upstream equivalent in version-15): the permission filter that
+# //// `frappe.storage.serve.has_file_permission` calls, taken from Frappe develop (`File` there is split in two
+# //// controllers; this function does not depend on the split). Delete with the `frappe.storage` backport.
+def _without_unreadable_attachments(files: list[frappe._dict]) -> Iterator[frappe._dict]:
+	"""Rows need `name`, `owner`, `is_private` and `attached_to_doctype`; owned and shared rows always pass."""
+	from frappe.share import get_shared
+
+	if any(frappe.get_hooks("ignore_file_permissions")):
+		yield from files
+		return
+
+	user = frappe.session.user
+	readable_doctypes = {}
+	shared_files = None
+	for file in files:
+		doctype = file.attached_to_doctype
+		# a child table cannot be checked without its parent document
+		if not file.is_private or file.owner == user or not doctype or frappe.is_table(doctype):
+			yield file
+			continue
+
+		if doctype not in readable_doctypes:
+			try:
+				readable_doctypes[doctype] = frappe.has_permission(doctype, "read", user=user)
+			except frappe.DoesNotExistError:
+				frappe.clear_last_message()
+				readable_doctypes[doctype] = False
+		if readable_doctypes[doctype]:
+			yield file
+			continue
+
+		if shared_files is None:
+			shared_files = set(
+				get_shared(
+					"File", user, filters=[["share_name", "in", [candidate.name for candidate in files]]]
+				)
+			)
+		if file.name in shared_files:
+			yield file
 
 
 # Note: kept at the end to not cause circular, partial imports & maintain backwards compatibility

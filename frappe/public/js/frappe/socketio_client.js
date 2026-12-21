@@ -7,6 +7,13 @@ class RealTimeClient {
 		this.open_tasks = {};
 		this.open_docs = new Set();
 		this.disabled = false;
+		// //// Neoffice — backport of upstream develop 1940c3e301 (neoffice-maintenance#3104), as written there;
+		// //// drop at the merge of a frappe that carries it.
+		// doctype -> number of views using its room
+		this.subscribed_doctypes = new Map();
+		// //// Neoffice — state of schedule_reconnect() below (neoffice-maintenance#889).
+		this.reconnect_tries = 0;
+		this.reconnect_timer = null;
 	}
 
 	on(event, callback) {
@@ -71,6 +78,62 @@ class RealTimeClient {
 
 		this.socket.on("connect_error", function (err) {
 			console.error("Error connecting to socket.io:", err.message);
+			// //// Neoffice — after a `bench restart` the socket server is back before the web
+			// //// server, so its connection middleware (get_user_info) is refused and socket.io
+			// //// destroys the socket: `socket.active` is false and it never retries by itself, so
+			// //// every open desk page lost realtime until reloaded (neoffice-maintenance#889).
+			// //// Remove if upstream retries after a refusal by the connection middleware.
+			if (!me.socket.active) {
+				me.schedule_reconnect();
+			}
+		});
+
+		// //// Neoffice — the manager also gives up after `reconnectionAttempts` (3, about 7 s):
+		// //// a restart that takes longer leaves a socket that is neither connected nor trying.
+		this.socket.io.on("reconnect_failed", function () {
+			me.schedule_reconnect();
+		});
+
+		this.socket.on("connect", function () {
+			me.reconnect_tries = 0;
+			// //// Neoffice — a RE-connection (a computer that wakes up, a network that comes back, a restart of the
+			// //// server) asks the server who is signed in (frappe.request.check_session, request.js): a session
+			// //// that died meanwhile opens the « You have been signed out » window before any click (17.11). The
+			// //// socket itself cannot tell: its middleware accepts a dead session as Guest (get_user_info is
+			// //// allow_guest). Not on the first connection, the page has just been served to a signed-in person.
+			if (
+				me.connected_before &&
+				frappe.request?.check_session &&
+				frappe.app?.handle_session_expired
+			) {
+				frappe.request.check_session().then((state) => {
+					if (state === "expired") frappe.app.handle_session_expired();
+				});
+			}
+			// //// Neoffice — neoffice-maintenance#3104: the server forgets a socket's rooms when it reconnects,
+			// //// so a re-connection joins again every room the tab still follows, the documents of `open_docs`
+			// //// and the doctypes still counted (restore_subscriptions(), upstream develop 6b25ca0fa4, backported
+			// //// below), one rights check each, as upstream does. Upstream calls it on the manager's
+			// //// « reconnect »; it is called here because our schedule_reconnect() (#889) brings back a socket the
+			// //// server refused with socket.connect(), which fires « connect » and never « reconnect »: both paths
+			// //// join again here, once per re-connection, and the first connection joins nothing (form-load does).
+			// //// Drop with the backport when the fleet's frappe carries upstream's listener: then keep one of the
+			// //// two calls, never both.
+			if (me.connected_before) me.restore_subscriptions();
+			me.connected_before = true;
+		});
+
+		// //// Neoffice — a tab that comes back to the foreground reconnects at once instead of
+		// //// waiting for the next retry (timers of hidden tabs are throttled).
+		document.addEventListener("visibilitychange", function () {
+			if (
+				document.visibilityState === "visible" &&
+				!me.lazy_connect &&
+				!me.socket.connected
+			) {
+				me.reconnect_tries = 0;
+				me.socket.connect();
+			}
 		});
 
 		this.socket.on("msgprint", function (message) {
@@ -117,6 +180,27 @@ class RealTimeClient {
 		});
 	}
 
+	// //// Neoffice — retry with a back-off (2 s, 4 s ... 30 s), one timer at a time and at most
+	// //// MAX_RECONNECT_TRIES times; a tab coming back to the foreground starts again from zero.
+	schedule_reconnect() {
+		const MAX_RECONNECT_TRIES = 30;
+		if (
+			this.reconnect_timer ||
+			this.lazy_connect ||
+			this.reconnect_tries >= MAX_RECONNECT_TRIES
+		) {
+			return;
+		}
+		this.reconnect_tries = (this.reconnect_tries || 0) + 1;
+		const wait = Math.min(30000, 1000 * 2 ** this.reconnect_tries);
+		this.reconnect_timer = setTimeout(() => {
+			this.reconnect_timer = null;
+			if (!this.socket.connected) {
+				this.socket.connect();
+			}
+		}, wait);
+	}
+
 	get_host(port = 9000) {
 		let host = window.location.origin;
 		if (window.dev_server) {
@@ -142,11 +226,34 @@ class RealTimeClient {
 	task_unsubscribe(task_id) {
 		this.emit("task_unsubscribe", task_id);
 	}
+	// //// Neoffice — backport of upstream develop 1940c3e301 (neoffice-maintenance#3104), as written there: a
+	// //// doctype's room is counted per view and left with the last one, so that restore_subscriptions() below
+	// //// joins again only the rooms still used. Drop at the merge of a frappe that carries it.
 	doctype_subscribe(doctype) {
+		this.subscribed_doctypes.set(doctype, (this.subscribed_doctypes.get(doctype) || 0) + 1);
 		this.emit("doctype_subscribe", doctype);
 	}
 	doctype_unsubscribe(doctype) {
+		// //// Neoffice — backport of upstream develop 1940c3e301 (neoffice-maintenance#3104), as written there;
+		// //// drop at the merge of a frappe that carries it.
+		const count = (this.subscribed_doctypes.get(doctype) || 0) - 1;
+		if (count > 0) {
+			this.subscribed_doctypes.set(doctype, count);
+			return;
+		}
+		this.subscribed_doctypes.delete(doctype);
 		this.emit("doctype_unsubscribe", doctype);
+	}
+	// //// Neoffice — backport of upstream develop 6b25ca0fa4 (neoffice-maintenance#3104), as written there; called
+	// //// from the « connect » handler above. Drop at the merge of a frappe that carries it.
+	restore_subscriptions() {
+		for (const doctype of this.subscribed_doctypes.keys()) {
+			this.emit("doctype_subscribe", doctype);
+		}
+		for (const doc of this.open_docs) {
+			const separator = doc.indexOf(":");
+			this.emit("doc_subscribe", doc.slice(0, separator), doc.slice(separator + 1));
+		}
 	}
 	doc_subscribe(doctype, docname) {
 		if (frappe.flags.doc_subscribe) {

@@ -481,6 +481,43 @@ def run_tests(
 	frappe.init(site)
 	allow_tests = frappe.conf.allow_tests
 
+	# //// Neoffice — a test run on the fleet's production site name is refused
+	# //// outright, whatever site_config says. Upstream gates this on
+	# //// `allow_tests`, and that key keeps coming back on our dev instance: it
+	# //// was removed after incident #245 (osiris mute for five days, because
+	# //// the `_Test Comm Account 1` fixture takes default_outgoing and
+	# //// there_must_be_only_one_default strips the real account), found back on
+	# //// 2026-09-09 (#319), and back AGAIN on 2026-09-10 (#340) — that time it
+	# //// re-enabled the same fixture's IMAP pull, which wrote 2185 Error Log
+	# //// rows and reopened a tracker issue every time it was closed (#79).
+	# ////
+	# //// Watching for the key only tells us afterwards. Every instance of the
+	# //// fleet, dev included, names its site `prod.local`, and the site for
+	# //// running suites is a different name by convention (`prodclone.local`,
+	# //// a clone of prod.local made for tests: a site created empty proves
+	# //// nothing, decision of 2026-09-26). So the site NAME is the durable
+	# //// signal, and it cannot be turned off by whoever sets a config key.
+	# ////
+	# //// CI is unaffected: its sites are named `test_site` and it sets CI=1.
+	# //// Escape hatch, deliberately explicit and never a config key:
+	# //// NEOFFICE_ALLOW_TESTS_ON_PROD=1 in the environment of that one command.
+	# //// (Moved with `run-tests` from commands/utils.py on 16.)
+	if site == "prod.local" and not os.environ.get("NEOFFICE_ALLOW_TESTS_ON_PROD"):
+		click.secho(
+			f"Refusing to run tests on {site}: this is the fleet's production site name.",
+			fg="red",
+			bold=True,
+		)
+		click.secho(
+			"A suite run here makes the site mute (a fixture takes the default outgoing "
+			"account) and can leave the scheduler stopped — incident #245.",
+		)
+		# //// Neoffice — this used to advise `bench new-site subtest.local`; the rule since
+		# //// 2026-09-26 is a clone of prod.local, never a site created empty.
+		click.secho("Use the clone of prod.local made for tests, never a site created empty:", bold=True)
+		click.secho("  bench --site prodclone.local run-tests --app <app>", fg="green")
+		return
+
 	if not (allow_tests or os.environ.get("CI")):
 		click.secho("Testing is disabled for the site!", bold=True)
 		click.secho("You can enable tests by entering following command:")

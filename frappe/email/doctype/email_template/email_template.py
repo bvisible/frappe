@@ -33,23 +33,37 @@ class EmailTemplate(Document):
 		validate_template(self.subject)
 		validate_template(self.response_)
 
+	# //// Neoffice — multilingual lot 9 (neoffice-maintenance#2037): the subject and the body are the wording of the language in
+	# //// force when the apps hold one (translated_document_text), else the template's own text.
 	def get_formatted_subject(self, doc):
-		return frappe.render_template(self.subject, doc)
+		text = frappe.translate.translated_document_text("Email Template", self.name, "subject")
+		# //// Neoffice — neoffice-maintenance#3807: a template written in the site renders with the restricted set
+		return frappe.translate.render_with_fallback(text, self.subject, doc, restrict_globals=True)
 
 	def get_formatted_response(self, doc):
-		return frappe.render_template(self.response_, doc)
+		# //// Neoffice — lot 9: the body field the template ticks, translated when the apps hold a wording of it
+		field = "response_html" if self.use_html else "response"
+		text = frappe.translate.translated_document_text("Email Template", self.name, field)
+		# //// Neoffice — neoffice-maintenance#3807: a template written in the site renders with the restricted set
+		return frappe.translate.render_with_fallback(text, self.response_, doc, restrict_globals=True)
 
 	def get_formatted_email(self, doc, sender=None):
 		if isinstance(doc, str):
 			doc = json.loads(doc)
 
-		if self.use_html:
-			doc = self.inject_email_account(doc, sender)
+		# //// Neoffice — lot 9: a mail about a document is written in the language the apps give that document (its own, its
+		# //// customer's...), whoever is composing it; no answer keeps the language in force.
+		language = None
+		if hasattr(doc, "get") and doc.get("doctype"):
+			language = frappe.translate.document_print_language(doc.get("doctype"), doc.get("name"), doc)
+		with frappe.translate.print_language(language):
+			if self.use_html:
+				doc = self.inject_email_account(doc, sender)
 
-		return {
-			"subject": self.get_formatted_subject(doc),
-			"message": self.get_formatted_response(doc),
-		}
+			return {
+				"subject": self.get_formatted_subject(doc),
+				"message": self.get_formatted_response(doc),
+			}
 
 	def inject_email_account(self, doc, sender=None):
 		from frappe.email.doctype.email_account.email_account import EmailAccount

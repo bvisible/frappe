@@ -377,6 +377,23 @@ def get_desktop_page(page: str):
 
 	try:
 		workspace = Workspace(loads(page))
+		# //// Neoffice — upstream builds and returns the page without ever asking
+		# //// `is_permitted()`. Only `__init__` guards, and only on the MODULE, so
+		# //// a workspace carrying no module is reachable by URL by anyone with a
+		# //// desk account — `is_hidden` merely removes it from the sidebar.
+		# ////
+		# //// That is how the twelve Construction workspaces stayed openable at
+		# //// /app/construction-* on customer sites (measured 2026-08-27). Their
+		# //// shortcuts are of type URL, so `is_item_allowed()` has nothing to
+		# //// filter either and the whole page renders.
+		# ////
+		# //// This costs nothing where nobody set roles: `is_permitted()` returns
+		# //// True when the roles table is empty, which is the case for 49 of our
+		# //// 49 public workspaces today. It only bites once we deliberately put a
+		# //// role on a workspace — which is how we gate the applications sold
+		# //// separately (see neoffice_theme/app_visibility.py).
+		if not workspace.is_permitted():
+			raise frappe.PermissionError
 		if not has_permission(workspace.doc):
 			frappe.throw(_("You do not have access to this workspace."), frappe.PermissionError)
 
@@ -437,6 +454,81 @@ def get_shown_customization(workspace: str):
 		return customization
 
 
+# //// Neoffice — carried from v15's get_workspace_sidebar_items (16 renamed it get_workspaces): neoffice_theme's
+# //// excluded_menus.json hides or relinks workspaces per view interface (1b0ca23b5a 2024-01-17 "Hide and change
+# //// menu by view_interface", cc10a1d937), App Customization keeps its apps' workspaces (fb2a5ef11e) and orders
+# //// them by sort_order (0634af137c). v15 also took a `current_workspace` to show one app at a time: 16 keeps one
+# //// rail per app, so that argument is gone.
+def _neoffice_menu_rules(all_pages: list) -> tuple[set, dict, set, dict]:
+	"""(titles hidden for this account, {title: link}, workspaces App Customization keeps, {workspace: order})."""
+	import json
+
+	# //// Neoffice — neoffice_theme is absent on a bare bench (CI of the product forks): guard the access,
+	# //// otherwise every page render broke there (#198).
+	excluded_menus = {}
+	if "neoffice_theme" in frappe.get_installed_apps():
+		json_path = frappe.get_app_path("neoffice_theme", "json", "excluded_menus.json")
+		try:
+			with open(json_path) as file:
+				excluded_menus = json.load(file)
+		except FileNotFoundError:
+			pass
+
+	# //// Neoffice — an empty view_interface means Advanced, as neoffice_theme and the cockpit read it
+	# //// (neoffice-maintenance#1115); Advanced too when the column is missing.
+	try:
+		view_interface = frappe.db.get_value("User", frappe.session.user, "view_interface") or "Advanced"
+	except Exception:
+		view_interface = "Advanced"
+
+	excluded_titles = set()
+	custom_links = {}
+	if view_interface in excluded_menus:
+		for menu in excluded_menus[view_interface].get("Hide", []):
+			if "title" in menu:
+				excluded_titles.add(menu["title"].lower())
+		for menu in excluded_menus[view_interface].get("Link", []):
+			if "title" in menu and "link" in menu:
+				custom_links[menu["title"].lower()] = menu["link"]
+		# the child pages of a hidden page are hidden too
+		for page in all_pages:
+			if page.get("parent_page") and page["parent_page"].lower() in excluded_titles:
+				excluded_titles.add(page["title"].lower())
+
+	# workspaces of a virtual app, or of an app that manages all its workspaces, are never hidden
+	kept_workspaces = set()
+	try:
+		for app in frappe.get_all(
+			"App Customization",
+			filters={"enabled": 1},
+			fields=["name", "is_virtual", "manage_all_workspaces"],
+		):
+			if app.get("is_virtual") or app.get("manage_all_workspaces"):
+				kept_workspaces.update(
+					frappe.get_all(
+						"App Customization Workspace",
+						filters={"parent": app["name"], "hidden": 0},
+						pluck="workspace_name",
+					)
+				)
+	except Exception:
+		pass  # App Customization might not exist
+
+	# //// Neoffice — App Customization Workspace belongs to neoffice_theme: on a bare bench the table does not
+	# //// exist (#198), the order simply stays empty there.
+	sort_order = {}
+	if frappe.db.table_exists("App Customization Workspace"):
+		rows = frappe.get_all(
+			"App Customization Workspace",
+			filters={"hidden": 0},
+			fields=["workspace_name", "sort_order", "parent"],
+			order_by="sort_order asc, idx asc",
+		)
+		sort_order = {row["workspace_name"]: row["sort_order"] for row in rows}
+
+	return excluded_titles, custom_links, kept_workspaces, sort_order
+
+
 @request_cache
 def get_workspaces():
 	"""Get list of sidebar items for desk.
@@ -451,6 +543,12 @@ def get_workspaces():
 
 	from frappe.utils.modules import get_module_placement
 
+	# //// Neoffice — a portal account (Website User) never reaches the desk: /app refuses it (www/app.py), and the
+	# //// desk's own sidebar must not answer it either. It listed 14 workspace names to a shop's customer (13.11,
+	# //// neoffice-maintenance#2637): no record, but the shape of the client's desk. Empty, as for an account that
+	# //// holds no workspace. Keep this block through an upstream merge.
+	if frappe.get_cached_value("User", frappe.session.user, "user_type") == "Website User":
+		return {"pages": [], "has_access": False, "has_create_access": False}
 	has_access = "Workspace Manager" in frappe.get_roles()
 
 	# adding None to allowed_domains to include pages without domain restriction
@@ -495,8 +593,18 @@ def get_workspaces():
 	pages = []
 	private_pages = []
 
+	# //// Neoffice — see _neoffice_menu_rules
+	excluded_titles, custom_links, kept_workspaces, sort_order = _neoffice_menu_rules(all_pages)
+
 	# Filter Page based on Permission
 	for page in all_pages:
+		# //// Neoffice — relinked or hidden for this view interface (see _neoffice_menu_rules)
+		title = (page["title"] or "").lower()
+		if title in custom_links:
+			page["custom_link"] = custom_links[title]
+		if title in excluded_titles and page["name"] not in kept_workspaces:
+			continue
+
 		try:
 			workspace = Workspace(page, True)
 			if has_access or workspace.is_permitted():
@@ -524,6 +632,9 @@ def get_workspaces():
 
 		except frappe.PermissionError:
 			pass
+	# //// Neoffice — App Customization's order first, then sequence_id (see _neoffice_menu_rules)
+	if sort_order:
+		pages.sort(key=lambda p: (sort_order.get(p["name"], 999999), p.get("sequence_id") or 0))
 	if private_pages:
 		pages.extend(private_pages)
 
@@ -594,28 +705,83 @@ def get_custom_report_list(module):
 	]
 
 
-def save_new_widget(doc, page, blocks, new_widgets):
+# //// Neoffice — added function, no upstream equivalent (4abeaf2c69 2026-06-23 "fix(workspace): persist edits
+# //// to existing widgets in the editor"): save_new_widget() below calls it where upstream only extends the
+# //// child tables, so an edited widget updates its row instead of being dropped as a duplicate.
+def _upsert_widgets(doc, parentfield, configs, doctype):
+	"""Edit-aware widget save: update the existing child row when the editor
+	re-saves a widget with the same label, otherwise append a new one.
+
+	Without this, every re-saved widget was appended as a duplicate that
+	clean_up() then dropped (it keeps the stale FIRST row by label), so editing
+	a shortcut filter, colour, type or URL silently never persisted. It also
+	blanks a URL shortcut leftover link_to (a stale DocType/Page target left
+	when the type is switched to URL) which otherwise fails link validation
+	with "DocType URL not found" and aborts the whole save.
+	"""
+	if not configs:
+		return
+	by_label = {}
+	for row in doc.get(parentfield):
+		by_label.setdefault(row.label, row)
+	to_add = []
+	for cfg in configs:
+		cfg = dict(cfg)
+		cfg.pop("name", None)
+		if cfg.get("type") == "URL":
+			cfg["link_to"] = None
+		existing = by_label.get(cfg.get("label"))
+		if existing:
+			existing.update(cfg)
+		else:
+			to_add.append(cfg)
+	if to_add:
+		doc.get(parentfield).extend(new_widget(to_add, doctype, parentfield))
+
+
+# //// Neoffice — `deleted_widgets` added (07ee48dd37 2026-06-16 "fix(workspace): allow deleting shortcuts/widgets
+# //// from the UI"): the labels the editor's Delete removed, forwarded by workspace.save_page (see below).
+def save_new_widget(doc, page, blocks, new_widgets, deleted_widgets=None):
 	widgets = _dict()
 	if new_widgets:
 		widgets = _dict(frappe.parse_json(new_widgets))
 
+		# //// Neoffice — upstream: `doc.<field>.extend(new_widget(...))` for each kind; ours upserts by label
+		# //// (_upsert_widgets above, 4abeaf2c69), here and in the four branches below.
 		if widgets.chart:
-			doc.charts.extend(new_widget(widgets.chart, "Workspace Chart", "charts"))
+			_upsert_widgets(doc, "charts", widgets.chart, "Workspace Chart")
 		if widgets.shortcut:
-			doc.shortcuts.extend(new_widget(widgets.shortcut, "Workspace Shortcut", "shortcuts"))
+			# //// Neoffice — upsert, not extend (see above)
+			_upsert_widgets(doc, "shortcuts", widgets.shortcut, "Workspace Shortcut")
 		if widgets.quick_list:
-			doc.quick_lists.extend(new_widget(widgets.quick_list, "Workspace Quick List", "quick_lists"))
+			# //// Neoffice — upsert, not extend (see above)
+			_upsert_widgets(doc, "quick_lists", widgets.quick_list, "Workspace Quick List")
 		if widgets.custom_block:
-			doc.custom_blocks.extend(
-				new_widget(widgets.custom_block, "Workspace Custom Block", "custom_blocks")
-			)
+			# //// Neoffice — upsert, not extend (see above)
+			_upsert_widgets(doc, "custom_blocks", widgets.custom_block, "Workspace Custom Block")
 		if widgets.number_card:
-			doc.number_cards.extend(new_widget(widgets.number_card, "Workspace Number Card", "number_cards"))
+			# //// Neoffice — upsert, not extend (see above)
+			_upsert_widgets(doc, "number_cards", widgets.number_card, "Workspace Number Card")
 		if widgets.card:
 			doc.build_links_table_from_card(widgets.card)
 
+	# //// Neoffice — added block, no upstream equivalent (07ee48dd37): upstream deletes a widget through
+	# //// clean_up(), which ours made keep rows missing from the content (00e69dcfa7, below).
+	# Apply explicit user deletions (editor "Delete" action) BEFORE clean_up, which
+	# would otherwise re-add child rows missing from content (the anti widget-loss
+	# guard from 00e69dc) -- that re-add is what made shortcuts impossible to delete.
+	if deleted_widgets:
+		_dw = frappe.parse_json(deleted_widgets) or {}
+		for _wtype in ("shortcut", "chart", "quick_list", "number_card", "custom_block"):
+			_names = _dw.get(_wtype) or []
+			if _names:
+				_field = _wtype + "s"
+				doc.set(_field, [w for w in doc.get(_field) if w.label not in _names])
+
 	# remove duplicate and unwanted widgets
-	clean_up(doc, blocks)
+	# //// Neoffice — 16: only a client that reports its deletions (deleted_widgets, sent by our v15 desk) has its
+	# //// missing widgets restored; 16's own editor deletes a widget by leaving it out of the content.
+	clean_up(doc, blocks, keep_missing=deleted_widgets is not None)
 
 	try:
 		doc.save(ignore_permissions=True)
@@ -635,22 +801,44 @@ def save_new_widget(doc, page, blocks, new_widgets):
 	return True
 
 
-def clean_up(original_page, blocks):
+# //// Neoffice — `keep_missing` is ours (00e69dcfa7), see below.
+def clean_up(original_page, blocks, keep_missing=False):
 	page_widgets = {}
+	# //// Neoffice ▼▼▼ — clean_up() no longer drops widgets (00e69dcfa7 2026-03-12 "fix(workspace): prevent
+	# //// widget loss on workspace edit"): upstream keeps only the rows whose label is in the content, so an
+	# //// editor that lost a block silently deleted its widget. The content is parsed once, to be appended to.
+	parsed_blocks = loads(blocks)
 
 	for wid in ["shortcut", "card", "chart", "quick_list", "number_card", "custom_block"]:
 		# get list of widget's name from blocks
-		page_widgets[wid] = [x["data"][wid + "_name"] for x in loads(blocks) if x["type"] == wid]
+		# //// Neoffice — reads parsed_blocks (see the block marker above)
+		page_widgets[wid] = [x["data"][wid + "_name"] for x in parsed_blocks if x["type"] == wid]
 
 	# shortcut, chart, quick_list, number_card & custom_block cleanup
+	# //// Neoffice — see the block marker above (00e69dcfa7)
+	# Only remove duplicates; preserve widgets missing from content by adding them back
 	for wid in ["shortcut", "chart", "quick_list", "number_card", "custom_block"]:
+		seen = set()
 		updated_widgets = []
-		original_page.get(wid + "s").reverse()
-
+		# //// Neoffice — upstream reversed the rows here and kept the LAST one per label, only if the label is
+		# //// in the content; ours keeps the FIRST row per label, whatever the content (00e69dcfa7).
 		for w in original_page.get(wid + "s"):
-			if w.label in page_widgets[wid] and w.label not in [x.label for x in updated_widgets]:
+			# //// Neoffice — 16: without `keep_missing`, a row absent from the content is dropped, as upstream
+			if w.label not in seen and (keep_missing or w.label in page_widgets[wid]):
+				seen.add(w.label)
 				updated_widgets.append(w)
+
+		# //// Neoffice — added: a row the content lacks gets its block back (00e69dcfa7)
+		# Add content blocks for widgets in child table but missing from content JSON
+		for w in updated_widgets:
+			if w.label not in page_widgets[wid]:
+				parsed_blocks.append({"type": wid, "data": {wid + "_name": w.label, "col": 4}})
+
 		original_page.set(wid + "s", updated_widgets)
+
+	# //// Neoffice — added: the restored blocks are written back to the content (00e69dcfa7) ▲▲▲
+	# Update content with any restored widget references
+	original_page.content = dumps(parsed_blocks)
 
 	# card cleanup
 	for i, v in enumerate(original_page.links):

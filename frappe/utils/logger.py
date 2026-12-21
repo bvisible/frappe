@@ -35,6 +35,7 @@ class JSONFormatter(logging.Formatter):
 		}
 
 		site = getattr(frappe.local, "site", None)
+		# //// Neoffice — a site's log is opened to write a line, then closed (#3833).
 		if site:
 			entry["site"] = site
 
@@ -51,7 +52,8 @@ class JSONFormatter(logging.Formatter):
 		return json.dumps(entry, default=str)
 
 
-def create_handler(module, site=None, max_size=100_000, file_count=20, stream_only=False):
+# //// Neoffice — shared file handlers (#3833), see the block below.
+def create_handler(module, site=None, max_size=100_000, file_count=20, stream_only=False, with_more_info=False):
 	"""Create and return a Frappe-specific logging handler."""
 	if json_logging:
 		formatter = JSONFormatter(module)
@@ -59,22 +61,36 @@ def create_handler(module, site=None, max_size=100_000, file_count=20, stream_on
 		formatter = logging.Formatter(f"%(asctime)s %(levelname)s {module} %(message)s")
 	sites_path = getattr(frappe.local, "sites_path", None) or "."
 
+	# //// Neoffice ▼▼▼ — neoffice-maintenance#3833: every (module, site) logger opened its own RotatingFileHandler on
+	# //// logs/<module>.log and another on <site>/logs/<module>.log, at once and for the life of the process. A worker
+	# //// of a multi-site bench that served 150 sites held 326 descriptors after 9 minutes, past the limit of 1,024
+	# //// (Errno 24: jobs failed before they were logged). A bench log now has ONE handler per process, shared by the
+	# //// loggers of every site and opened at its first line; a site's log is opened to write a line and closed after
+	# //// it. A logger built again (set_log_level empties frappe.loggers) gets the same handlers, not one more each.
+	# //// The filter of `with_more_info` is put on the handler here (upstream adds it in get_logger), so a shared
+	# //// handler gets it once.
 	if stream_only:
 		handler = logging.StreamHandler()
-	else:
-		logfile = f"{module}.log"
-		log_filename = os.path.join(sites_path, "..", "logs", logfile)
-		handler = RotatingFileHandler(log_filename, maxBytes=max_size, backupCount=file_count)
+		handler.setFormatter(formatter)
+		if with_more_info:
+			handler.addFilter(SiteContextFilter())
+		return [handler]
 
-	handler.setFormatter(formatter)
+	# //// Neoffice — one handler per bench log (#3833), see above.
+	logfile = f"{module}.log"
+	log_filename = os.path.join(sites_path, "..", "logs", logfile)
+	handlers = [_file_handler(log_filename, formatter, max_size, file_count, with_more_info, keep_open=True)]
 
-	if site and not stream_only:
+	# //// Neoffice — the site's handler (#3833).
+	if site:
 		sitelog_filename = os.path.join(sites_path, site, "logs", logfile)
-		site_handler = RotatingFileHandler(sitelog_filename, maxBytes=max_size, backupCount=file_count)
-		site_handler.setFormatter(formatter)
-		return [handler, site_handler]
+		# //// Neoffice — not kept open: see the block above (#3833).
+		handlers.append(
+			_file_handler(sitelog_filename, formatter, max_size, file_count, False, keep_open=False)
+		)
 
-	return [handler]
+	return handlers
+	# //// Neoffice ▲▲▲
 
 
 def get_logger(
@@ -123,12 +139,11 @@ def get_logger(
 	logger.setLevel(frappe.log_level or default_log_level)
 	logger.propagate = False
 
-	handlers = create_handler(module, site, max_size, file_count, stream_only)
+	# //// Neoffice — with_more_info goes to create_handler, which shares the file handlers (#3833)
+	handlers = create_handler(module, site, max_size, file_count, stream_only, with_more_info)
 	for handler in handlers:
 		logger.addHandler(handler)
-
-	if with_more_info:
-		handlers[0].addFilter(SiteContextFilter())
+# //// Neoffice — upstream adds the filter here; ours does in create_handler (#3833).
 
 	if filter:
 		logger.addFilter(filter)
@@ -136,6 +151,45 @@ def get_logger(
 	frappe.loggers[logger_name] = logger
 
 	return logger
+
+
+# //// Neoffice ▼▼▼ — added (neoffice-maintenance#3833), see create_handler.
+_file_handlers: dict[tuple, logging.Handler] = {}
+
+
+class _LineAtATimeFileHandler(RotatingFileHandler):
+	"""A rotating file handler that opens its file to write a line and closes it after: a process that serves
+	hundreds of sites keeps no descriptor per site. emit() runs under the handler's lock (Handler.handle)."""
+
+	def emit(self, record):
+		try:
+			super().emit(record)
+		finally:
+			if self.stream:
+				self.stream.close()
+				self.stream = None
+
+
+def _file_handler(filename, formatter, max_size, file_count, with_more_info, *, keep_open):
+	"""The handler of `filename` for this process, made once: every logger that writes to the same file shares it.
+
+	No lock (a lock held by another thread at a fork would block the child): two threads may both make one, the
+	dictionary keeps the first, and the other, which never opened its file (delay), is closed."""
+	key = (os.path.abspath(filename), max_size, file_count, with_more_info, keep_open, formatter._fmt)
+	handler = _file_handlers.get(key)
+	if handler is None:
+		kind = RotatingFileHandler if keep_open else _LineAtATimeFileHandler
+		made = kind(filename, maxBytes=max_size, backupCount=file_count, delay=True)
+		made.setFormatter(formatter)
+		if with_more_info:
+			made.addFilter(SiteContextFilter())
+		handler = _file_handlers.setdefault(key, made)
+		if handler is not made:
+			made.close()
+	return handler
+
+
+# //// Neoffice ▲▲▲
 
 
 class SiteContextFilter(logging.Filter):
@@ -179,4 +233,47 @@ def sanitized_dict(form_dict):
 		for secret_kw in blocklist:
 			if secret_kw in k:
 				sanitized_dict[k] = "********"
+	# //// Neoffice ▼▼▼ — a form save (frappe.desk.form.save.savedocs) sends the whole document as ONE JSON string
+	# //// under `doc` (`docs` for some callers): the loop above read only the first level, so a failed save wrote the
+	# //// document's Password fields in clear into frappe.log (« Form Dict: … », a mailbox password on the hub on
+	# //// 11.11, neoffice-maintenance#2549). The JSON is decoded, its secret keys and its Password fields (child rows
+	# //// included) masked, and encoded again. Drop this when upstream masks the nested document.
+	for k in ("doc", "docs"):
+		if isinstance(sanitized_dict.get(k), str):
+			sanitized_dict[k] = _sanitized_json_document(sanitized_dict[k], blocklist)
+	# //// Neoffice ▲▲▲
 	return sanitized_dict
+
+
+# //// Neoffice — added function, see sanitized_dict (neoffice-maintenance#2549).
+def _sanitized_json_document(value, blocklist):
+	"""`value`, a JSON document or list of documents, with its secret keys and its Password fields masked."""
+	import json
+
+	try:
+		decoded = json.loads(value)
+	except ValueError:
+		return value
+	if not isinstance(decoded, dict | list):
+		return value
+
+	def password_fields(doctype):
+		try:
+			return {df.fieldname for df in frappe.get_meta(doctype).fields if df.fieldtype == "Password"}
+		except Exception:
+			return set()  # no database at hand (a log written outside a request): the names still decide
+
+	def mask(node):
+		if isinstance(node, list):
+			return [mask(item) for item in node]
+		if not isinstance(node, dict):
+			return node
+		secret = password_fields(node["doctype"]) if isinstance(node.get("doctype"), str) else set()
+		return {
+			key: "********"
+			if key in secret or any(word in key for word in blocklist)
+			else mask(item)
+			for key, item in node.items()
+		}
+
+	return json.dumps(mask(decoded))

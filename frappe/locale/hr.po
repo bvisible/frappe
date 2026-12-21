@@ -44804,3 +44804,6 @@ msgstr "{} nije pronađeno u PATH! Ovo je potrebno za izradu sigurnosne kopije."
 msgid "← Back to upload files"
 msgstr "← Nazad na učitavanje datoteka"
 
+#: frappe/model/delete_doc.py:253
+msgid "{0} {1}: Submitted Record cannot be deleted. {2}You must Cancel it first.{3}"
+msgstr ""

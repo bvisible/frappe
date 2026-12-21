@@ -8,8 +8,7 @@ import frappe
 import frappe.utils
 from frappe import _
 from frappe.apps import get_default_path
-from frappe.auth import LoginManager
-from frappe.core.doctype.navbar_settings.navbar_settings import get_app_logo
+from frappe.auth import LoginManager  # //// Neoffice — get_app_logo dropped (2bbbac40c0)
 from frappe.rate_limiter import rate_limit
 from frappe.utils import cint, get_request_host, get_url
 from frappe.utils.data import escape_html
@@ -29,6 +28,17 @@ def get_context(context):
 	redirect_to = frappe.local.request.args.get("redirect-to")
 	redirect_to = sanitize_redirect(redirect_to)
 
+	# //// Neoffice — ?relogin=1: the escape hatch for « signed in but not
+	# //// permitted » (see NotPermittedPage). /login normally bounces a live
+	# //// session away, which trapped Website Users on desk 403s in a loop.
+	# //// An explicit relogin logs the current session out and falls through
+	# //// to the form. The commit is required: a GET request rolls back at
+	# //// the end, and the deleted session would silently come back.
+	if frappe.session.user != "Guest" and frappe.local.request.args.get("relogin"):
+		frappe.local.login_manager.logout()
+		frappe.db.commit()
+		frappe.set_user("Guest")
+
 	if frappe.session.user != "Guest":
 		if not redirect_to:
 			if frappe.session.data.user_type == "Website User":
@@ -42,15 +52,26 @@ def get_context(context):
 
 	context.no_header = True
 	context.for_test = "login.html"
-	context["title"] = "Login"
+	# //// Neoffice — upstream: `context["title"] = "Login"`, never translated. A Builder chrome
+	# //// prints the title as is, so every French login page read « LOGIN » (#365).
+	context["title"] = _("Login")
 	context["hide_login"] = True  # dont show login link on login page again.
 	context["provider_logins"] = []
 	context["disable_signup"] = cint(frappe.get_website_settings("disable_signup"))
 	context["show_footer_on_login"] = cint(frappe.get_website_settings("show_footer_on_login"))
 	context["disable_user_pass_login"] = cint(frappe.get_system_settings("disable_user_pass_login"))
-	context["logo"] = get_app_logo()
+	# //// Neoffice — upstream: `get_app_logo()` (Navbar/Website Settings, then the apps' logos), imported from
+	# //// navbar_settings. Ours always shows /files/logo-default.png (2bbbac40c0 2026-04-10 "fix(login):
+	# //// hardcode logo path and use company name on login page"); the commit gives no other reason.
+	context["logo"] = "/files/logo-default.png"
+	# //// Neoffice — the login page is titled with the default company; guarded because
+	# //// Global Defaults is an erpnext doctype and a bench without erpnext has no such single.
+	default_company = None
+	if frappe.db.exists("DocType", "Global Defaults"):
+		default_company = frappe.db.get_single_value("Global Defaults", "default_company")
 	context["app_name"] = (
-		frappe.get_website_settings("app_name") or frappe.get_system_settings("app_name") or _("Frappe")
+		# //// Neoffice — the default company comes first, before upstream's chain (2bbbac40c0)
+		default_company or frappe.get_website_settings("app_name") or frappe.get_system_settings("app_name") or _("Frappe")
 	)
 
 	signup_form_template = frappe.get_hooks("signup_form_template")
@@ -111,7 +132,11 @@ def get_context(context):
 
 	context["login_label"] = " / ".join(login_label)
 
-	context["login_with_email_link"] = frappe.get_system_settings("login_with_email_link")
+	# //// Neoffice — offered only where a code can actually be mailed (a default outgoing account exists): a code
+	# //// nobody receives would lock out an account that has no password. See frappe/passwordless.py.
+	from frappe.passwordless import is_enabled as passwordless_is_enabled
+
+	context["login_with_email_link"] = passwordless_is_enabled()
 
 	return context
 
@@ -138,58 +163,17 @@ def get_login_with_email_link_ratelimit() -> int:
 @frappe.whitelist(allow_guest=True, methods=["POST"])  # nosemgrep: guest-whitelisted-method
 @rate_limit(limit=get_login_with_email_link_ratelimit, seconds=60 * 60)
 def send_login_link(email: str, redirect_to: str | None = None):
-	if not frappe.get_system_settings("login_with_email_link"):
-		return
+	# //// Neoffice — upstream minted a key that `login_via_key` consumes on the GET that opens the link: a mail
+	# //// scanner burns it, it skips two-factor authentication, it lands on /me, and the answer told a known address
+	# //// from an unknown one. Everything that asks for a link now gets frappe/passwordless.py: a code AND a link
+	# //// that only a button signs in with, 2FA users left to their password, the same answer for every address.
+	# //// `login_via_key` below stays only for the links already in a mailbox when this shipped (10 minutes); drop it
+	# //// with `_generate_temporary_login_link` once the fork stops carrying its test. The upstream body of this
+	# //// function (key, `login_with_email_link` template, sendmail) is in frappe/frappe's history of this file.
+	from frappe.passwordless import request_code
 
-	frappe.enqueue(
-		_send_login_link,
-		queue="short",
-		email=email,
-		lang=frappe.local.lang,
-		redirect_to=site_redirect(redirect_to),
-	)
-
-
-def site_redirect(redirect_to: str | None) -> str | None:
-	"""`redirect_to` on this site's own URL. Anyone can ask for a link to someone else's email, so the
-	asking request's host is not trusted."""
-	redirect_to = sanitize_redirect(redirect_to)
-	if not redirect_to:
-		return redirect_to
-	path = urlparse(redirect_to)._replace(scheme="", netloc="").geturl()
-	return get_url(path, allow_header_override=False)
-
-
-def _send_login_link(email: str, lang: str, redirect_to: str | None = None):
-	frappe.local.lang = lang
-
-	try:
-		expiry = frappe.get_system_settings("login_with_email_link_expiry") or 10
-		link = _generate_temporary_login_link(email, expiry, redirect_to)
-
-		app_name = (
-			frappe.get_website_settings("app_name") or frappe.get_system_settings("app_name") or _("Frappe")
-		)
-
-		subject = _("Login To {0}").format(app_name)
-
-		frappe.sendmail(
-			subject=subject,
-			recipients=email,
-			template="login_with_email_link",
-			args={"link": link, "minutes": expiry, "app_name": app_name},
-			with_container=True,
-			wrapper="templates/emails/auth_email.html",
-			now=True,
-		)
-	except frappe.DoesNotExistError:
-		frappe.clear_messages()
-	except frappe.OutgoingEmailError:
-		frappe.clear_messages()
-		frappe.log_error(title="Login link email could not be sent", message=frappe.get_traceback())
-	except Exception:
-		frappe.clear_messages()
-		frappe.log_error(title="Login link generation failed unexpectedly", message=frappe.get_traceback())
+	# //// Neoffice — 16: the page sends where to go after signing in; passwordless keeps a path of this site only
+	return request_code(email, redirect_to)
 
 
 def _generate_temporary_login_link(email: str, expiry: int, redirect_to: str | None = None):

@@ -12,6 +12,7 @@ from pydantic import BaseModel, HttpUrl
 import frappe
 from frappe.integrations.doctype.oauth_client.oauth_client import OAuthClient
 from frappe.utils import get_request_session
+from frappe.utils.public_request import public_session  # //// Neoffice — neoffice-maintenance#3809
 
 
 class OAuth2DynamicClientMetadata(BaseModel):
@@ -46,6 +47,9 @@ class OAuth2DynamicClientMetadata(BaseModel):
 	jwks: dict | None = None
 
 
+# //// Neoffice — neoffice-maintenance#3809: public_only=True when the address comes from a site's content (a
+# //// server script, a template, a Connected App): a public server only, checked when the connection is made.
+# //// Code that calls an address it chose itself keeps the default.
 def make_request(
 	method: str,
 	url: str,
@@ -54,6 +58,7 @@ def make_request(
 	data=None,
 	json=None,
 	params=None,
+	public_only=False,  # //// Neoffice — neoffice-maintenance#3809, see above
 	*,
 	session=None,
 	timeout=None,
@@ -63,7 +68,11 @@ def make_request(
 	headers = headers or {}
 
 	try:
-		s = session or get_request_session()
+		# //// Neoffice — neoffice-maintenance#3809, see above. 16: a session given by the caller does not lift the guard
+		if public_only:
+			s = public_session(max_retries=5)
+		else:
+			s = session or get_request_session()
 		response = frappe.flags.integration_request = s.request(
 			method,
 			url,

@@ -76,29 +76,31 @@ login.bind_events = function () {
 
 	$("#login_with_email_link_email").on("input", function () {
 		$(".form-login-with-email-link .btn-login-with-email-link")
-			.text({{ _("Send login link") | tojson }}).prop("disabled", false);
+			//// Neoffice — the button asks for a code (login.code), not only a link.
+			.text({{ _("Send me a code") | tojson }}).prop("disabled", false);
 		$("section.for-login-with-email-link .resend-link").addClass("hidden");
 	});
 
+	//// Neoffice — upstream posts the address to send_login_link and shows "Login link sent". The sign-in is
+	//// a code (and the link beside it) now: two steps, frappe/passwordless.py, `login.code` below.
 	$(".form-login-with-email-link").on("submit", function (event) {
 		event.preventDefault();
-		var args = {};
-		args.cmd = "frappe.www.login.send_login_link";
-		args.email = ($("#login_with_email_link_email").val() || "").trim();
-		args.redirect_to = frappe.utils.sanitise_redirect(frappe.utils.get_url_arg("redirect-to"));
-		if (!args.email || !validate_email(args.email)) {
-			login.show_field_error("login_with_email_link_email", {{ _("Invalid Email.") | tojson }});
-			return false;
-		}
-		login.call(args, null, "/", "section.for-login-with-email-link .login-error-banner .es-alert__title").then(() => {
-			$("section:visible .login-success-banner").removeClass("hidden");
-			$("section:visible .resend-link").removeClass("hidden");
-			login.set_status({{ _("Sent") | tojson }});
-			$("section:visible .btn-login-with-email-link").prop("disabled", true);
-		}).catch(() => {
-			login.set_status({{ _("Send login link") | tojson }}, 'blue');
-		});
+		login.code.request(($("#login_with_email_link_email").val() || "").trim());
+		return false;
+	});
 
+	//// Neoffice — step two of the code sign-in: the code typed, checked by login.code.verify.
+	$(".form-login-code").on("submit", function (event) {
+		event.preventDefault();
+		login.code.verify();
+		return false;
+	});
+
+	//// Neoffice — added (maintenance#2192): « resend the code » asks for a new code for the address
+	//// it was first sent to.
+	$(".btn-resend-code").on("click", function (event) {
+		event.preventDefault();
+		login.code.request(login.code.email);
 		return false;
 	});
 
@@ -159,7 +161,8 @@ login.reset_sections = function (hide) {
 		$(".es-button[aria-busy]").removeAttr("aria-busy");
 		$(".form-forgot .btn-forgot").prop("disabled", true).text({{ _("Send Link") | tojson }});
 		$(".form-signup .btn-signup").prop("disabled", true).text({{ _("Create Account") | tojson }});
-		$(".form-login-with-email-link .btn-login-with-email-link").prop("disabled", false).text({{ _("Send login link") | tojson }});
+		//// Neoffice — the button asks for a code (login.code), not only a link.
+		$(".form-login-with-email-link .btn-login-with-email-link").prop("disabled", false).text({{ _("Send me a code") | tojson }});
 		$(".btn-login-option.btn-login-with-email-link").prop("disabled", false);
 		$("section.for-login-with-email-link .resend-link").addClass("hidden");
 	}
@@ -198,6 +201,8 @@ login.forgot = function () {
 
 login.login_with_email_link = function () {
 	login.reset_sections();
+	//// Neoffice — coming back to this section starts again at the address, never on a stale code form.
+	login.code.show_first_step();
 	if ($("#login_email").val()) {
 		$("#login_with_email_link_email").val($("#login_email").val());
 	}
@@ -211,6 +216,127 @@ login.signup = function () {
 	$("#signup_fullname").focus();
 }
 
+
+//// Neoffice — the code sign-in (frappe/passwordless.py): ask for a code, type it, land on the right page.
+//// The answers are plain objects ({ok, reason}) rather than HTTP errors, and say the same for every address.
+login.code = (function () {
+	var texts = {
+		address: {{ _("Valid Login id required.") | tojson }},
+		busy: {{ _("Too many requests. Please try again later.") | tojson }},
+		wrong: {{ _("This code is not valid. Check it and try again.") | tojson }},
+		locked: {{ _("Too many wrong codes. Ask for a new code.") | tojson }},
+		refused: {{ _("Signing in with a code is not available for this account. Use your password.") | tojson }},
+		no_account: {{ _("No account uses this address here.") | tojson }},
+		failed: {{ _("Oops! Something went wrong.") | tojson }},
+		success: {{ _("Success") | tojson }},
+		sent: {{ _("A new code is on its way.") | tojson }},
+	};
+	var resend_timer = null;
+
+	function post(method, args) {
+		return fetch("/api/method/frappe.passwordless." + method, {
+			method: "POST",
+			credentials: "same-origin",
+			headers: {
+				"Content-Type": "application/json",
+				"Accept": "application/json",
+				"X-Frappe-CSRF-Token": window.csrf_token || "",
+			},
+			body: JSON.stringify(args),
+		}).then(function (response) {
+			return response.json().catch(function () { return {}; }).then(function (body) {
+				return { status: response.status, body: body.message || {} };
+			});
+		});
+	}
+
+	//// Neoffice — 16: what goes wrong is said in upstream's red banner and the wait is its button spinner,
+	//// not the button's own text. login.show_loading() takes the section's first solid button, which is
+	//// step one's even while step two is on screen: this takes the one on screen.
+	function busy() {
+		var button = $(".for-login-with-email-link .es-button[data-variant='solid']:visible").first();
+		$(".for-login-with-email-link .login-error-banner").addClass("hidden");
+		button.data("label", button.text().trim()).attr("aria-busy", "true")
+			.html('<span class="es-spinner" aria-hidden="true"></span>');
+	}
+
+	function say(message) {
+		login.hide_loading();
+		login.show_error_banner(message);
+	}
+
+	function count_down(seconds) {
+		var link = $(".btn-resend-code");
+		clearInterval(resend_timer);
+		var left = seconds;
+		link.css("pointer-events", "none").css("opacity", 0.5);
+		resend_timer = setInterval(function () {
+			left -= 1;
+			if (left <= 0) {
+				clearInterval(resend_timer);
+				link.css("pointer-events", "").css("opacity", "");
+			}
+		}, 1000);
+	}
+
+	return {
+		email: "",
+		show_first_step: function () {
+			clearInterval(resend_timer);
+			$(".form-login-code").hide();
+			$(".form-login-with-email-link").show();
+			$("#login_code").val("");
+			$(".form-login-code .login-error-banner").addClass("hidden");
+			$(".form-login-code .form-group").removeClass("invalid").find(".field-error").text("");
+		},
+		request: function (email) {
+			if (!email) {
+				login.show_field_error("login_with_email_link_email", texts.address);
+				return;
+			}
+			var self = this;
+			busy();
+			post("request_code", {
+				email: email,
+				redirect_to: frappe.utils.sanitise_redirect(frappe.utils.get_url_arg("redirect-to")) || "",
+			}).then(function (r) {
+				if (r.status === 429) return say(texts.busy);
+				if (!r.body.ok) return say(r.body.reason === "invalid_address" ? texts.address : texts.failed);
+				self.email = email;
+				login.hide_loading();
+				$(".form-login-with-email-link").hide();
+				$(".form-login-code").show();
+				$("#login_code").val("").focus();
+				count_down(r.body.resend_in || 30);
+			}).catch(function () {
+				say(texts.failed);
+			});
+		},
+		verify: function () {
+			var code = ($("#login_code").val() || "").replace(/\s+/g, "");
+			if (!/^\d{6}$/.test(code)) {
+				login.show_field_error("login_code", texts.wrong);
+				return;
+			}
+			busy();
+			post("verify_code", { email: this.email, code: code }).then(function (r) {
+				var result = r.body;
+				if (r.status === 429) return say(texts.busy);
+				if (result.ok && result.status === "signed_in") {
+					login.set_status(texts.success, "green");
+					window.location.href = result.redirect_to;
+					return;
+				}
+				if (result.ok && result.status === "unknown_address") return say(texts.no_account);
+				var reason = { locked: texts.locked, not_allowed: texts.refused }[result.reason] || texts.wrong;
+				say(reason);
+				$("#login_code").val("").focus();
+			}).catch(function () {
+				say(texts.failed);
+			});
+		},
+	};
+})();
 
 // Login
 login.call = function (args, callback, url="/", error_msg=null) {
@@ -325,7 +451,15 @@ login.login_handlers = (function () {
 			if (data.message == 'Logged In') {
 				login.set_status({{ _("Success") | tojson }}, 'green');
 				document.body.innerHTML = `{% include "templates/includes/splash_screen.html" %}`;
-				window.location.href = frappe.utils.sanitise_redirect(frappe.utils.get_url_arg("redirect-to")) || data.home_page;
+				//// Neoffice — upstream: `window.location.href = sanitise_redirect(get_url_arg("redirect-to"))
+				//// || data.home_page;` on one line. Split in two by e871579bc5 (2026-01-05 "fix: simplify
+				//// redirect logic for System Users on login") after an earlier attempt (62ec7bd570) broke
+				//// redirect-to whenever home_page was "/". Behaviour now matches upstream for System Users;
+				//// only the Website User branch below still differs. TO REVIEW: this hunk is a pure
+				//// refactor — it could go back to upstream's one-liner at the merge.
+				// System Users: use redirect-to if provided, otherwise use home_page
+				var redirect_to = frappe.utils.sanitise_redirect(frappe.utils.get_url_arg("redirect-to"));
+				window.location.href = redirect_to || data.home_page;
 			} else if (data.message == 'Password Reset') {
 				login.set_status({{ _("Reset link emailed") | tojson }}, 'green');
 			} else if (data.message == "No App") {
@@ -337,11 +471,34 @@ login.login_handlers = (function () {
 					localStorage.removeItem("last_visited");
 				}
 
-				if (data.redirect_to) {
-					window.location.href = frappe.utils.sanitise_redirect(data.redirect_to);
+				//// Neoffice — upstream knows the page a customer left only when the link says so (redirect-to) or the
+				//// cart wrote it down (last_visited). The menu, the product cards and the reviews of a shop link a bare
+				//// /login, so a buyer who signed in lost their page and ended on the site's home. The page they left
+				//// is the referrer; the login and password pages are not ones to come back to (neoffice-maintenance#2122).
+				if (!last_visited && document.referrer) {
+					var page_left = new URL(document.referrer);
+					if (page_left.origin === window.location.origin
+						&& !["/login", "/update-password"].includes(page_left.pathname)) {
+						last_visited = page_left.pathname + page_left.search;
+					}
 				}
 
-				if (last_visited && last_visited != "/login") {
+				//// Neoffice — added (0fc74d1ad5, 2025-12-08 "fix: ignore redirect-to=/app for Website Users
+				//// (No App response)"): a Website User signing in from a /app URL was sent back to /app,
+				//// which they have no access to — a dead end, and the previous fix only covered the
+				//// "Logged In" branch, not "No App". last_visited is cleared when it points at the desk.
+				//// This is the client half of RULE #1b: a portal user must never be pushed into /app.
+				// For Website Users, ignore redirect-to if it points to /app (they don't have access)
+				if (last_visited && (last_visited === "/app" || last_visited.startsWith("/app/"))) {
+					last_visited = null;
+				}
+
+				//// Neoffice — upstream applies data.redirect_to and last_visited as two independent ifs, so a
+				//// redirect_to could be overwritten by last_visited a line later. Ours makes them exclusive
+				//// (0fc74d1ad5).
+				if (data.redirect_to) {
+					window.location.href = frappe.utils.sanitise_redirect(data.redirect_to);
+				} else if (last_visited && last_visited != "/login") {
 					window.location.href = last_visited;
 				} else {
 					window.location.href = data.home_page;

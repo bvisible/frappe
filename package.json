@@ -53,7 +53,7 @@
     "fast-deep-equal": "^2.0.1",
     "fast-glob": "^3.2.5",
     "frappe-charts": "2.0.0-rc31",
-    "frappe-datatable": "1.22.0",
+    "frappe-datatable": "github:bvisible/datatable",
     "frappe-gantt": "^1.1.0",
     "frappe-quill-image-resize": "^3.0.9",
     "highlight.js": "^10.4.1",
@@ -92,6 +92,8 @@
     "utf-8-validate": "^6.0.3"
   },
   "resolutions": {
+    "socket.io-parser": "~4.2.7",
+    "socket.io-adapter": "~2.5.8",
     "sortablejs": "^1.15.7"
   },
   "devDependencies": {

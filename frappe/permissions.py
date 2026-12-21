@@ -10,6 +10,9 @@ from frappe.core.doctype.permission_type.permission_type import get_doctype_ptyp
 from frappe.query_builder import DocType
 from frappe.utils import cint, cstr
 
+# //// Neoffice — for get_doctypes_with_read below.
+from frappe.utils.caching import request_cache
+
 std_rights = (
 	"select",
 	"read",
@@ -307,6 +310,18 @@ def get_role_permissions(doctype_meta, user=None, is_owner=None, debug=False):
 		debug and _debug_log("all permissions granted because user is Administrator")
 		return allow_everything(doctype_meta.name)
 
+	# //// Neoffice — neoffice-maintenance#3421: a document the account was not given has no right, whatever its roles allow.
+	# //// Every right of a doctype is read here (has_permission, get_doc_permissions, the permission checks of a list, of a
+	# //// report), so one test closes them all, and a check written tomorrow is closed too. It answers before the cache
+	# //// below and never writes in it. Only a request that names what it withholds is concerned (see _withheld_for): the
+	# //// desk, the portal and every other caller read the rights they read before.
+	if _withheld_for(doctype_meta.name, user):
+		debug and _debug_log(
+			"no permission because this request withholds " + doctype_meta.name + " from the account"
+		)
+		return no_rights(doctype_meta.name)
+	# //// END Neoffice ////
+
 	if not frappe.local.role_permissions.get(cache_key) or debug:
 		perms = frappe._dict(if_owner={})
 
@@ -501,7 +516,18 @@ def has_controller_permissions(doc, ptype, user=None, debug=False) -> bool:
 
 
 def get_doctypes_with_read(user: str | None = None):
-	return list({cstr(p.parent) for p in get_valid_perms(user=user) if p.parent and p.read})
+	# //// Neoffice — upstream reads every DocPerm and Custom DocPerm of the reader at each call, and Number Card and
+	# //// Dashboard Chart ask once per card and per chart (has_permission): a dashboard of eight cards and seven charts read
+	# //// some 6 000 rows fifteen times, 3 to 4 s of the 6 s an entry page of the desk took. Read once per request and per
+	# //// reader; frappe.clear_cache(), called when a permission or a role changes, forgets it with the rest of the
+	# //// request's cache. A new list each time: a caller may change the one it gets. Remove when upstream keeps it.
+	return list(_doctypes_with_read(user or frappe.session.user))
+
+
+# //// Neoffice — keyed by the reader, never by "the current one": a job that changes user must not get the last one's.
+@request_cache
+def _doctypes_with_read(user):
+	return tuple({cstr(p.parent) for p in get_valid_perms(user=user) if p.parent and p.read})
 
 
 @frappe.request_cache
@@ -521,7 +547,22 @@ def get_valid_perms(doctype=None, user=None, roles=None):
 	perms = get_perms_for(roles, filters=filters)
 	custom_perms = get_perms_for(roles, "Custom DocPerm", filters=filters)
 
-	doctypes_with_custom_perms = get_doctypes_with_custom_docperms()
+	# //// Neoffice — the meta never applies a Custom DocPerm to its special doctypes (DocType, DocField, DocPerm,
+	# //// Module Def, DocType Action, DocType Link, DocType State: Meta.process() returns before
+	# //// set_custom_permissions()) nor to Custom DocPerm itself (set_custom_permissions() skips it), so
+	# //// has_permission() reads their standard DocPerm alone. Upstream still took their Custom DocPerm rows here, so
+	# //// the boot (UserPermissions.can_read) and get_doctypes_with_read() (the permission queries of Comment and File)
+	# //// granted what the server refuses: with the "Desk User: read DocType" row every Neoffice site carries, a desk
+	# //// account without System Manager read DocType in the browser, and a list with a Link column to DocType asked
+	# //// the server for its values and popped the refusal (neoffice-maintenance#2710). A row on such a doctype also
+	# //// replaced its standard rows here, booting a System Manager without DocType. Their Custom DocPerm rows are left
+	# //// out and their standard rows count, as in the meta. (The meta skips child tables too; the boot never lists a
+	# //// child table in can_read, so they are left as upstream has them.) Remove when upstream reads both the same way.
+	from frappe.model.meta import Meta
+
+	no_custom_perms = Meta.special_doctypes | {"Custom DocPerm"}
+	custom_perms = [p for p in custom_perms if p.parent not in no_custom_perms]
+	doctypes_with_custom_perms = set(get_doctypes_with_custom_docperms()) - no_custom_perms
 	if doctype and doctype not in doctypes_with_custom_perms:
 		custom_perms.extend(perms)
 
@@ -654,7 +695,10 @@ def clear_user_permissions_for_doctype(doctype, user=None):
 def can_import(doctype, raise_exception=False):
 	if not ("System Manager" in frappe.get_roles() or has_permission(doctype, "import")):
 		if raise_exception:
-			raise frappe.PermissionError(f"You are not allowed to import: {doctype}")
+			# //// Neoffice — upstream raises an f-string that is never translated (the doctype name
+			# //// is baked into the text, so no catalog entry can match); we translate the template
+			# //// and the doctype name, then inject the name.
+			raise frappe.PermissionError(_("You are not allowed to import: {0}").format(_(doctype)))
 		else:
 			return False
 	return True
@@ -667,7 +711,9 @@ def can_export(doctype, raise_exception=False, is_owner=False):
 		role_permissions = frappe.permissions.get_role_permissions(doctype, is_owner=is_owner)
 		has_access = role_permissions.get("export") or role_permissions.get("if_owner").get("export")
 		if not has_access and raise_exception:
-			raise frappe.PermissionError(_("You are not allowed to export {} doctype").format(doctype))
+			# //// Neoffice — upstream injects the raw (English) doctype name into a translated
+			# //// template, so the sentence came out half English; we translate the name too.
+			raise frappe.PermissionError(_("You are not allowed to export {} doctype").format(_(doctype)))
 		return has_access
 
 
@@ -793,6 +839,34 @@ def allow_everything(doctype=None):
 	return {ptype: 1 for ptype in get_rights(doctype)}
 
 
+# //// Neoffice — added block (no upstream equivalent): neoffice-maintenance#3421.
+# //// The documents a request holds back from an account. NORA asks for it when she answers for a person (she acts as that
+# //// person, so the rights of the roles apply, and the roles allow what the workspaces of the account never gave): she sets
+# //// `frappe.flags.what_was_given = {account: {doctype, ...}}` and reads nothing else from here. The table lives as long as the
+# //// request (frappe.flags is reset with it), is per account (the service account the identity is given back to is not
+# //// concerned) and is empty unless the site's key `nora_what_was_given` is on: see nora/utils/what_was_given.py.
+def _withheld_for(doctype: str, user: str) -> bool:
+	"""Whether this request holds `doctype` back from `user`. The first document refused is kept on the request
+	(`what_was_given_refused`), so that whoever asked can tell a refusal that comes from here from one of the roles."""
+	table = getattr(frappe.local, "flags", None) and frappe.local.flags.get("what_was_given")
+	# //// Neoffice — #3421 (L2): the first document refused is kept on the request, for whoever asked to tell why it was refused
+	held = bool(table) and doctype in (table.get(user) or ())
+	if held and not frappe.local.flags.get("what_was_given_refused"):
+		frappe.local.flags.what_was_given_refused = doctype
+	return held
+
+
+def no_rights(doctype=None):
+	"""returns a dict with access to nothing
+	eg. {"read": 0, "write": 0, ...}
+	"""
+	# //// Neoffice — 16: the doctype's own permission types are refused too, as allow_everything() grants them
+	return {ptype: 0 for ptype in get_rights(doctype)}
+
+
+# //// END Neoffice ////
+
+
 def get_allowed_docs_for_doctype(user_permissions, doctype):
 	"""Return all the docs from the passed `user_permissions` that are allowed under provided doctype."""
 	return filter_allowed_docs_for_doctype(user_permissions, doctype, with_default_doc=False)
@@ -904,6 +978,18 @@ def has_child_permission(
 		parent_doc = child_doc.parent_doc if hasattr(child_doc, "parent_doc") else None
 		if parent_doc is None:
 			parent_doc = child_doc.parent
+			# //// Neoffice — the database matches a name without regard to case or trailing spaces, so upstream grants a
+			# //// row whose `parent` is not the name of any document, as code comparing it exactly reads it (maintenance#3629).
+			if parent_doc and not parent_meta.issingle:
+				stored = frappe.db.get_value(parent_doctype, parent_doc, "name")
+				if stored is not None and str(stored) != str(parent_doc):
+					push_perm_check_log(
+						_("{0} is not a valid parent DocType for {1}").format(
+							frappe.bold(parent_doctype), frappe.bold(child_doctype)
+						),
+						debug=debug,
+					)
+					return False
 	else:
 		parent_doc = None
 

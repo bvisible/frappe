@@ -57,6 +57,11 @@ def get_bootinfo():
 	if not bootinfo.sysdefaults["setup_complete"]:
 		bootinfo.setup_wizard_url = get_setup_wizard_url()
 
+	# //// NEOFFICE PATCH — NeoCockpit unified chrome is the DEFAULT desk chrome.
+	# Emergency kill-switch back to the legacy navbar+sidebar:
+	#   bench --site <site> set-config neoffice_cockpit_disable 1
+	bootinfo.neoffice_cockpit_disable = 1 if frappe.conf.get("neoffice_cockpit_disable") else 0
+
 	bootinfo.server_date = frappe.utils.nowdate()
 
 	if frappe.session["user"] != "Guest":
@@ -121,6 +126,11 @@ def get_bootinfo():
 	bootinfo.sms_gateway_enabled = bool(frappe.db.get_single_value("SMS Settings", "sms_gateway_url"))
 	bootinfo.frequently_visited_links = frequently_visited_links()
 	bootinfo.link_preview_doctypes = get_link_preview_doctypes()
+	# //// Neoffice — added: the form dialog (frappe/desk/form_dialog.py, form/form_dialog.js) — whether
+	# //// a link opens its document's form in a dialog on this site, and which doctypes never do.
+	from frappe.desk.form_dialog import get_boot_settings as get_link_dialog_settings
+
+	bootinfo.link_dialog = get_link_dialog_settings()
 	bootinfo.additional_filters_config = get_additional_filters_from_hooks()
 	bootinfo.desk_settings = get_desk_settings()
 	bootinfo.app_logo_url = get_app_logo()
@@ -229,6 +239,9 @@ def get_app_rail_host_map():
 DEFAULT_APP_SEQUENCE_ID = 100
 
 
+# //// Neoffice — on 15 our fork filled `sidebar_pages`, `app_data` (from the theme's App Customization),
+# //// `workspace_to_app_map` and the workspace parent overrides here. On 16 neoffice_theme/desk_boot.py does it,
+# //// from extend_bootinfo, only when `sidebar_pages` is absent: set none of those keys here.
 def load_desktop_data(bootinfo, desk_views: DeskViews | None = None):
 	"""`desk_views` is the instance the boot already built, passed in so the permission reads
 	`build_canonical_shells` needs are the ones already cached rather than a second set. It

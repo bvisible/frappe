@@ -14,6 +14,9 @@ import json
 import operator
 import os
 import re
+
+# //// Neoffice — the lock of the dictionaries a process holds (see `_process_dictionaries`).
+import threading
 from contextlib import contextmanager, suppress
 from csv import reader, writer
 
@@ -28,6 +31,21 @@ CSV_STRIP_WHITESPACE_PATTERN = re.compile(r"{\s?([0-9]+)\s?}")
 # Cache keys
 MERGED_TRANSLATION_KEY = "merged_translations"
 USER_TRANSLATION_KEY = "lang_user_translations"
+
+# //// Neoffice — the merged dictionary of a language (about 100,000 entries in French, 9 MB pickled) was read from
+# //// Redis and unpickled by every request that translated a string, 40 to 70 ms each time: the copy a request
+# //// makes dies with it. A process now holds it. A request trusts the copy of the process while two things hold:
+# //// the token stored beside the dictionary in Redis is the one the process loaded it under, and the dictionary is
+# //// still in Redis. Whatever empties or rebuilds it (a Translation saved, `clear_cache()`, `bench clear-cache`, a
+# //// Redis that lost the key, another process) makes the next request of every process read it again. Memory:
+# //// one dictionary per site and language, two at most per process, about 32 MB each.
+# //// Upstream 16 still reads it from Redis on every request. Remove when upstream keeps it in a cache of the
+# //// process itself (`frappe.client_cache`): put
+# //// `return frappe.cache.hget(MERGED_TRANSLATION_KEY, lang, generator=_merge_translations)` back in
+# //// `get_all_translations` and delete `_merged_translations` and the lines around it.
+_PROCESS_DICTIONARY_LIMIT = 2
+_process_dictionaries: dict[tuple[str, str], tuple[str, dict[str, str]]] = {}
+_process_dictionaries_lock = threading.Lock()
 
 
 def get_language(lang_list: list | None = None) -> str:
@@ -129,7 +147,9 @@ def get_lang_dict():
 def get_messages_for_boot():
 	"""Return all message translations that are required on boot."""
 
-	return get_all_translations(frappe.local.lang)
+	# //// Neoffice — a copy: the dictionary is held by the process, and a boot hook that changed `__messages` in place
+	# //// would change the translations of every later request of the process.
+	return dict(get_all_translations(frappe.local.lang))
 
 
 def get_all_translations(lang: str) -> dict[str, str]:
@@ -156,17 +176,97 @@ def get_all_translations(lang: str) -> dict[str, str]:
 			all_translations.update(get_user_translations(parent_lang) if parent_lang else {})
 			# Update with child language translations (overriding parent translations)
 			all_translations.update(get_user_translations(lang))
-			all_translations.update(get_translated_countries())
+			# //// Neoffice — the language asked for (see geo/country_info.py), not the one of the process.
+			all_translations.update(get_translated_countries(lang))
 
 		return all_translations
 
 	try:
-		return frappe.cache.hget(MERGED_TRANSLATION_KEY, lang, generator=_merge_translations)
+		# //// Neoffice — held by the process (see `_PROCESS_DICTIONARY_LIMIT`). Upstream: `return frappe.cache.hget(
+		# //// MERGED_TRANSLATION_KEY, lang, generator=_merge_translations)`.
+		return _merged_translations(lang, _merge_translations)
 	except Exception:
 		# People mistakenly call translation function on global variables
 		# where locals are not initialized, translations don't make much sense there
 		frappe.logger().error("Unable to load translations", exc_info=True)
 		return {}
+
+
+# //// Neoffice — added: the dictionary of a language, held by the process (see `_PROCESS_DICTIONARY_LIMIT`).
+def process_token_field(lang: str) -> str:
+	"""The field of the merged hash of Redis that holds the token of the dictionary of `lang`."""
+	return f"token:{lang}"
+
+
+# //// Neoffice — added: the marker of the changes of the translations of a language (see `_merged_translations`).
+def cleared_field(lang: str) -> str:
+	"""The field of the merged hash of Redis that changes each time a Translation of `lang` is saved or deleted."""
+	return f"cleared:{lang}"
+
+
+def _read_cleared(lang: str):
+	"""What the marker says now: read in Redis, never in the copy that this request already holds."""
+	field = cleared_field(lang)
+	frappe.local.cache.get(frappe.cache.make_key(MERGED_TRANSLATION_KEY), {}).pop(field, None)
+	return frappe.cache.hget(MERGED_TRANSLATION_KEY, field)
+
+
+def _merged_translations(lang: str, generate) -> dict[str, str]:
+	"""The merged dictionary of `lang` that is in Redis: the copy this process holds if it is still that one.
+
+	The token is read BEFORE the dictionary, so that a dictionary rebuilt in between only makes this process read it
+	once more. The generator that rebuilds the dictionary writes a new token BEFORE the dictionary it makes, and the
+	dictionary has to be in Redis: whatever deleted it alone is enough to have every process read it again.
+	"""
+	name = frappe.cache.make_key(MERGED_TRANSLATION_KEY)
+	in_request = frappe.local.cache.get(name)
+	if in_request and lang in in_request:
+		return in_request[lang]  # asked before in this request, or invalidated in it (hdel clears this copy)
+
+	token_field = process_token_field(lang)
+	token = frappe.cache.hget(MERGED_TRANSLATION_KEY, token_field)
+	site_and_language = (frappe.local.site, lang)
+	held = _process_dictionaries.get(site_and_language)
+	if held and token and held[0] == token and frappe.cache.hexists(MERGED_TRANSLATION_KEY, lang):
+		frappe.local.cache.setdefault(name, {})[lang] = held[1]
+		return held[1]
+
+	# //// Neoffice — the marker is read BEFORE anything is read from the database: a change committed after that makes
+	# //// it differ (see `forget_user_translations` of the Translation controller).
+	cleared = _read_cleared(lang)
+
+	if not token:
+		token = _write_new_token(token_field)
+
+	def generate_and_renew_the_token():
+		nonlocal token
+		token = _write_new_token(token_field)
+		return generate()
+
+	dictionary = frappe.cache.hget(MERGED_TRANSLATION_KEY, lang, generator=generate_and_renew_the_token)
+	# //// Neoffice — a Translation was saved or deleted while this dictionary was being made: it may hold the text from
+	# //// before the change, and it is in Redis now. Take it out (the clear of the change came before it was written, so
+	# //// it did not reach it). Upstream has no marker and keeps whatever it made.
+	if isinstance(dictionary, dict) and _read_cleared(lang) != cleared:
+		frappe.cache.hdel(USER_TRANSLATION_KEY, lang)
+		frappe.cache.hdel(MERGED_TRANSLATION_KEY, lang)
+		frappe.local.cache.setdefault(name, {})[lang] = (
+			dictionary  # this request keeps the one it made, as it did
+		)
+		return dictionary
+	if isinstance(dictionary, dict):
+		with _process_dictionaries_lock:
+			_process_dictionaries.pop(site_and_language, None)
+			while len(_process_dictionaries) >= _PROCESS_DICTIONARY_LIMIT:
+				del _process_dictionaries[next(iter(_process_dictionaries))]
+			_process_dictionaries[site_and_language] = (token, dictionary)
+	return dictionary
+
+
+def _write_new_token(token_field: str) -> str:
+	token = frappe.generate_hash(length=16)
+	frappe.cache.hset(MERGED_TRANSLATION_KEY, token_field, token)
+	return token
 
 
 def get_translations_from_apps(lang, apps=None):
@@ -949,6 +1049,10 @@ def get_translated_doctypes():
 	return unique(dts + custom_dts)
 
 
+# //// Neoffice — multilingual lot 7 (neoffice-maintenance#2035). Two changes to upstream's print_language():
+# //// it remembers the language a caller CHOSE (`frappe.local.flags.print_language`), so that get_print() and the print view
+# //// know that nobody has to pick one for them (see document_print_language below); and it puts the language back in a
+# //// `finally`, which upstream did not: a body that raised left the whole request, mail queue included, in the print language.
 @contextmanager
 def print_language(language: str):
 	"""Ensure correct globals for printing in a specific language.
@@ -967,27 +1071,101 @@ def print_language(language: str):
 		frappe.set_user_lang(job.user)
 		job.lang_resolved = True
 
-	if not language or language == frappe.local.lang:
+	# //// Neoffice — lot 7: no language is no choice (upstream also skipped a language equal to the current one)
+	if not language:
 		# do nothing
 		yield
 		return
 
-	# remember original values
-	_lang = frappe.local.lang
-	_jenv_restricted = getattr(frappe.local, "jenv_restricted", None)
-	_jenv_unrestricted = getattr(frappe.local, "jenv_unrestricted", None)
-
-	# set language, empty any existing lang_full_dict and jenv
-	frappe.local.lang = language
-	frappe.local.jenv_restricted = None
-	frappe.local.jenv_unrestricted = None
-
+	# //// Neoffice — lot 7: the choice is remembered while the block runs, then put back
+	chosen_before = frappe.local.flags.get("print_language")
+	frappe.local.flags.print_language = language
 	try:
-		yield
+		if language == frappe.local.lang:
+			yield
+			return
+
+		# remember original values
+		# //// Neoffice — lot 7: (re-indented under the new try, nothing else changed)
+		_lang = frappe.local.lang
+		_jenv_restricted = getattr(frappe.local, "jenv_restricted", None)
+		_jenv_unrestricted = getattr(frappe.local, "jenv_unrestricted", None)
+
+		# set language, empty any existing lang_full_dict and jenv
+		# //// Neoffice — lot 7: (re-indented, nothing else changed; 16 restores in a finally of its own now)
+		frappe.local.lang = language
+		frappe.local.jenv_restricted = None
+		frappe.local.jenv_unrestricted = None
+
+		try:
+			yield
+		finally:
+			# restore original values
+			frappe.local.lang = _lang
+			frappe.local.jenv_restricted = _jenv_restricted
+			frappe.local.jenv_unrestricted = _jenv_unrestricted
 	finally:
-		frappe.local.lang = _lang
-		frappe.local.jenv_restricted = _jenv_restricted
-		frappe.local.jenv_unrestricted = _jenv_unrestricted
+		frappe.local.flags.print_language = chosen_before
+
+
+# //// Neoffice — added (multilingual lot 7, neoffice-maintenance#2035; no upstream equivalent). Upstream prints a document in
+# //// the SESSION's language everywhere on the server (get_print, download_pdf, attach_print, the portal's print view); only
+# //// the desk's print view reads `doc.language`. So the PDF of a German order, sent by a clerk working in French, went out in
+# //// French. The apps decide which language a document is read in (hook `document_print_language`, called with
+# //// ``doctype``, ``name`` and ``doc``: the first answer wins); this fork only asks, and lets a caller's own choice win.
+def explicit_print_language() -> str | None:
+	"""The language a caller chose with ``print_language()``, if one is in force."""
+	return frappe.local.flags.get("print_language") or None
+
+
+# //// Neoffice — lot 7: the print format is told to the hooks too (its default language is the last answer)
+def document_print_language(
+	doctype: str | None = None, name: str | None = None, doc=None, print_format: str | None = None
+) -> str | None:
+	"""The language a document is printed in when nobody chose one, or None for the session's own.
+
+	``print_format`` names the format about to print it: it carries a default language of its own (the Oslo formats say
+	French), which is what a document that says nothing is printed in."""
+	for method in frappe.get_hooks("document_print_language"):
+		# //// Neoffice — lot 7: print_format added
+		language = frappe.call(method, doctype=doctype, name=name, doc=doc, print_format=print_format)
+		if language:
+			return language
+	return None
+
+
+# //// Neoffice — added (multilingual lot 9, neoffice-maintenance#2037; no upstream equivalent). An Email Template or a
+# //// Notification holds ONE wording, in the site's language, so every mail to a customer who reads German went out in
+# //// French. The apps hold the other wordings (hook `translated_document_text`, called with ``doctype``, ``name``,
+# //// ``fieldname`` and ``language``: the first answer wins); this fork only asks, and falls back to the text the document
+# //// holds when nobody answers.
+def translated_document_text(
+	doctype: str, name: str, fieldname: str, language: str | None = None
+) -> str | None:
+	"""The text of ``doctype`` ``name``'s ``fieldname`` in ``language`` (the language in force by default), or None."""
+	language = language or frappe.local.lang
+	if not (doctype and name and fieldname and language):
+		return None
+	for method in frappe.get_hooks("translated_document_text"):
+		text = frappe.call(method, doctype=doctype, name=name, fieldname=fieldname, language=language)
+		if text:
+			return text
+	return None
+
+
+# //// Neoffice — lot 9: a translated wording is rendered like the template it translates, and a mail is never lost to it
+def render_with_fallback(translated: str | None, source: str, context, **kwargs) -> str:
+	"""``translated`` rendered with ``context``; when it does not render (a model that lost a brace of an expression, a person
+	who edited it badly) the error is logged and ``source`` is rendered instead: the customer gets the mail in the site's
+	language, not nothing."""
+	if translated:
+		shown = len(frappe.local.message_log)
+		try:
+			return frappe.render_template(translated, context, **kwargs)
+		except Exception:
+			del frappe.local.message_log[shown:]  # frappe.throw told the user of a translation they never saw
+			frappe.log_error("A translated wording does not render", frappe.get_traceback())
+	return frappe.render_template(source, context, **kwargs)
 
 
 # Backward compatibility

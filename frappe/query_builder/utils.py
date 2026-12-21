@@ -148,6 +148,14 @@ def execute_query(query, *args, **kwargs):
 	fields = query.__dict__.get("_fields_list", [])
 	child_queries = query._child_queries
 	name_field_injected = query.__dict__.get("_name_field_injected", False)
+	# //// Neoffice — neoffice-maintenance#2296: a list of Version is filtered for its reader (version.py). It is
+	# //// read as rows even when one column is plucked: the filter needs each row's recorded doctype.
+	version_selects, version_pluck = None, False
+	if query.__dict__.get("_neoffice_version_data") and kwargs.get("run", True):
+		version_selects = list(query._selects)
+		kwargs.pop("as_iterator", None)
+		if version_pluck := kwargs.pop("pluck", False):
+			kwargs["as_dict"] = True
 	query, params = prepare_query(query)
 	if frappe.local.db.db_type == "sqlite":
 		# The SQLite query builder already emitted the target dialect.
@@ -164,6 +172,14 @@ def execute_query(query, *args, **kwargs):
 		result = mask_fields(
 			dt, fields, result, as_dict=as_dict, pluck=kwargs.get("pluck", False), parent_doctype=parent_dt
 		)
+
+	# //// Neoffice — neoffice-maintenance#2296, see above
+	if version_selects and result:
+		from frappe.core.doctype.version.version import filter_version_result
+
+		result = filter_version_result(version_selects, result)
+		if version_pluck:
+			result = [next(iter(row.values())) for row in result]
 
 	if name_field_injected and result and not kwargs.get("pluck"):
 		if isinstance(result[0], dict):

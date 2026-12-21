@@ -49,6 +49,43 @@ def clear():
 	frappe.response["message"] = _("Cache Cleared")
 
 
+# //// Neoffice — a session knows which KIND of device opened it.
+# ////
+# //// Upstream v15 dropped the `device` login parameter but kept the column on
+# //// `tabSessions` (default "desktop"): every session reads "desktop", and nothing
+# //// can tell a phone from a desk. That matters twice — a device signing in is not
+# //// a person signing in somewhere else (get_sessions_to_clear below,
+# //// auth.LoginManager.clear_active_sessions), and the gym journal grants its
+# //// 30-day "stay signed in" to a phone (neoffice_gym.api.session.remember_me).
+# ////
+# //// Found 2026-09-09: a staff account using the journal on a phone was signed
+# //// out every morning — its own desk login evicted it (deny_multiple_sessions,
+# //// simultaneous_sessions = 1), and the phone's login evicted the desk. The
+# //// journal now signs in with `device=mobile`. Only "mobile" is honoured;
+# //// anything else is a desk, which keeps upstream's behaviour to the letter.
+def session_device():
+	"""What the sign-in request says it is: "mobile" or "desktop"."""
+	return "mobile" if (frappe.form_dict.get("device") or "").lower() == "mobile" else "desktop"
+
+
+# //// Neoffice — tabSessions.device may be missing on a site updated but not yet
+# //// migrated (f4df4f24de "fix(sessions): tabSessions.device exists on every
+# //// site, and the code copes when it does not yet"); check once per process.
+def sessions_have_device_column():
+	"""Whether tabSessions carries `device` — added by our DDL and by the patch
+	neoffice_sessions_device_column; a site updated but not yet migrated has not.
+	Cached per process: the answer only changes at migrate, which restarts us."""
+	cached = frappe.local.flags.get("sessions_have_device_column") if hasattr(frappe.local, "flags") else None
+	if cached is None:
+		try:
+			cached = "device" in [c[0] for c in frappe.db.sql("select column_name from information_schema.columns where table_name = 'tabSessions' and table_schema = %s", (frappe.conf.db_name,))]
+		except Exception:
+			cached = False
+		if hasattr(frappe.local, "flags"):
+			frappe.local.flags.sessions_have_device_column = cached
+	return cached
+
+
 def clear_sessions(user=None, keep_current=False, force=False):
 	"""Clear other sessions of the current user. Called at login / logout
 
@@ -82,6 +119,11 @@ def get_sessions_to_clear(user=None, keep_current=False, force=False):
 
 	session = frappe.qb.DocType("Sessions")
 	session_id = frappe.qb.from_(session).where(session.user == user)
+	# //// Neoffice — a phone signed into the gym journal is a device, not a person
+	# //// elsewhere: a desk login never evicts it (see session_device). The user's
+	# //// own "log out everywhere" (force) still takes every session, phone included.
+	if not force and sessions_have_device_column():
+		session_id = session_id.where(session.device != "mobile")
 	if keep_current:
 		if not force:
 			offset = max(0, offset - 1)
@@ -137,13 +179,73 @@ def clear_all_sessions(reason=None):
 		delete_session(sid_hash=sid_hash, reason=reason)
 
 
+# //// Neoffice — a session may carry ITS OWN expiry, and three code paths have to
+# //// agree on it.
+# ////
+# //// Upstream already stamps `session_expiry` on each session at creation and
+# //// honours it in `get_session_data_from_cache`. But the other two paths — the
+# //// `clear_expired_sessions` scheduler and `get_session_data_from_db` — filter
+# //// on `lastupdate < get_expired_threshold()`, which reads the SITE-WIDE value
+# //// only. A session stamped with a longer expiry is therefore respected while it
+# //// sits in the Redis cache, and deleted the moment the cache is cleared (a
+# //// `bench restart`, a `clear-cache`) or the nightly scheduler runs.
+# ////
+# //// Found 2026-08-28: the gym journal's "stay signed in" (30 days, set by
+# //// `neoffice_gym.api.session.remember_me`) survived until the first
+# //// clear-cache. The row said 720:00:00 the whole time — the value was written,
+# //// it just was not read here.
+# ////
+# //// This makes both paths read the stamped value, falling back to the site's
+# //// when there is none. Nothing changes for a session without one. Worth
+# //// proposing upstream: the intent is theirs, only two call sites were missed.
+def _stamped_expiry_in_seconds(sessiondata):
+	"""The expiry stamped on THIS session, in seconds — or None if it carries none.
+
+	# //// Neoffice — `tabSessions.sessiondata` holds the INNER dict, flat
+	# //// (`insert_session_record` writes self.data["data"]): `session_expiry`
+	# //// sits at the top level. The first version of this helper looked for a
+	# //// nested "data" key — the shape of the in-memory session object, not of
+	# //// the column — so it found nothing, fell back to the site's 6 hours, and
+	# //// the nightly sweep kept deleting every "stay signed in" session older
+	# //// than 6 hours. Found 2026-09-09 by ageing a real session 26 hours and
+	# //// running the sweep. Both shapes are read, so nothing depends on which
+	# //// one a caller hands over.
+	"""
+	try:
+		# //// Neoffice — 16 writes the column as JSON (`true`, `null`): safe_eval would refuse it
+		data = frappe.parse_json(sessiondata or "{}")
+		# //// Neoffice — see the block marker above: flat vs nested shape
+		inner = data.get("data") if isinstance(data.get("data"), dict) else data
+		stamped = (inner or {}).get("session_expiry")
+		return get_expiry_in_seconds(stamped) if stamped else None
+	except Exception:
+		return None
+
+
+def has_session_expired(lastupdate, sessiondata):
+	"""True when this session is past its own expiry — the site's when it has none."""
+	expiry = _stamped_expiry_in_seconds(sessiondata)
+	if expiry is None:
+		expiry = get_expiry_in_seconds()
+	return frappe.utils.time_diff_in_seconds(frappe.utils.now(), lastupdate) > expiry
+
+
 def get_expired_sessions():
 	"""Return stored (hashed) ids of expired sessions."""
 
 	sessions = frappe.qb.DocType("Sessions")
-	return (
-		frappe.qb.from_(sessions).select(sessions.sid).where(sessions.lastupdate < get_expired_threshold())
-	).run(pluck=True)
+	# //// Neoffice — the site-wide threshold stays as a cheap PRE-filter (it keeps
+	# //// this a single indexed scan), then each candidate is judged on its own
+	# //// stamped expiry. A session stamped SHORTER than the site default outlives
+	# //// its stamp by construction here; upstream has the same behaviour, and no
+	# //// caller sets one.
+	rows = (
+		frappe.qb.from_(sessions)
+		.select(sessions.sid, sessions.lastupdate, sessions.sessiondata)
+		.where(sessions.lastupdate < get_expired_threshold())
+	).run(as_dict=True)
+
+	return [row.sid for row in rows if has_session_expired(row.lastupdate, row.sessiondata)]
 
 
 def clear_expired_sessions():
@@ -238,9 +340,29 @@ def get_csrf_token():
 
 
 def generate_csrf_token():
-	frappe.local.session.data.csrf_token = frappe.generate_hash()
+	# //// Neoffice — upstream keeps whatever this request drew. Two pages of one new session opened together (a screen and
+	# //// the service worker that keeps a copy of it, two tabs) each drew a token, the session kept the last one, and every
+	# //// call of the other page was refused: seen on a kitchen tablet at the moment it is paired (neoffice-maintenance#310).
+	frappe.local.session.data.csrf_token = _neoffice_first_csrf_token(frappe.generate_hash())
 	if not frappe.in_test:
 		frappe.local.session_obj.update(force=True)
+
+
+# //// Neoffice — added function (no upstream equivalent), for generate_csrf_token. To drop when upstream draws one token
+# //// per session.
+def _neoffice_first_csrf_token(drawn: str) -> str:
+	"""The token of the first request that drew one for this session, for ten minutes; `drawn` when this one is the first."""
+	sid = frappe.local.session.sid
+	if not sid or sid == "Guest":  # one session for every visitor, and it keeps no token
+		return drawn
+	try:
+		# //// Neoffice — 16: the sid is kept at rest under its hash only
+		key = frappe.cache.make_key(f"neoffice:first_csrf_token:{hash_sid(sid)}")
+		if frappe.cache.execute_command("SET", key, drawn, "NX", "EX", 600):
+			return drawn
+		return frappe.as_unicode(frappe.cache.execute_command("GET", key) or drawn)
+	except redis.exceptions.RedisError:  # without Redis, as upstream does
+		return drawn
 
 
 class Session:
@@ -320,6 +442,7 @@ class Session:
 					"last_updated": frappe.utils.now(),
 					"creation": frappe.utils.now(),
 					"session_expiry": get_expiry_period(),
+					"device": session_device(),  # //// Neoffice — see session_device
 					"full_name": self.full_name,
 					"user_type": self.user_type,
 				}
@@ -343,19 +466,28 @@ class Session:
 	def insert_session_record(self):
 		Sessions = frappe.qb.DocType("Sessions")
 		now = frappe.utils.now()
+		# //// Neoffice — device column added to the insert only if the site has it yet
+		# //// (f4df4f24de "fix(sessions): tabSessions.device exists on every site, and
+		# //// the code copes when it does not yet"), so an unmigrated site can still log in.
+		columns = [Sessions.sessiondata, Sessions.user, Sessions.lastupdate, Sessions.sid, Sessions.status]
+		values = [
+			# //// Neoffice — 16: the session is stored as JSON, under the hash of its sid
+			frappe.as_json(self.data["data"], indent=None, separators=(",", ":")),
+			self.data["user"],
+			now,
+			self.sid_hash,
+			"Active",
+		]
+		if sessions_have_device_column():
+			columns.append(Sessions.device)
+			values.append(self.data["data"].get("device") or "desktop")
 
 		(
 			frappe.qb.into(Sessions)
-			.columns(Sessions.sessiondata, Sessions.user, Sessions.lastupdate, Sessions.sid, Sessions.status)
-			.insert(
-				(
-					frappe.as_json(self.data["data"], indent=None, separators=(",", ":")),
-					self.data["user"],
-					now,
-					self.sid_hash,
-					"Active",
-				)
-			)
+			# //// Neoffice — `device` written too, when the site has the column (our DDL,
+			# //// or the patch neoffice_sessions_device_column on older sites).
+			.columns(*columns)
+			.insert(tuple(values))
 		).run()
 		frappe.cache.hset("session", self.sid_hash, self.data["data"])
 
@@ -421,14 +553,21 @@ class Session:
 	def get_session_data_from_db(self):
 		sessions = frappe.qb.DocType("Sessions")
 
+		# //// Neoffice — the row is fetched WITHOUT the site-wide threshold, then
+		# //// judged on the expiry stamped on the session itself (see
+		# //// `has_session_expired`). Upstream filtered in SQL on the global value,
+		# //// so a session granted a longer life was dropped here the first time it
+		# //// was read from the database rather than from the cache.
 		record = (
 			frappe.qb.from_(sessions)
-			.select(sessions.user, sessions.sessiondata)
+			.select(sessions.user, sessions.sessiondata, sessions.lastupdate)
 			.where(sessions.sid == self.sid_hash)
-			.where(sessions.lastupdate > get_expired_threshold())
+			# //// Neoffice — upstream's `.where(sessions.lastupdate > get_expired_threshold())` removed here
+			# //// (19aadb658b 2026-08-28 "fix(sessions): a per-session expiry was honoured in one code path out of three")
 		).run()
 
-		if record:
+		# //// Neoffice — the expiry test moved out of SQL into has_session_expired() (19aadb658b, see above)
+		if record and not has_session_expired(record[0][2], record[0][1]):
 			data = frappe.parse_json(record[0][1] or "{}")
 			data.user = record[0][0]
 		else:

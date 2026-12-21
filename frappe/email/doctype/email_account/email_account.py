@@ -144,8 +144,49 @@ class EmailAccount(Document):
 
 		self.name = self.email_account_name
 
+	# //// Neoffice — a test fixture must never become the site's default account.
+	# //// Frappe's own tests insert `_Test Comm Account 1` / `_Test Email Account 1`
+	# //// (smtp test.example.com) with default_outgoing = 1, and
+	# //// there_must_be_only_one_default() then strips the flag from the REAL account:
+	# //// on osiris every mail was routed to a host that does not resolve for five days
+	# //// (tracker #245). The fixture is still created and still usable by the tests;
+	# //// it just keeps its hands off an existing, enabled default.
+	FIXTURE_HOST_SUFFIXES = (".example.com", ".example.org", ".example.net", ".test", ".invalid")
+
+	def is_test_fixture(self) -> bool:
+		name = (self.email_account_name or self.name or "").strip()
+		if name.startswith("_Test"):
+			return True
+		email = (self.email_id or "").strip().lower()
+		host = (self.smtp_server or "").strip().lower()
+		return any(
+			value.endswith(suffix) or value == suffix.lstrip(".")
+			for value in (email.rpartition("@")[2], host)
+			if value
+			for suffix in self.FIXTURE_HOST_SUFFIXES
+		) or email.endswith("@example.com")
+
+	def keep_fixture_off_the_defaults(self):
+		"""Drop default_incoming / default_outgoing on a fixture when a real default exists."""
+		if not self.is_test_fixture():
+			return
+		for field, enable_field in (("default_outgoing", "enable_outgoing"), ("default_incoming", "enable_incoming")):
+			if not self.get(field):
+				continue
+			real_default = frappe.get_all(
+				"Email Account",
+				filters={field: 1, enable_field: 1, "name": ("!=", self.name or "")},
+				pluck="name",
+				limit=1,
+			)
+			if real_default and not frappe.get_doc("Email Account", real_default[0]).is_test_fixture():
+				self.set(field, 0)
+
 	def validate(self):
 		"""Validate Email Address and check POP3/IMAP and SMTP connections is enabled."""
+
+		# //// Neoffice — see the block marker above: fixture defaults guard (9b55eaff87)
+		self.keep_fixture_off_the_defaults()
 
 		if self.email_id:
 			validate_email_address(self.email_id, True)
@@ -358,7 +399,9 @@ class EmailAccount(Document):
 	def there_must_be_only_one_default(self):
 		"""If current Email Account is default, un-default all other accounts."""
 		for field in ("default_incoming", "default_outgoing"):
-			if self.get(field):
+			# //// Neoffice — see keep_fixture_off_the_defaults(): a fixture never un-defaults
+			# //// a real account, whatever a raw db_set may have left on its own flag.
+			if self.get(field) and not self.is_test_fixture():
 				frappe.db.set_value("Email Account", {field: 1, "name": ("!=", self.name)}, field, 0)
 
 	@frappe.whitelist()
@@ -390,7 +433,9 @@ class EmailAccount(Document):
 			args.password = self.get_password()
 
 		if not args.get("host"):
-			frappe.throw(_("{0} is required").format("Email Server"))
+			# //// Neoffice — upstream injects the English literal "Email Server" into a translated
+			# //// template, so the sentence came out half English; we translate the literal too.
+			frappe.throw(_("{0} is required").format(_("Email Server")))
 
 		if self.flags.validate_imap_pop_connection:
 			args.timeout = 30
@@ -448,7 +493,13 @@ class EmailAccount(Document):
 		except OSError:
 			if is_background_receive:
 				# timeout while connecting, see receive.py connect method
-				description = frappe.message_log.pop() if frappe.message_log else "Socket Error"
+				# //// Neoffice — upstream passed message_log.pop() as is. In v15 a message_log
+				# //// entry is a dict ({"message": ..., "title": ...}), not a string, and it ended
+				# //// in assign_to.add(description=...) -> strip_html(dict) -> "TypeError: expected
+				# //// string or bytes-like object, got '_dict'". The account was switched off and
+				# //// the ToDo that says so to the System Managers died with the job. Keep the text.
+				last = frappe.message_log.pop() if frappe.message_log else None
+				description = (last.get("message") if isinstance(last, dict) else last) or "Socket Error"
 				self.db_set("no_failed", self.no_failed + 1)
 				if self.no_failed > 2:
 					self.handle_incoming_connect_error(description=description)
@@ -678,12 +729,24 @@ class EmailAccount(Document):
 		enqueue_create_notification(users, notification)
 
 	def set_failed_attempts_count(self, value):
-		frappe.cache.set_value(
-			f"{self.name}:email-account-failed-attempts", value, expires_in_sec=2 * 60 * 60
-		)
+		# //// Neoffice — was frappe.cache.set_value(f"{self.name}:email-account-failed-attempts").
+		# //// The counter that decides whether a broken account gets disabled lived in the cache
+		# //// Redis, which is configured `maxmemory-policy allkeys-lru` with `save ""`: it is
+		# //// wiped by every bench restart and every clear-cache, and can be evicted under
+		# //// normal load without anything happening at all. The threshold of six consecutive
+		# //// failures was therefore a bet on a volatile key, and on a fleet we redeploy it was
+		# //// never reached — `_Test Comm Account 1` wrote 34 Error Log entries in 40 minutes on
+		# //// osiris and stayed enabled forever (#250, and the daily noise of #79/#80).
+		# //// `no_failed` is the document's own field, already incremented on socket errors and
+		# //// already reset on a successful validate: the durable counter existed, the decision
+		# //// simply was not reading it.
+		value = cint(value)
+		if cint(self.no_failed) != value:
+			self.db_set("no_failed", value, update_modified=False)
 
 	def get_failed_attempts_count(self):
-		return cint(frappe.cache.get_value(f"{self.name}:email-account-failed-attempts"))
+		# //// Neoffice — reads the document, not the cache. See set_failed_attempts_count.
+		return cint(self.no_failed)
 
 	def receive(self):
 		"""Called by scheduler to receive emails from this EMail account using POP3/IMAP."""

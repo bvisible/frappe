@@ -55,6 +55,9 @@
 	</script>
 </head>
 <body frappe-session-status="{{ 'logged-in' if frappe.session.user != 'Guest' else 'logged-out'}}" data-path="{{ path | e }}" {%- if template and template.endswith('.md') %} frappe-content-type="markdown" {%- endif %} class="{{ body_class or ''}}">
+	{#- //// Neoffice — the icon sprites are fetched, not printed (neoffice-maintenance#691, lot 5).
+	    16 does this upstream: include_icons() (utils/jinja_globals.py) writes a fetch for each sprite of
+	    web_include_icons, below the footer, into its own #all-symbols. Nothing of ours is left to carry here. -#}
 	{%- block banner -%}
 		{% include "templates/includes/banner_extension.html" ignore missing %}
 

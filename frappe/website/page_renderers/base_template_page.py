@@ -14,6 +14,10 @@ class BaseTemplatePage(BaseRenderer):
 		self.context = frappe._dict()
 		self.context.update(get_website_settings())
 		self.context.update(frappe.local.conf.get("website_context") or {})
+		# //// Neoffice — every page names the build: templates/base.html fetches the icon sprites
+		# //// under it, so a new build is a new address and a browser never keeps a stale sprite.
+		# //// Only TemplatePage set it (update_context); a DocumentPage, a product page, had none.
+		self.context.build_version = frappe.utils.get_build_version()
 
 	def add_csrf_token(self, html):
 		if frappe.local.session and getattr(frappe.local.session, "data", None):
@@ -55,7 +59,16 @@ class BaseTemplatePage(BaseRenderer):
 
 		# to be able to inspect the context dict
 		# Use the macro "inspect" from macros.html
-		self.context.canonical = frappe.utils.get_url(frappe.utils.escape_html(self.path))
+		# //// Neoffice multi-site: canonical follows the resolved Website Profile's
+		# //// domain and the requested path (a per-profile home canonicalizes to "/",
+		# //// not to its internal route).
+		profile = getattr(frappe.local, "website_profile_doc", None)
+		if profile and profile.get("primary_domain"):
+			request = getattr(frappe.local, "request", None)
+			request_path = (request.path if request is not None else "/" + self.path) or "/"
+			self.context.canonical = f"https://{profile['primary_domain']}{frappe.utils.escape_html(request_path)}"
+		else:
+			self.context.canonical = frappe.utils.get_url(frappe.utils.escape_html(self.path))
 
 		if "url_prefix" not in self.context:
 			self.context.url_prefix = ""

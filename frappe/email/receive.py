@@ -63,6 +63,24 @@ class SentEmailInInboxError(Exception):
 	pass
 
 
+# //// Neoffice ▼▼▼ — added helper, used by EmailServer.get_new_mails.
+def keep_uids_at_or_above_floor(sync_rule, uids):
+	"""Keep the UIDs an "UID n:*" search rule actually asked for.
+
+	"*" is the largest UID in use and an IMAP range reads both ways (RFC 3501, 6.4.8), so a
+	mailbox whose highest UID is 20 answers "UID 21:*" with 20: the last message comes back at
+	every pull, synced or not. Any other rule is returned untouched.
+	"""
+	match = re.fullmatch(r"UID (\d+):\*", (sync_rule or "").strip())
+	if not match:
+		return uids
+	floor = int(match.group(1))
+	return [uid for uid in uids if int(uid) >= floor]
+
+
+# //// Neoffice ▲▲▲
+
+
 class EmailServer:
 	"""Wrapper for POP server to pull emails."""
 
@@ -210,7 +228,11 @@ class EmailServer:
 			self.imap.select(folder, readonly=readonly)
 			_response, message = self.imap.uid("search", None, self.settings.email_sync_rule)
 			if message[0]:
-				email_list = message[0].split()
+				# //// Neoffice — filtered through keep_uids_at_or_above_floor() (below). Upstream relied on
+				# //// the Message-ID check to skip the last message, which IMAP returns again at every pull;
+				# //// a message without a Message-ID was ingested again each time: on a support mailbox, one
+				# //// new reply and one alert every two minutes (2026-09-24).
+				email_list = keep_uids_at_or_above_floor(self.settings.email_sync_rule, message[0].split())
 		else:
 			email_list = self.pop.list()[1]
 
@@ -771,6 +793,18 @@ class InboundMail(Email):
 		return content
 
 	def is_notification(self):
+		# //// Neoffice — upstream only looks at the non-standard `isnotification` header that Frappe
+		# //// sets on its own outgoing mail, so auto-replies and out-of-office messages from any other
+		# //// system were treated as real inbound mail and threaded onto documents. 6c17f3c478
+		# //// (2026-02-03 "fix: Use RFC 3834 Auto-Submitted header instead of custom Isnotification")
+		# //// checks the standard `Auto-Submitted` header first and keeps the legacy one for mail that
+		# //// is still in flight. Companion: email/email_body.py, which now emits Auto-Submitted and
+		# //// X-Auto-Response-Suppress.
+		# RFC 3834: Check Auto-Submitted header (standard)
+		auto_submitted = self.mail.get("Auto-Submitted") or self.mail.get("auto-submitted")
+		if auto_submitted and auto_submitted.lower() != "no":
+			return True
+		# Legacy: Check old isnotification header for backwards compatibility
 		isnotification = self.mail.get("isnotification")
 		return isnotification and ("notification" in isnotification)
 
@@ -817,7 +851,16 @@ class InboundMail(Email):
 
 	def is_reply_to_system_sent_mail(self):
 		"""Is it a reply to already sent mail."""
-		return self.is_reply() and frappe.local.site in self.in_reply_to
+		# //// Neoffice — our Message-IDs end in @neoemail.ch (email_body.get_message_id, for DMARC
+		# //// alignment), never in the site name upstream looks for. Every reply to our own mail
+		# //// read as a stranger's: parent_email_queue() never ran, and a reply to a mail sent
+		# //// without a Communication (a Notification, a reminder) lost its document. Found by
+		# //// frappe's own TestInboundMail in the full suite (neoffice-maintenance#392).
+		from frappe.email.email_body import MESSAGE_ID_DOMAIN
+
+		return self.is_reply() and (
+			frappe.local.site in self.in_reply_to or f"@{MESSAGE_ID_DOMAIN}" in self.in_reply_to
+		)
 
 	def parent_email_queue(self):
 		"""Get parent record from `Email Queue`.
@@ -898,7 +941,11 @@ class InboundMail(Email):
 			reference_document = self.match_record_by_subject_and_sender(self.email_account.append_to)
 
 		if not reference_document and self.is_reply_to_system_sent_mail():
-			reference_document = parent_communication
+			# //// Neoffice — only a Communication this site SENT: our is_reply_to_system_sent_mail also accepts a
+			# //// Message-ID of the shared @neoemail.ch domain, which another instance's mail carries too, so a
+			# //// received copy of that mail would otherwise become the reply's document (upstream 5ccb1a469c).
+			if parent_communication and parent_communication.sent_or_received == "Sent":
+				reference_document = parent_communication
 
 		self._reference_document = reference_document or ""
 		return self._reference_document

@@ -64,6 +64,24 @@ def optimize_image(content, content_type, max_width=1024, max_height=768, optimi
 		max_height = max(min(max_height, height * 0.8), 200)
 		max_width = max(min(max_width, width * 0.8), 200)
 		image_format = content_type.split("/")[1]
+		# //// Neoffice — added (4c842a98fc "First change v15", finalised in the merge 0b9b53c7ea):
+		# //// force PNG output whenever the source image carries transparency (a palette image with a
+		# //// transparency index, or an RGBA image with a non-opaque alpha channel). Upstream keeps the
+		# //// uploaded content-type, so a transparent PNG re-encoded as JPEG came back with a black
+		# //// background.
+		# //// added
+		if image.info.get("transparency", None) is not None:
+			image_format = "png"
+		if image.mode == "P":
+			transparent = image.info.get("transparency", -1)
+			for _, index in image.getcolors():
+				if index == transparent:
+					image_format = "png"
+		elif image.mode == "RGBA":
+			extrema = image.getextrema()
+			if extrema[3][0] < 255:
+				image_format = "png"
+		# ////
 		size = max_width, max_height
 		image.thumbnail(size, Image.Resampling.LANCZOS)
 

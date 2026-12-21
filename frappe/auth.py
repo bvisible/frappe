@@ -66,7 +66,17 @@ class HTTPRequest:
 			return
 
 		if frappe.get_request_header("X-Forwarded-For"):
-			frappe.local.request_ip = (frappe.get_request_header("X-Forwarded-For").split(",", 1)[0]).strip()
+			# //// Neoffice — upstream keeps the FIRST entry (`.split(",", 1)[0]`). Only the LAST entry is written
+			# //// by the proxy in front of frappe: nginx's `$proxy_add_x_forwarded_for` (the vhosts of the customers'
+			# //// website domains) keeps the header as it arrived and appends the address of the connection, so the
+			# //// entries before it are not the proxy's. IP restrictions (validate_ip_address, 2FA bypass), the
+			# //// per-address login attempt counter and rate limits all read request_ip. Under bench's vhost
+			# //// (`X-Forwarded-For $remote_addr`) the header holds one entry, so a site behind one proxy keeps the
+			# //// same address. neoffice_theme already re-read it this way in before_request, which runs after the
+			# //// login and the session checks done here. (neoffice-maintenance#2296)
+			frappe.local.request_ip = (
+				frappe.get_request_header("X-Forwarded-For").rsplit(",", 1)[-1]
+			).strip()
 
 		elif frappe.get_request_header("REMOTE_ADDR"):
 			frappe.local.request_ip = frappe.get_request_header("REMOTE_ADDR")
@@ -84,6 +94,15 @@ class HTTPRequest:
 		frappe.local.login_manager = LoginManager()
 
 	def validate_csrf_token(self):
+		# //// Neoffice — measurement only, refuses nothing (tracker #310). The guard below
+		# //// returns early on safe methods, so it could never tell us whether a session
+		# //// cookie is riding along with a Bearer-authenticated call — which is the actual
+		# //// question for the mobile app. This records that, method included.
+		_neoffice_observe_session_cookie()
+		# //// Neoffice — read before the check below, which pops a form-posted csrf_token.
+		_neoffice_sent_token = frappe.get_request_header("X-Frappe-CSRF-Token") or frappe.form_dict.get(
+			"csrf_token"
+		)
 		if (
 			not frappe.request
 			or frappe.request.method not in UNSAFE_HTTP_METHODS
@@ -98,8 +117,18 @@ class HTTPRequest:
 		):
 			return
 
-		frappe.flags.disable_traceback = True
-		frappe.throw(_("Invalid Request"), frappe.CSRFTokenError)
+		# //// Neoffice — upstream (v15, v16) refuses the two OAuth token routes too. See the function.
+		if _neoffice_is_proven_by_its_body():
+			return
+
+		# //// Neoffice — upstream refuses here and now. A request authenticated by an Authorization
+		# //// header (the mobile app, whose native cookie jar adds the WebView's sid; integrations)
+		# //// is not one a foreign page can forge, but its credential is only checked later by
+		# //// validate_auth: the decision waits for it there (neoffice-maintenance#310).
+		if _neoffice_carries_header_credentials():
+			frappe.local.neoffice_csrf_pending = (_neoffice_sent_token,)
+			return
+		_neoffice_refuse_csrf(_neoffice_sent_token)
 
 	def set_lang(self):
 		frappe.local.lang = get_language()
@@ -123,6 +152,141 @@ class HTTPRequest:
 		return origin in allowed_referrers if origin else False
 
 
+# //// Neoffice — added function (no upstream equivalent): the end of validate_csrf_token, shared
+# //// with validate_auth.
+def _neoffice_refuse_csrf(sent_token) -> None:
+	frappe.flags.disable_traceback = True
+	# //// Neoffice — the throw is upstream's, as unconditional as upstream's. This fork had none from its first
+	# //// commit (4c842a98fc, 2023-10-30) to September 2026, then one behind a site key while the callers that
+	# //// sent no token were found and repaired. Every site is guarded now (neoffice-maintenance#310). Ours is the
+	# //// record of what was refused, written before the throw.
+	_neoffice_observe_csrf_refusal(sent_token)
+	frappe.throw(_("Invalid Request"), frappe.CSRFTokenError)
+
+
+# //// Neoffice — added function (no upstream equivalent). Bearer and token headers are only sent
+# //// by code that holds the secret. Basic is left out: a browser re-sends it by itself.
+def _neoffice_carries_header_credentials() -> bool:
+	parts = (frappe.get_request_header("Authorization") or "").split(" ")
+	return len(parts) == 2 and parts[0].lower() in ("bearer", "token")
+
+
+# //// Neoffice — added constant and function (no upstream equivalent in v15 and v16). These two routes, and
+# //// no other, are proven by what their body names (an authorization code, a refresh token, the token to
+# //// revoke): a browser adds none of these by itself, so a foreign page has nothing to send, and neither route
+# //// acts as the user of the cookie. The mobile app calls them without an Authorization header while its native
+# //// cookie jar adds the web page's `sid`: refused, it took the 400 for a final answer and signed the user out.
+# //// `authorize` and `approve` run as the user of the cookie and stay guarded. Drop this with
+# //// _neoffice_carries_header_credentials when the fork gets upstream's `is_from_other_origin` (develop), which
+# //// lets a request through when no browser marks it as another origin's. (neoffice-maintenance#310)
+_NEOFFICE_METHODS_PROVEN_BY_THEIR_BODY = frozenset(
+	{
+		"frappe.integrations.oauth2.get_token",
+		"frappe.integrations.oauth2.revoke_token",
+	}
+)
+_NEOFFICE_METHOD_PREFIXES = ("/api/method/", "/api/v1/method/", "/api/v2/method/")
+
+
+def _neoffice_is_proven_by_its_body() -> bool:
+	# //// Neoffice — a `cmd` among the arguments runs instead of the path's method (app.py): it alone counts then,
+	# //// so that the path of a token route never carries another method past the guard.
+	method = frappe.form_dict.get("cmd")
+	if not method:
+		path = frappe.request.path or ""
+		prefix = next((p for p in _NEOFFICE_METHOD_PREFIXES if path.startswith(p)), None)
+		method = path[len(prefix) :].rstrip("/") if prefix else None
+	return isinstance(method, str) and method in _NEOFFICE_METHODS_PROVEN_BY_THEIR_BODY
+
+
+# //// Neoffice — added function (no upstream equivalent). Records what the CSRF guard refuses,
+# //// and never the token. See #310.
+# //// Two causes, two answers:
+# //// - a token that looks real but belongs to another session comes from a tab opened
+# ////   before the session changed (a login in another tab, a new session). Upstream
+# ////   refuses it the same way and the user reloads: nothing to fix. Its list views
+# ////   refresh every 5 minutes (upstream list_view.js), so one forgotten tab made 288
+# ////   refusals a day on osiris, each one an Error Log entry. It is only counted now,
+# ////   per route and per day, in the Redis hash neoffice:csrf_stale_token:<date> (kept
+# ////   14 days; read it with execute_command("HGETALL", frappe.cache.make_key(...))).
+# //// - no token, or a placeholder ("undefined", "None"), is a code path that never
+# ////   sends one and breaks for everyone: that one is an Error Log entry, one per route
+# ////   per hour.
+def _neoffice_observe_csrf_refusal(sent=None) -> None:
+	try:
+		path = getattr(frappe.request, "path", "") or "?"
+		method = getattr(frappe.request, "method", "?")
+		sent = str(sent or "")  # //// Neoffice — read by validate_csrf_token before its pop
+		if _neoffice_looks_like_a_csrf_token(sent):
+			counter = frappe.cache.make_key(f"neoffice:csrf_stale_token:{frappe.utils.today()}")
+			frappe.cache.execute_command("HINCRBY", counter, f"{method} {path}", 1)
+			frappe.cache.execute_command("EXPIRE", counter, 14 * 24 * 3600)
+			return
+		key = f"neoffice:csrf_observed:{method}:{path}"
+		if frappe.cache.get_value(key):
+			return
+		frappe.cache.set_value(key, 1, expires_in_sec=3600)  # //// Neoffice — once per route per hour
+		agent = (frappe.get_request_header("User-Agent") or "")[:120]
+		user = getattr(getattr(frappe, "session", None), "user", None) or "?"
+		# //// Neoffice — deferred insert (Redis, flushed every 15 min by save_to_db). The refused
+		# //// request rolls its transaction back and an Error Log inserted in it goes too: on our
+		# //// test site, guarded since 10.09, not one refusal was ever recorded while
+		# //// nginx answered 192 POSTs with a 400 in a day (neoffice-maintenance#310).
+		frappe.log_error(
+			"CSRF refused this request: no token sent",
+			f"route: {method} {path}\n"
+			f"sent instead of a token: {sent[:12]!r}\n"  # //// Neoffice — a placeholder, never a token
+			f"user: {user}\n"
+			f"user-agent: {agent}",
+			defer_insert=True,  # //// Neoffice — see the deferred-insert note above the call
+		)
+	except Exception:  # //// Neoffice — observing must never break a request
+		pass
+
+
+# //// Neoffice — added helper (no upstream equivalent), for _neoffice_observe_csrf_refusal.
+def _neoffice_looks_like_a_csrf_token(value: str) -> bool:
+	"""A session's csrf_token is a frappe.generate_hash() hex string; "undefined", "None" or
+	"null" is what a page sends when it never had one."""
+	return len(value) >= 16 and all(c in "0123456789abcdef" for c in value.lower())
+
+
+# //// Neoffice — added function (no upstream equivalent). Measurement for #310, the question
+# //// for the mobile app: does a Bearer/token call also carry a session cookie (two
+# //// identities on one request)? Records the route and the method, never the token.
+# //// It used to report "would refuse" too, which _neoffice_observe_csrf_refusal already
+# //// does, so every refusal made two entries (neoffice-maintenance#380, #310).
+# //// Removed with the observation.
+def _neoffice_observe_session_cookie() -> None:
+	try:
+		if not frappe.request or not frappe.session:
+			return
+		cookie_sid = (frappe.request.cookies or {}).get("sid")
+		auth_header = frappe.get_request_header("Authorization") or ""
+		if not (auth_header and cookie_sid and cookie_sid != "Guest"):  # //// Neoffice — see above
+			return
+		method = getattr(frappe.request, "method", "?")
+		path = getattr(frappe.request, "path", "") or "?"
+		key = f"neoffice:csrf_seen:{method}:{path}"
+		if frappe.cache.get_value(key):
+			return
+		frappe.cache.set_value(key, 1, expires_in_sec=3600)  # //// Neoffice — once per route per hour
+		saved = frappe.session.data.get("csrf_token")
+		agent = (frappe.get_request_header("User-Agent") or "")[:100]
+		frappe.log_error(
+			"CSRF observation: session cookie on this request",
+			f"method: {method}\n"  # //// Neoffice — no "would refuse" here any more (see above)
+			f"route: {path}\n"
+			f"Authorization header: {auth_header.split(' ')[0]}\n"
+			f"session holds csrf_token: {bool(saved)}\n"
+			f"user: {getattr(frappe.session, 'user', '?')}\n"
+			f"user-agent: {agent}",
+			defer_insert=True,  # //// Neoffice — survives a refused request (see the probe above)
+		)
+	except Exception:  # //// Neoffice — observing must never break a request
+		pass
+
+
 class LoginManager:
 	__slots__ = ("full_name", "info", "resume", "user", "user_lang", "user_type")
 
@@ -142,7 +306,11 @@ class LoginManager:
 				self.make_session(resume=True)
 				self.get_user_info()
 				self.set_user_info(resume=True)
-			except (AttributeError, frappe.DoesNotExistError):
+			# //// Neoffice — upstream catches AttributeError only (16: and DoesNotExistError) (009d71425d 2026-03-21 "fix: stale cookies
+			# //// fallback to Guest, session coexistence"). A stale sid cookie whose user is gone or disabled
+			# //// raises a ValidationError (DoesNotExistError is one) on resume: the request now goes on as
+			# //// Guest instead of failing.
+			except (AttributeError, frappe.ValidationError):
 				self.user = "Guest"
 				self.get_user_info()
 				self.make_session()
@@ -178,6 +346,13 @@ class LoginManager:
 		self.validate_hour()
 		self.get_user_info()
 		self.make_session(session_end=session_end, audit_user=audit_user)
+		# //// Neoffice — a browser that still holds an expired sid is resumed as Guest before its request runs, and that
+		# //// resume asks for its cookies to be deleted (sessions.py get_session_record). Upstream keeps that
+		# //// deletion when a sign-in follows in the SAME request (a sign-in link, an invitation, a new password, OAuth:
+		# //// `login_as`): flush_cookies wrote the new sid, then deleted it, and the person landed on /login though the
+		# //// link was spent. A sign-in of a real account cancels it; a sign-out still asks for it afterwards.
+		if self.user != "Guest":
+			frappe.local.cookie_manager.to_delete.clear()
 		self.setup_boot_cache()
 		self.set_user_info()
 
@@ -202,7 +377,11 @@ class LoginManager:
 			frappe.local.cookie_manager.set_cookie("system_user", "no", deduplicate=True)
 			if not resume:
 				frappe.local.response["message"] = "No App"
-				frappe.local.response["home_page"] = get_default_path() or "/" + get_home_page()
+				# //// Neoffice — upstream: `get_default_path() or "/" + get_home_page()`. get_default_path() can
+				# //// answer "/app", which a Website User cannot open (c8ee64ea64 2026-01-05 "fix: Website Users
+				# //// always use website home page, not get_default_path()").
+				# Website Users don't have desk access, always use website home page
+				frappe.local.response["home_page"] = "/" + get_home_page()
 		else:
 			frappe.local.cookie_manager.set_cookie("system_user", "yes", deduplicate=True)
 			if not resume:
@@ -218,6 +397,11 @@ class LoginManager:
 
 		if not resume:
 			frappe.response["full_name"] = self.full_name
+			# //// Return session details for app
+			frappe.response["sid"] = frappe.local.session.sid
+			frappe.response["user_id"] = self.user
+			frappe.response["user_image"] = self.info.user_image or ""
+			# //// end
 
 		# redirect information
 		if not resume and (redirect_to := frappe.cache.hget("redirect_after_login", self.user)):
@@ -248,13 +432,44 @@ class LoginManager:
 		# reset user if changed to Guest
 		self.user = frappe.local.session_obj.user
 		frappe.local.session = frappe.local.session_obj.data
-		self.clear_active_sessions()
+		# //// Neoffice — upstream calls self.clear_active_sessions() here on EVERY request, a resumed one
+		# //// included; ours only when a session is created, under `if not resume` (9cec338a2c 2026-03-21
+		# //// "fix: mobile app sessions coexist with browser sessions").
 		if not resume:
+			self.clear_active_sessions()
 			self.run_trigger("on_session_creation")
 
 	def clear_active_sessions(self):
 		"""Clear other sessions of the current user if `deny_multiple_sessions` is not set"""
-		if frappe.session.user == "Guest":
+		# //// Add administrator
+		if frappe.session.user == "Guest" or frappe.session.user == "Administrator":
+			return
+
+		# Skip for OAuth / mobile app endpoints — these sessions must coexist with browser sessions
+		#
+		# A device signing in is not a person signing in somewhere else. These
+		# endpoints authenticate a phone or a kiosk that runs under a shared
+		# account, and evicting "the other session" evicts a human being at a
+		# desk who did nothing. `borne_auth` was missed when the bornes were
+		# added: pairing one logged the operator out of the Desk, mid-work.
+		if frappe.request and hasattr(frappe.request, "path") and frappe.request.path:
+			skip_paths = (
+				"/api/method/frappe.integrations.oauth2.authorize",
+				"/api/method/frappe.integrations.oauth2.get_token",
+				"/api/method/frappe.integrations.oauth2.revoke_token",
+				"/api/method/neoffice_theme.mobile.mobile_auth",
+				"/api/method/neoffice_theme.mobile.get_session_from_bearer_token",
+				"/api/method/neoffice_theme.mobile.borne_auth",
+			)
+			if frappe.request.path in skip_paths:
+				return
+
+		# //// Neoffice — the session being opened is a DEVICE (the gym journal signs
+		# //// in with `device=mobile`, see sessions.session_device): it evicts nobody.
+		# //// The symmetric rule — a desk login never evicts a mobile session — lives
+		# //// in sessions.get_sessions_to_clear. Reported 2026-09-09: a staff member's
+		# //// phone and desk signed each other out, morning after morning.
+		if (frappe.session.data or {}).get("device") == "mobile":
 			return
 
 		if not (
@@ -262,6 +477,33 @@ class LoginManager:
 			or cint(frappe.db.get_system_setting("deny_multiple_sessions"))
 		):
 			return
+
+		# //// Neoffice — a PORTAL account may be signed in on more than one device.
+		# ////
+		# //// Same reasoning as the mobile/kiosk exemption above, one step further:
+		# //// a club member reads their training journal on their phone and books a
+		# //// class from the laptop, and evicting one from the other makes the app
+		# //// look broken. What it exposes is bounded — a Website User with no desk
+		# //// access reaches their own portal data and nothing else, so a second
+		# //// session cannot reach the ERP.
+		# ////
+		# //// Staff keep the one-session rule untouched: that is what the setting is
+		# //// for, and a desk session left open on a phone is a different risk
+		# //// entirely.
+		# ////
+		# //// Reported 2026-08-28: the gym PWA signed itself out whenever the same
+		# //// demo account was opened anywhere else — which is also what two people
+		# //// sharing a demo account during a trial would hit.
+		# //// Both conditions, deliberately: `user_type` states the intent and
+		# //// `has_desk_access()` reads the roles actually granted. Either one alone
+		# //// has already been wrong here (see neoffice_gym.api.session._sans_desk).
+		user = frappe.session.user
+		if frappe.db.get_value("User", user, "user_type") == "Website User":
+			try:
+				if not frappe.get_doc("User", user).has_desk_access():
+					return
+			except Exception:
+				pass
 
 		clear_sessions(frappe.session.user, keep_current=True)
 
@@ -389,6 +631,25 @@ class LoginManager:
 		clear_cookies()
 
 
+# //// Neoffice — the fourth path that has to agree on a session's own expiry (sessions.py, "a session
+# //// may carry ITS OWN expiry", covers the cache, the nightly sweep and the database). `init_cookies`
+# //// runs on EVERY request and gave the `sid` cookie the SITE-WIDE max-age: a session stamped longer
+# //// (the gym journal's 30-day "stay signed in", neoffice_gym.api.session.remember_me) got its month
+# //// on the remember_me response, then six hours again from the very next request. The browser
+# //// dropped the cookie six hours after the last request while the session lived on in the database,
+# //// orphaned, and the member signed in again and again. Measured on a dev instance on 2026-10-06:
+# //// remember_me answered Max-Age=2592000, the next page Max-Age=21600. A session without a stamp,
+# //// or with an unreadable one, keeps the site's expiry, as upstream does.
+def _session_max_age():
+	stamped = (frappe.session.get("data") or {}).get("session_expiry")
+	if stamped:
+		try:
+			return get_expiry_in_seconds(stamped)
+		except Exception:
+			pass
+	return get_expiry_in_seconds()
+
+
 class CookieManager:
 	def __init__(self):
 		self.cookies = {}
@@ -399,7 +660,8 @@ class CookieManager:
 			return
 
 		if frappe.session.sid:
-			self.set_cookie("sid", frappe.session.sid, max_age=get_expiry_in_seconds(), httponly=True)
+			# //// Neoffice — the cookie lives as long as THIS session, not the site's default (see _session_max_age).
+			self.set_cookie("sid", frappe.session.sid, max_age=_session_max_age(), httponly=True)
 
 	def set_cookie(
 		self,
@@ -644,6 +906,8 @@ def validate_auth():
 	"""
 	authorization_header = frappe.get_request_header("Authorization", "").split(" ")
 	user_before_auth = frappe.session.user
+	# //// Neoffice — who the Authorization header proved to be, set by the two validators below (#310)
+	frappe.local.neoffice_header_user = None
 
 	if len(authorization_header) == 2:
 		validate_oauth(authorization_header)
@@ -662,6 +926,14 @@ def validate_auth():
 	# and bearer tokens bypass the user's IP restrictions entirely.
 	if frappe.session.user != user_before_auth and frappe.session.user not in ("", "Guest"):
 		validate_ip_address(frappe.session.user)
+
+	# //// Neoffice — added block: the CSRF decision left open by validate_csrf_token. It is lifted only
+	# //// when the header proved to be the very user the request runs as: a wrong bearer or another
+	# //// user's key beside a session cookie runs as the cookie's user, and is refused as before (#310).
+	if pending := getattr(frappe.local, "neoffice_csrf_pending", None):
+		frappe.local.neoffice_csrf_pending = None
+		if frappe.local.neoffice_header_user != frappe.session.user:
+			_neoffice_refuse_csrf(pending[0])
 
 
 def validate_oauth(authorization_header):
@@ -700,7 +972,11 @@ def validate_oauth(authorization_header):
 		if valid:
 			frappe.set_user(frappe.db.get_value("OAuth Bearer Token", token, "user"))
 			frappe.local.form_dict = form_dict
-	except AttributeError:
+			frappe.local.neoffice_header_user = frappe.session.user  # //// Neoffice — see validate_auth
+	# //// Neoffice — upstream catches AttributeError only; widened like LoginManager.__init__ (009d71425d
+	# //// 2026-03-21 "fix: stale cookies fallback to Guest, session coexistence"), so a bearer token that
+	# //// fails validation leaves the request as it was. The commit does not name the error met here.
+	except (AttributeError, frappe.ValidationError):
 		pass
 
 
@@ -754,6 +1030,7 @@ def validate_api_key_secret(api_key, api_secret, frappe_authorization_source=Non
 			user = frappe.db.get_value(doctype, docname, "user")
 		if frappe.local.login_manager.user in ("", "Guest"):
 			frappe.set_user(user)
+		frappe.local.neoffice_header_user = user  # //// Neoffice — see validate_auth
 		frappe.local.form_dict = form_dict
 	else:
 		raise frappe.AuthenticationError

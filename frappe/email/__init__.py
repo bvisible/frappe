@@ -208,6 +208,115 @@ def sendmail(
 	    :param auto_submitted: Value of the `Auto-Submitted` header (RFC 3834), e.g. "auto-replied".
 	"""
 
+	# //// Neoffice — remember what the caller asked for: the sender block below rewrites `reply_to`
+	# //// in every branch (neoffice-maintenance#1288, 2026-10-07). See the end of the block.
+	explicit_reply_to = reply_to
+	reply_to_is_locked = False
+
+	# //// NeoMail sender configuration
+	# Special case: HD Ticket uses its own email account
+	if reference_doctype == "HD Ticket":
+		ticket_email_account = None
+		if communication:
+			ticket_email_account = frappe.db.get_value("Communication", communication, "email_account")
+
+		# //// Neoffice — fall back on the TICKET's account when no Communication is
+		# //// given. Only reply_via_agent passes communication=; the acknowledgement and
+		# //// the satisfaction mail do not, so they fell back on the default outgoing
+		# //// account: a customer writing to the support address got an answer from
+		# //// another mailbox that is NOT fetched (enable_incoming=0), and their reply was
+		# //// silently lost. The ticket already carries the account: frappe.email.receive
+		# //// writes email_account (recipient_account_field) before the insert.
+		# //// Seen on three tickets on 2026-08-12.
+		if not ticket_email_account and (reference_name or name):
+			try:
+				ticket_email_account = frappe.db.get_value(
+					"HD Ticket", reference_name or name, "email_account"
+				)
+			except Exception:
+				# //// Neoffice — no helpdesk app or no table: fall back on the default
+				ticket_email_account = None
+
+		# //// Neoffice — an account that does not send must never become the sender
+		# //// (SMTP would refuse it and the mail would be lost instead of leaving from the default).
+		if ticket_email_account and not frappe.db.get_value(
+			"Email Account", ticket_email_account, "enable_outgoing"
+		):
+			ticket_email_account = None
+
+		if ticket_email_account:
+			default_outgoing = frappe.db.get_value("Email Account", ticket_email_account, "email_id")
+			reply_to = None
+			# //// Neoffice — a ticket is answered through its own mailbox, which is fetched: an
+			# //// agent's address as Reply-To would take the customer's reply out of the ticket.
+			reply_to_is_locked = True
+		else:
+			default_outgoing = None
+	else:
+		default_outgoing = None
+
+	# //// Neoffice — keep a sender that IS one of our sending mailboxes.
+	# //// This block exists to avoid Stalwart's 501 5.5.4 refusals when older code
+	# //// passes sender=info@<customer-domain>: an address the system cannot serve.
+	# //// But when the sender matches an Email Account with enable_outgoing=1, it
+	# //// has its own SMTP credentials: overwriting it avoids no refusal and sends
+	# //// the mail through the bulk relay, with its mass-mailing headers.
+	# //// In practice the support alerts left through that relay and ended in a
+	# //// recipient's spam folder, unseen (2026-08-13). They now leave from the
+	# //// support mailbox itself, over its own SMTP, like the acknowledgements,
+	# //// which do arrive.
+	if default_outgoing is None and sender:
+		from frappe.utils import parse_addr as _neo_parse_addr
+
+		bare_sender = _neo_parse_addr(sender)[1] or sender
+		if frappe.db.get_value("Email Account", {"email_id": bare_sender, "enable_outgoing": 1}, "name"):
+			default_outgoing = bare_sender
+			reply_to = None
+	# ////
+
+	# Use the default outgoing Email Account (NeoMail)
+	if default_outgoing is None:
+		default_outgoing = frappe.db.get_value("Email Account", {"default_outgoing": 1}, "email_id")
+		if sender != default_outgoing:
+			reply_to = sender
+		else:
+			reply_to = None
+
+	# //// Neoffice — the Reply-To the caller asked for wins (neoffice-maintenance#1288, 2026-10-07).
+	# //// Upstream passes `reply_to` straight to the queue; the block above overwrote it with
+	# //// `None` or with `sender` in every branch and never read it, so the website contact form
+	# //// (`sendmail(recipients=<shop>, reply_to=<visitor>)`, no sender) left with the shop's own
+	# //// mailbox as Reply-To: the shop received its customers' messages with no way to answer.
+	# //// An address that is not one is ignored, as it always was (EmailBody would raise on it now
+	# //// that it is read). A ticket mail keeps its mailbox (`reply_to_is_locked`). Keep for as long
+	# //// as the block above rewrites `reply_to`.
+	if explicit_reply_to and not reply_to_is_locked:
+		from frappe.utils import validate_email_address as _neo_validate_email_address
+
+		if _neo_validate_email_address(explicit_reply_to):
+			reply_to = explicit_reply_to
+
+	if frappe.session.user and frappe.session.user != "Guest" and frappe.session.user != "Administrator":
+		user = frappe.db.get_value("User", frappe.session.user, "full_name") + " | "
+	else:
+		user = ""
+
+	from frappe.defaults import get_global_default, get_user_default
+
+	# NOTE: this local MUST NOT be called `name` — `name` is a sendmail kwarg
+	# (legacy alias of reference_name, see the QueueBuilder call below). Naming
+	# it `name` shadowed the kwarg and stamped every Email Queue row's
+	# reference_name with the sender display name instead of the document
+	# (fleet-wide traceability loss, found 2026-07-08).
+	# //// Neoffice — guards: on a site with no company yet or no default outgoing
+	# //// Email Account (fresh sites, CI runners), these concatenations made EVERY
+	# //// sendmail die in TypeError. Without an outgoing account, keep the caller's
+	# //// sender instead of forging a broken one.
+	sender_display = user + (get_user_default("Company") or get_global_default("company") or "")
+	if default_outgoing:
+		sender = sender_display + " <" + default_outgoing + ">"
+	# ////
+
 	from frappe.utils.jinja import get_email_from_template
 
 	if recipients is None:
@@ -216,6 +325,12 @@ def sendmail(
 		cc = []
 	if bcc is None:
 		bcc = []
+
+	# //// added if
+	for recipient in recipients:
+		if "administrator@neoffice.net" in recipient:
+			recipients.remove(recipient)
+	# ////
 
 	text_content = None
 	if template:
@@ -278,6 +393,54 @@ def sendmail(
 	# build email queue and send the email if send_now is True.
 
 	q = builder.process(send_now=False)
-	if now and q:
-		frappe.db.after_commit.add(q.send)
+	# //// Neoffice — upstream sends at once only a mail asked for with now=True, after the commit; we also send the
+	# //// others right after the caller's commit, so that a mail leaves through the NeoMail API without waiting for
+	# //// the queue flush. The send we force is ours, not the caller's: when it fails (the hub answers 503 for a few
+	# //// seconds at each of its restarts) the row stays "Not Sent" for the flush and the caller's action goes on
+	# //// (neoffice-maintenance#2488). It waits for the commit because a send commits, and a commit in the middle of a
+	# //// request or a job destroys the caller's savepoints and keeps what it wrote even when it fails later (#2654);
+	# //// an action rolled back sends nothing. Under test we do not force it (#1832): the mail stays queued, which is
+	# //// what the frappe, erpnext and hrms tests read. A mail queued separately goes to its background job.
+	# //// 16: a caller's own now=True keeps upstream's after-commit send, under test too (v15 kept it queued, for
+	# //// the savepoints of the apps' tests: the send now waits for the commit).
+	if now:
+		if q:
+			frappe.db.after_commit.add(q.send)
+	elif not frappe.in_test:
+		_neoffice_send_after_commit(q)
 	return q
+
+
+# //// Neoffice — added function (no upstream equivalent): the deferred immediate send of sendmail (#2654).
+def _neoffice_send_after_commit(queue_doc) -> None:
+	name = getattr(queue_doc, "name", None)
+	if not name:
+		return
+
+	def send():
+		from frappe.email.doctype.email_queue.email_queue import EmailQueue
+
+		# //// Neoffice — see the block marker below: send_after check (2b337a90ab "fix(email): a mail asked for later waits for the queue")
+		from frappe.utils import get_datetime, now_datetime
+
+		try:
+			# //// Neoffice — gone when the caller went back to a savepoint taken before the sendmail
+			if frappe.db.exists("Email Queue", name):
+				queued = EmailQueue.find(name)
+				# //// Neoffice — a mail due later is the queue's to send: EmailQueue.send() does not read
+				# //// send_after, so this forced send left at once a mail asked for tomorrow, or one spread over
+				# //// the next minutes (neoffice-maintenance#4025). flush() sends it when it is due.
+				due = getattr(queued, "send_after", None)
+				if due and get_datetime(due) > now_datetime():
+					return
+				queued.send()
+		except Exception:
+			# SendMailContext has left the row "Not Sent" (the flush retries it) or "Error", and committed it;
+			# raising here would fail a request whose work is already committed (#2488)
+			pass
+
+	# //// Neoffice — sent right after the caller's commit (#2654)
+	frappe.db.after_commit.add(send)
+	# a GET request ends in a rollback unless it asks for a commit: the row, and its mail, would go with it
+	if getattr(frappe.local, "request", None) is not None:
+		frappe.local.flags.commit = True

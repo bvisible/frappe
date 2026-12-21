@@ -2058,6 +2058,54 @@ class TestArgumentTypingValidations(IntegrationTestCase):
 		with self.assertRaises(FrappeTypeError):
 			test_mocks(1)
 
+	# //// Neoffice — added tests (tracker #244). A module carrying
+	# //// `from __future__ import annotations` stores every annotation as a STRING,
+	# //// and the ForwardRef|str skip in transform_parameter_types then dropped the
+	# //// whole check: every endpoint of such a module (all of suite's API) accepted
+	# //// anything, with no error anywhere. Upstream has no equivalent test because
+	# //// upstream does not use PEP 563; these stay green there too, since resolved
+	# //// annotations behave exactly like the objects upstream already gets.
+	def test_string_annotations_are_still_validated(self):
+		from frappe.tests.pep563_annotated_module import optional_dict, simple_types
+		from frappe.utils.typing_validations import FrappeTypeError
+
+		# every annotation here is a string — the coercion must still happen
+		self.assertEqual(simple_types(1, 2, "1"), (1, 2.0, True))
+		self.assertEqual(optional_dict("a", {"a": "1.0"}), ("a", {"a": 1}))
+
+		# and the refusal must still happen: this is what silently stopped working
+		with self.assertRaises(FrappeTypeError):
+			simple_types(1, 2, "a")
+		with self.assertRaises(FrappeTypeError):
+			simple_types(1, 2, None)
+		with self.assertRaises(FrappeTypeError):
+			optional_dict("a", True)
+
+	# //// Neoffice — added test (15.12.2026): live traffic refuses a wrong value on a PEP 563 endpoint as upstream
+	# //// refuses it on every other endpoint, with no site key; the staged report-only mode (maintenance#1310) left with
+	# //// its key `strict_deferred_type_checks`, which the update had written at every instance since 07.11.
+	def test_live_traffic_casts_and_refuses_with_no_site_key(self):
+		from unittest.mock import patch
+
+		from frappe.tests.pep563_annotated_module import simple_types
+
+		# //// Neoffice — 16: in_test is a module attribute, no longer a request flag
+		with patch.object(frappe, "in_test", False), patch.dict(frappe.local.conf):
+			frappe.local.conf.pop("strict_deferred_type_checks", None)
+			# //// Neoffice — what a request sends: strings; what the endpoint's code expects: its annotations
+			self.assertEqual(simple_types("50", "2.5", "1"), (50, 2.5, True))
+			with self.assertRaises(frappe.FrappeTypeError):
+				simple_types(1, 2, "a")
+			frappe.local.conf["strict_deferred_type_checks"] = 0
+			with self.assertRaises(frappe.FrappeTypeError):
+				simple_types(1, 2, "a")
+
+	def test_unresolvable_string_annotation_fails_open(self):
+		"""An annotation naming something that does not exist must not break the call."""
+		from frappe.tests.pep563_annotated_module import unresolvable_hint
+
+		self.assertEqual(unresolvable_hint("anything"), "anything")
+
 
 class TestChangeLog(IntegrationTestCase):
 	def test_parse_latest_non_beta_release_skips_invalid_tags(self):

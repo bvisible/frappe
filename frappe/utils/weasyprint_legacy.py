@@ -350,7 +350,8 @@ class PrintFormatGenerator:
 			text = layout.get("text_" + key)
 			if text and "{{" in text:
 				# nosemgrep: frappe-semgrep-rules.rules.security.frappe-ssti
-				layout["text_" + key] = frappe.render_template(text, self.context)
+				# //// Neoffice — neoffice-maintenance#3807: a layout's text is written in the site: the restricted set
+				layout["text_" + key] = frappe.render_template(text, self.context, restrict_globals=True)
 
 		return layout
 

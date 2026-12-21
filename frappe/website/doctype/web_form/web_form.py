@@ -1124,8 +1124,10 @@ def delete_multiple(web_form_name: str, docnames: str | list):
 		frappe.delete_doc(web_form.doc_type, docname, ignore_permissions=True)
 
 	if restricted_docnames:
+		# //// Neoffice — upstream glues an untranslated English sentence (with a typo) to the list of
+		# //// names; we use one translatable template and inject the list into it.
 		raise frappe.PermissionError(
-			"You do not have permisssion to delete " + ", ".join(restricted_docnames)
+			_("You do not have permission to delete {0}").format(", ".join(restricted_docnames))
 		)
 
 
@@ -1415,8 +1417,10 @@ def get_link_options(
 	ensure_guest_key_link_doctype_allowed(web_form, doctype)
 
 	if not web_form.published or not has_link_option(web_form.web_form_fields, doctype):
+		# //// Neoffice — upstream injects the raw (English) doctype name into a translated
+		# //// template, so the sentence came out half English; we translate the name too.
 		frappe.throw(
-			_("You don't have permission to access the {0} DocType.").format(doctype),
+			_("You don't have permission to access the {0} DocType.").format(_(doctype)),
 			frappe.PermissionError,
 		)
 

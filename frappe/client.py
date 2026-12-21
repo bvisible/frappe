@@ -10,7 +10,9 @@ import frappe.utils
 from frappe import _
 from frappe.desk.reportview import validate_args
 from frappe.desk.search import PAGE_LENGTH_FOR_LINK_VALIDATION, search_widget
-from frappe.utils import attach_expanded_links, get_safe_filters
+
+# //// Neoffice — cstr added to this import for _refuse_changed_standard_fields (GHSA-2c6h-wv85-fxvj, below).
+from frappe.utils import attach_expanded_links, cstr, get_safe_filters
 from frappe.utils.caching import http_cache
 
 if TYPE_CHECKING:
@@ -238,16 +240,56 @@ def set_value(doctype: str, name: str | int, fieldname: str | dict[str, Any], va
 	# check for child table doctype
 	if not frappe.get_meta(doctype).istable:
 		doc = frappe.get_doc(doctype, name)
+		# //// Neoffice — GHSA-2c6h-wv85-fxvj, see _refuse_changed_standard_fields below.
+		_refuse_changed_standard_fields(doc, values, may_change=_FIELDS_A_DOCUMENT_MAY_CHANGE)
 		doc.update(values)
 	else:
 		doc = frappe.db.get_value(doctype, name, ["parenttype", "parent"], as_dict=True)
 		doc = frappe.get_doc(doc.parenttype, doc.parent)
 		child = doc.getone({"doctype": doctype, "name": name})
+		# //// Neoffice — GHSA-2c6h-wv85-fxvj, see _refuse_changed_standard_fields below.
+		_refuse_changed_standard_fields(child, values)
 		child.update(values)
 
 	doc.save()
 
 	return doc.copy_with_fieldlevel_read_permissions().as_dict()
+
+
+# //// Neoffice — added (GHSA-2c6h-wv85-fxvj, "mass assignment in client endpoint through type confusion", published
+# //// without a fixed version). set_value refuses a standard field named as `fieldname`, but the same fields given as a
+# //// dict, or as the JSON text of one, went through: `fieldname in (...)` is False for a dict. `name` given that way
+# //// made doc.save() write over ANOTHER record of the doctype: the UPDATE targets the name sent, the permission is
+# //// checked on the copy in memory, and the other record's `owner`, `creation` and `modified`, sent along, pass the
+# //// set-once and timestamp checks (seen on a dev instance on 13.11: an account wrote over another user's ToDo).
+# //// `parent` / `parenttype` / `parentfield` sent for a child row would move it to another document.
+# //// Upstream wrote this check (frappe#38815) and reverted it two days later (frappe#38882): frappe-ui echoes fields it
+# //// already holds. So a standard field is refused here only when its value CHANGES, and `modified` / `modified_by`
+# //// stay free (save() sets both; `modified` carries the edit-conflict check). Remove when an upstream release the
+# //// fleet runs closes the advisory.
+_FIELDS_SET_VALUE_NEVER_CHANGES = frozenset(frappe.model.default_fields + frappe.model.child_table_fields) - {
+	"modified",
+	"modified_by",
+}
+
+
+# //// Neoffice — `docstatus` of a document, never of a child row, is how frappe-ui submits and cancels
+# //// (`setValue.submit({ docstatus: 1 })`: the HR app of the phone, the roster). save() guards that change itself:
+# //// check_docstatus_transition lets a draft become submitted and a submitted document cancelled, nothing else, each
+# //// with its own right (submit, cancel). Refused here from 13.11, it left every request approved on a phone a draft
+# //// (neoffice-maintenance#3348).
+_FIELDS_A_DOCUMENT_MAY_CHANGE = frozenset({"docstatus"})
+
+
+def _refuse_changed_standard_fields(
+	doc: "Document", values: Any, may_change: frozenset = frozenset()
+) -> None:
+	if not isinstance(values, dict):
+		return
+	# //// Neoffice — `may_change`: the fields a caller lets move, see _FIELDS_A_DOCUMENT_MAY_CHANGE above.
+	for field in (_FIELDS_SET_VALUE_NEVER_CHANGES - may_change).intersection(values):
+		if cstr(values[field]) != cstr(doc.get(field)):
+			frappe.throw(_("Cannot edit standard fields"))
 
 
 @frappe.whitelist(methods=["POST", "PUT"])
@@ -557,9 +599,11 @@ def validate_link_and_fetch(
 		values.update(get_value(doctype, fields_to_fetch, docname, parent=parent_doctype))
 	except frappe.PermissionError:
 		frappe.clear_last_message()
+		# //// Neoffice — upstream injects the raw (English) doctype name into a translated
+		# //// template, so the sentence came out half English; we translate the name too.
 		frappe.msgprint(
 			_("You need {0} permission to fetch values from {1} {2}").format(
-				frappe.bold(_("Read")), frappe.bold(doctype), frappe.bold(docname)
+				frappe.bold(_("Read")), frappe.bold(_(doctype)), frappe.bold(docname)
 			),
 			title=_("Cannot Fetch Values"),
 			indicator="orange",

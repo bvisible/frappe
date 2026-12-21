@@ -19,6 +19,48 @@ from frappe.utils import cint, cstr
 if TYPE_CHECKING:
 	from frappe.utils.xlsxutils import XLSXMetadata
 
+# //// Neoffice — added constant, no upstream equivalent: f1494d7d5f (2026-07-25 "fix(report):
+# //// stop the 15s watchdog from silently switching accounting reports to Prepared Report
+# //// mode"). Upstream arms a threading.Timer on every Script Report run and, past 15s, sets
+# //// prepared_report=1 on the Report doc permanently, site-wide, for every user, with nothing
+# //// that resets it — one slow run (cold cache, wide date range, a competing job) is enough,
+# //// and the user then gets an empty screen with a "Generate a New Report" button instead of
+# //// their figures. Observed on osiris (General Ledger, Trial Balance, Account Sheets, Bank
+# //// Reconciliation Statement) and on a client instance (Gross Profit, VAT Report). The full
+# //// rationale, including why disable_prepared_report is NOT usable as the guard, is in the
+# //// `#### Neoffice` block below. Drop this when upstream stops flipping a persistent doc
+# //// field from a timer.
+#### Neoffice
+# Reports that must always render inline when opened, never silently switch to
+# "Prepared Report" mode. Upstream arms a 15s watchdog on every Script Report run
+# (see `execute_script_report`): a single slow run — cold cache, wide date range,
+# a competing background job — permanently sets `prepared_report = 1` on the
+# Report doc, for every user of that site, with no notification and nothing that
+# ever resets it. For the daily-driver accounting reports that trades a slow load
+# for a broken workflow: the user opens the Grand Livre and gets an empty screen
+# with a "Generate a New Report" button instead of their figures.
+#
+# Override per site with the `auto_prepared_report_exclude` key in
+# site_config.json: a list of report names, or `"*"` to opt the whole site out.
+DEFAULT_AUTO_PREPARED_REPORT_EXCLUDE = (
+	"General Ledger",
+	"Trial Balance",
+	"Account Sheets",
+	"Bank Reconciliation Statement",
+	"VAT Report",
+	"Gross Profit",
+	# //// Neoffice — see the block marker above (bea1b5b541 "fix(report): the statements of the books are excluded from the auto-switch to Prepared Report too")
+	# The five statements of the books (12.10, maintenance#1425): a balance sheet run took 16.4 s on a loaded server,
+	# the watchdog set `prepared_report = 1` for every user of the site, and the Balance Sheet then opened on
+	# "Generate a New Report" instead of the figures.
+	"Balance Sheet",
+	"Profit and Loss Statement",
+	"Cash Flow",
+	"Accounts Receivable",
+	"Accounts Payable",
+)
+#### Neoffice
+
 
 class Report(Document):
 	# begin: auto-generated types
@@ -196,13 +238,39 @@ class Report(Document):
 
 		return [columns, result]
 
+	# //// Neoffice — added, no upstream equivalent: the opt-out predicate for the 15s watchdog
+	# //// (f1494d7d5f, 2026-07-25). Reads `auto_prepared_report_exclude` from site_config, falling
+	# //// back to the constant above, and lets a Custom Report inherit its reference report's
+	# //// exclusion. Rationale in the `#### Neoffice` block below.
+	#### Neoffice
+	def is_auto_prepared_report_disabled(self) -> bool:
+		"""True when this report must never be auto-switched to Prepared Report mode."""
+		excluded = frappe.conf.get("auto_prepared_report_exclude")
+		if excluded is None:
+			excluded = DEFAULT_AUTO_PREPARED_REPORT_EXCLUDE
+		if excluded in (True, 1, "*"):
+			return True
+		if not excluded:
+			return False
+		# A Custom Report inherits the exclusion of the standard report it derives from.
+		return self.name in excluded or (self.reference_report or "") in excluded
+
+	#### Neoffice
+
 	def execute_script_report(self, filters):
 		# save the timestamp to automatically set to prepared
 		threshold = 15
 
 		start_time = datetime.datetime.now()
 		prepared_report_watcher = None
-		if not self.prepared_report and not self.disable_prepared_report_automation:
+		# //// Neoffice — upstream: its per-report checkbox `disable_prepared_report_automation` alone.
+		# //// f1494d7d5f adds our site-wide opt-out list (see the two markers above): the accounting
+		# //// reports stay out of the switch on every instance without ticking each Report.
+		if (
+			not self.prepared_report
+			and not self.disable_prepared_report_automation
+			and not self.is_auto_prepared_report_disabled()
+		):
 			prepared_report_watcher = threading.Timer(
 				interval=threshold,
 				function=enable_prepared_report,

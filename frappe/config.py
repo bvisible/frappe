@@ -41,12 +41,8 @@ def _get_site_config(sites_path: str, site_path: str) -> _dict[str, Any]:
 	if site_path:
 		site_config = os.path.join(site_path, "site_config.json")
 		if os.path.exists(site_config):
-			try:
-				config.update(get_file_json(site_config))
-			except Exception as error:
-				click.secho(f"{frappe.local.site}/site_config.json is invalid", fg="red")
-				print(error)
-				raise
+			# //// Neoffice — read once more, then raised: no configuration without it (neoffice-maintenance#3805)
+			config.update(_read_config_json(site_config, f"{frappe.local.site}/site_config.json"))
 		elif frappe.local.site and not frappe.local.flags.new_site:
 			error_msg = f"{frappe.local.site} does not exist."
 			if common_config.developer_mode:
@@ -133,15 +129,33 @@ def _get_common_site_config(sites_path: str) -> _dict[str, Any]:
 	common_site_config = os.path.join(sites_path, "common_site_config.json")
 	config = _dict()
 	if os.path.exists(common_site_config):
-		try:
-			config = _dict(get_file_json(common_site_config))
-		except Exception as error:
-			click.secho("common_site_config.json is invalid", fg="red")
-			print(error)
-			raise
+		# //// Neoffice — read once more, then raised: no configuration without it (neoffice-maintenance#3805)
+		config = _dict(_read_config_json(common_site_config, "common_site_config.json"))
 
 	_apply_common_env_overrides(config)
 	return config
+
+
+# //// Neoffice — added function (neoffice-maintenance#3805), used by the two readers above.
+def _read_config_json(path: str, label: str) -> dict[str, Any]:
+	"""The JSON of a config file. One that does not parse is read once more a moment later: a writer outside frappe
+	(the bench command, a script) can still rewrite it in place. If it still does not parse, the error is raised.
+
+	Version 15 printed « … is invalid » and went on without the file: a site ran without db_name (a 404, a worker
+	without fork broken for every site, #3804), a bench without its common config fell back on the default Redis
+	ports, those of another bench on a shared server. Frappe 16 raises; the second read is ours."""
+	import time
+
+	try:
+		return get_file_json(path)
+	except Exception:
+		time.sleep(0.1)
+	try:
+		return get_file_json(path)
+	except Exception as error:
+		click.secho(f"{label} is invalid", fg="red")
+		print(error)
+		raise
 
 
 # These variants cache the values in *memory* for repeat access, use it in web requests or anywhere

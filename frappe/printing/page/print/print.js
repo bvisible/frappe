@@ -58,6 +58,15 @@ frappe.ui.form.PrintView = class {
 		<div class="preview-beta-wrapper">
 			<iframe width="100%" height="0" frameBorder="0"></iframe>
 		</div>
+		<!-- //// Neoffice — added: the embedded PDF.js viewer (preview_pdfjs) that shows the server-rendered PDF, with its loader (e1a3fd4e35 2026-06-12, d05d858045 2026-06-13). -->
+		<div class="pdfjs-preview-wrapper" style="display:none">
+			<div class="pdfjs-loader" style="display:none">
+				<div class="pdfjs-spinner"></div>
+				<div class="pdfjs-loader-text">${__("Preparing document…")}</div>
+			</div>
+			<iframe class="pdfjs-frame" width="100%" height="100%" frameBorder="0"
+				style="border:0;display:block;border-radius:0 0 16px 16px"></iframe>
+		</div>
 		`
 		);
 		this.preview_bar = new frappe.ui.PrintPreviewBar({
@@ -82,6 +91,21 @@ frappe.ui.form.PrintView = class {
 		this.setup_menu();
 		this.setup_toolbar();
 		this.setup_sidebar();
+		//// Neoffice — the language selector keeps only the languages enabled on the site; upstream lists every
+		//// Language record (4c842a98fc 2023-10-30 "First change v15", no rationale given).
+		//// added
+		frappe.db.get_list('Language', {filters: {"enabled":1}, fields: ['language_code']}).then(r => {
+			let array_code = []
+			r.forEach(function(item) {
+				array_code.push(item.language_code)
+			})
+			$('select[data-fieldname="language"] option').each(function() {
+				if ( !array_code.includes($(this).val()) ) {
+					$(this).remove();
+				}
+			});
+		});
+		////
 		this.setup_keyboard_shortcuts();
 	}
 
@@ -90,28 +114,278 @@ frappe.ui.form.PrintView = class {
 	}
 
 	setup_toolbar() {
-		this.page.set_primary_action(__("Print"), () => this.printit(), "printer");
+		//// Neoffice: the embedded PDF.js viewer shows the REAL server-rendered
+		//// PDF, so Print / Download become first-class page actions that drive
+		//// the viewer (legacy paths kept as fallbacks: print server, raw/QZ).
+		this.page.set_primary_action(__("Print"), () => this.print_pdfjs(), "printer");
 
-		if (frappe.is_mobile()) {
-			this.page.add_button(__("PDF"), () => this.render_pdf(), {
-				icon: "download",
-				btn_class: "btn-download-pdf",
-			});
-			this.page.add_button(__("Email"), () => this.email_doc(), { icon: "mail" });
-			this.page.add_button(__("Form"), () => this.go_to_form_view(), {
-				icon: "file-spreadsheet",
-			});
+		//// Neoffice — compact toolbar (2026-11-09). Upstream's four labelled buttons ("Download PDF", "Full Page",
+		//// "Refresh", "Back to form") need ~680px, and below 992px Frappe hides the whole row (`hidden-xs hidden-md`
+		//// on .custom-actions), so on a small screen the download button was only reachable through the ⋯ menu.
+		//// Now: the row stays visible at every width; Refresh and Full Page are an icon alone, Download and Back keep
+		//// a one-word label that folds into its icon on a narrow head (setup_compact_toolbar); the full label stays
+		//// the tooltip and the ⋯ menu entry. When even the icons do not fit, the page's overflow manager moves the
+		//// lowest data-pao-priority first into ⋯ (page.js redistribute_custom_actions). The full label is kept
+		//// as the button's data-label on purpose: the theme finds these buttons by it (simple_print_bar).
+		this.page.custom_actions.removeClass("hidden-xs hidden-md");
+
+		this.add_compact_button(__("Download PDF"), () => this.download_pdfjs(), {
+			icon: "es-line-download",
+			short_label: __("Download"),
+			priority: 4,
+		});
+
+		//// Neoffice — Full Page: an icon alone (the note above), the first button to move into the ⋯ menu when the row is full.
+		this.add_compact_button(__("Full Page"), () => this.render_page("/printview?"), {
+			icon: "full-page",
+			priority: 1,
+		});
+
+		//// Neoffice — upstream's "PDF" button (render_pdf, opens the PDF in a new tab) is removed: "Download PDF" above
+		//// replaces it and falls back to render_pdf when the viewer has no document (e1a3fd4e35 2026-06-12).
+		this.add_compact_button(__("Refresh"), () => this.refresh_print_format(), {
+			icon: "refresh",
+			priority: 2,
+		});
+
+		//// Neoffice — 16: upstream added an "Email" action (email_doc); it keeps its place in our compact row.
+		//// Upstream's mobile / desktop split (add_button / add_action_icon) is replaced by this one row, as on 15.
+		this.add_compact_button(__("Email"), () => this.email_doc(), { icon: "mail", priority: 2 });
+
+		//// Neoffice — upstream adds a "Form" button on mobile and an unlabeled Form icon on desktop; one "Back to
+		//// form" button everywhere instead (1ef01abd26 2026-06-12), now an arrow and the word "Back".
+		this.add_compact_button(__("Back to form"), () => this.go_to_form_view(), {
+			icon: "es-line-arrow-left",
+			short_label: __("Back"),
+			priority: 3,
+		});
+
+		this.setup_compact_toolbar();
+	}
+
+	//// Neoffice — added (see setup_toolbar): a toolbar button that shows an icon and, optionally, a short label
+	//// (class print-btn-label, hidden by .print-toolbar-compact). `label` stays the button's tooltip, its
+	//// data-label and its ⋯ menu entry. `priority`: the lower, the sooner it moves into ⋯ when the row is full.
+	add_compact_button(label, click, { icon, short_label, priority }) {
+		const $button = this.page.add_button(label, click, { icon: icon });
+		//// Neoffice — 16: add_button builds an es-button whose label is a span: drop the span, keep the icon
+		$button.children(".es-button__label").remove();
+		if (short_label) {
+			$button.append($('<span class="print-btn-label"></span>').text(short_label));
 		} else {
-			this.page.add_action_icon(
-				"download",
-				() => this.render_pdf(),
-				"btn-download-pdf",
-				__("Download PDF")
-			);
-			this.page.add_action_icon("mail", () => this.email_doc(), "", __("Email"));
-			this.page.add_action_icon("file-pen", () => this.go_to_form_view(), "", __("Form"));
+			$button.attr("data-icon-button", "true"); // 16's square icon button
+		}
+		return $button.attr({ title: label, "aria-label": label, "data-pao-priority": priority });
+	}
+
+	//// Neoffice — added (see setup_toolbar): fold the labels of Download and Back into their icons when the page
+	//// head is narrow. Measured on the head, not the window: the cockpit's sidebar takes 60 to 250px of it.
+	setup_compact_toolbar() {
+		const head = this.page.wrapper.find(".page-head").get(0);
+		if (!head || !window.ResizeObserver) return;
+		const COMPACT_BELOW = 720;
+		const update = () =>
+			this.page.wrapper.toggleClass("print-toolbar-compact", head.clientWidth < COMPACT_BELOW);
+		new ResizeObserver(update).observe(head);
+		update();
+	}
+
+	//// Neoffice ▼▼▼ embedded PDF.js preview (vendored viewer, thumbnails on)
+	viewer_app() {
+		const iframe = this.print_wrapper.find(".pdfjs-preview-wrapper iframe").get(0);
+		try {
+			return iframe && iframe.contentWindow && iframe.contentWindow.PDFViewerApplication;
+		} catch (e) {
+			return null; // cross-origin safety net — never expected (same origin)
 		}
 	}
+
+	preview_pdfjs() {
+		this.print_wrapper.find(".print-preview-wrapper").hide();
+		this.print_wrapper.find(".preview-beta-wrapper").hide();
+		const $wrap = this.print_wrapper.find(".pdfjs-preview-wrapper").show();
+		// Height: under the cockpit the wrapper is a flex child that fills the
+		// panel exactly (cockpit.css), so drop any inline height. Elsewhere,
+		// fall back to a viewport measurement.
+		if (document.body.classList.contains("neoffice-cockpit")) {
+			$wrap.css("height", "");
+		} else {
+			const top = $wrap.get(0).getBoundingClientRect().top;
+			$wrap.css("height", Math.max(420, window.innerHeight - top - 14) + "px");
+		}
+
+		// Loader stays up until the viewer reports the document is rendered —
+		// server-side Chrome PDF generation can take a few seconds, and an
+		// empty grey viewer in the meantime reads as "broken".
+		const $loader = $wrap.find(".pdfjs-loader").show();
+		clearTimeout(this._pdfjs_loader_timeout);
+		// safety net: never strand the spinner if no load/error event fires
+		this._pdfjs_loader_timeout = setTimeout(() => $loader.hide(), 30000);
+
+		// PDF.js v6 no longer URL-decodes the ?file= query param, so drive
+		// the viewer programmatically instead: boot it once with an empty
+		// file, then open() each (re)rendered PDF — also lets us force the
+		// thumbnail sidebar open through the proper API.
+		const iframe = $wrap.find("iframe").get(0);
+		const pdf_url = new URL(this.get_pdf_url(), window.location.origin).href;
+		const open_in_viewer = () => {
+			const app = this.viewer_app();
+			if (!app) return;
+			try {
+				// official AppOption, consulted on every document load:
+				// 1 = SidebarView.THUMBS → thumbnails open by default
+				iframe.contentWindow.PDFViewerApplicationOptions.set("sidebarViewOnLoad", 1);
+			} catch (e) {
+				// option surface moved — viewer still works, sidebar closed
+			}
+			try {
+				// the v6 viewer styles itself with CSS light-dark() following
+				// prefers-color-scheme (the OS) — pin it to the DESK theme
+				const desk_theme =
+					document.documentElement.getAttribute("data-theme-mode") ||
+					document.documentElement.getAttribute("data-theme") ||
+					"light";
+				iframe.contentWindow.document.documentElement.style.colorScheme =
+					desk_theme.includes("dark") ? "dark" : "light";
+			} catch (e) {
+				// theming is cosmetic — never block the preview on it
+			}
+			app.initializedPromise.then(() => {
+				this.hijack_viewer_print(iframe, app);
+				const drop_loader = () => {
+					clearTimeout(this._pdfjs_loader_timeout);
+					$loader.hide();
+				};
+				app.eventBus.on("documentloaded", drop_loader, { once: true });
+				app.eventBus.on("documenterror", drop_loader, { once: true });
+				app.open({ url: pdf_url });
+			});
+		};
+		//// Neoffice — PDF.js viewer: boot it once, then open each PDF in it.
+		if (iframe.getAttribute("data-viewer-booted")) {
+			open_in_viewer();
+		} else {
+			//// Neoffice — PDF.js block (see ▼▼▼ above): boot the vendored viewer once, then open() each PDF.
+			iframe.addEventListener(
+				"load",
+				() => {
+					iframe.setAttribute("data-viewer-booted", "1");
+					open_in_viewer();
+				},
+				{ once: true }
+			);
+			//// Neoffice — PDF.js block continues (see ▼▼▼ above).
+			// explicit empty file → the generic viewer skips its default doc
+			iframe.setAttribute("src", "/assets/frappe/pdfjs/web/viewer.html?file=");
+		}
+	}
+
+	print_pdfjs() {
+		// print server / raw (QZ tray) printing keep their dedicated flow
+		if (cint(this.print_settings.enable_print_server) || this.is_raw_printing()) {
+			return this.printit();
+		}
+		const app = this.viewer_app();
+		if (app && app.pdfDocument) {
+			return this.print_pdf_natively(app);
+		}
+		//// Neoffice — 16: upstream's Print may print the generated PDF (Print Settings); the fallback follows it.
+		if (cint(this.print_settings.print_generated_pdf)) return this.print_pdf();
+		this.render_page("/printview?", true);
+	}
+
+	// PDF.js prints by rasterizing every page onto a canvas at `printResolution`
+	// dpi (150 by default), so text, logos and the QR bill come out of the
+	// printer visibly fuzzy. Hand the PDF bytes the viewer already holds to the
+	// browser's own PDF printer instead: vector output, no server round-trip.
+	// Falls back to the viewer's raster print if the browser refuses the frame.
+	print_pdf_natively(app) {
+		return app.pdfDocument
+			.getData()
+			.then((data) => {
+				const url = URL.createObjectURL(new Blob([data], { type: "application/pdf" }));
+				let iframe = this._native_print_frame;
+				if (iframe) {
+					URL.revokeObjectURL(iframe.getAttribute("data-blob-url"));
+				} else {
+					iframe = document.createElement("iframe");
+					// must stay rendered — a display:none frame never loads the
+					// PDF plugin — just invisible and out of the way
+					iframe.setAttribute(
+						"style",
+						"position:fixed;right:0;bottom:0;width:1px;height:1px;" +
+							"opacity:0;border:0;pointer-events:none"
+					);
+					document.body.appendChild(iframe);
+					this._native_print_frame = iframe;
+				}
+				iframe.setAttribute("data-blob-url", url);
+				return new Promise((resolve, reject) => {
+					// no load event = no PDF plugin (or it is blocked)
+					const timeout = setTimeout(() => reject(new Error("pdf frame timeout")), 10000);
+					iframe.onload = () => {
+						clearTimeout(timeout);
+						try {
+							iframe.contentWindow.focus();
+							iframe.contentWindow.print();
+							resolve();
+						} catch (e) {
+							reject(e);
+						}
+					};
+					iframe.setAttribute("src", url);
+				});
+			})
+			.catch(() => app.eventBus.dispatch("print", { source: this }));
+	}
+
+	// The viewer's own printer icon and Ctrl+P go through that same raster print
+	// service — route them to the native path too, so quality does not depend on
+	// which print control the user reaches for.
+	hijack_viewer_print(iframe, app) {
+		let doc;
+		try {
+			doc = iframe.contentWindow.document;
+		} catch (e) {
+			return; // cross-origin safety net — never expected (same origin)
+		}
+		if (doc.documentElement.dataset.neofficePrintHijacked) return;
+		doc.documentElement.dataset.neofficePrintHijacked = "1";
+
+		const take_over = (e) => {
+			e.preventDefault();
+			e.stopPropagation();
+			this.print_pdf_natively(app);
+		};
+		// capture on the document: runs before the viewer's own handlers, which
+		// sit on the buttons themselves
+		doc.addEventListener(
+			"click",
+			(e) => {
+				if (e.target.closest?.("#printButton, #secondaryPrint")) take_over(e);
+			},
+			true
+		);
+		doc.addEventListener(
+			"keydown",
+			(e) => {
+				if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key?.toLowerCase() === "p") {
+					take_over(e);
+				}
+			},
+			true
+		);
+	}
+
+	download_pdfjs() {
+		const app = this.viewer_app();
+		if (app && app.pdfDocument) {
+			return app.eventBus.dispatch("download", { source: this });
+		}
+		//// Neoffice — no document in the viewer yet: fall back to upstream's PDF download (render_pdf).
+		this.render_pdf();
+	}
+	//// Neoffice ▲▲▲ embedded PDF.js preview
 
 	setup_sidebar() {
 		this.sidebar = this.page.sidebar.addClass("print-preview-sidebar");
@@ -403,6 +677,9 @@ frappe.ui.form.PrintView = class {
 		this.set_breadcrumbs();
 		this.setup_customize_dialog();
 
+		//// Neoffice — upstream's "Try the new Print Designer" link (and its Frappe Cloud marketplace link) is commented
+		//// out below (284de7ffe5 2023-12-09 "Remove try builder", no rationale given).
+		//// 16 removed that link itself: nothing left to comment out.
 		let tasks = [
 			this.set_default_print_format,
 			this.set_default_print_language,
@@ -411,6 +688,11 @@ frappe.ui.form.PrintView = class {
 		].map((fn) => fn.bind(this));
 
 		this.setup_additional_settings();
+		//// Neoffice — tell the apps which document the page shows, so they can offer their own way to print it (the
+		//// office's printers through Neodesk: neoffice_theme/public/js/neodesk_printing.js, 16.10.2026). Upstream
+		//// has no hook here and keeps its PrintView local to the page; a handler receives this view (its page, frm,
+		//// and the print format, letter head and language chosen in it).
+		$(document).trigger("print-view-show", [this]);
 		return frappe.run_serially(tasks);
 	}
 
@@ -675,8 +957,9 @@ frappe.ui.form.PrintView = class {
 		});
 
 		[
-			["ctrl+p", () => this.printit(), __("Print")],
-			["shift+ctrl+p", () => this.render_pdf(), __("Download PDF")],
+			//// Neoffice — 16 added these two shortcuts: here they do what the Print and Download PDF buttons do.
+			["ctrl+p", () => this.print_pdfjs(), __("Print")],
+			["shift+ctrl+p", () => this.download_pdfjs(), __("Download PDF")],
 			["shift+ctrl+e", () => this.email_doc(), __("Email")],
 		].forEach(([shortcut, action, description]) => {
 			frappe.ui.keys.add_shortcut({
@@ -741,18 +1024,30 @@ frappe.ui.form.PrintView = class {
 		this.toggle_style_picker();
 		this.toggle_raw_printing();
 		let print_format = this.get_print_format();
-		if (!print_format.raw_printing) {
+		//// Neoffice — 16: the builder-format test is renders_via_generator(). Upstream 16 sends every non-raw
+		//// format into this wrapper; only builder formats stay here, the others show the real PDF below, as on 15.
+		if (this.renders_via_generator(print_format)) {
+			//// Neoffice — the builder-beta preview also hides the PDF.js viewer (e1a3fd4e35 2026-06-12), and its iframe
+			//// is set to 100vh before preview_beta() sizes it (4c842a98fc 2023-10-30 "First change v15", no rationale).
+			//// 16: preview_beta() sets its own height right after, so the 100vh line below has no effect.
 			this.print_wrapper.find(".print-preview-wrapper").hide();
+			this.print_wrapper.find(".pdfjs-preview-wrapper").hide(); //// added
 			this.print_wrapper.find(".preview-beta-wrapper").show();
-			if (this.renders_via_generator(print_format)) {
-				this.preview_beta();
-			} else {
-				this.preview_html();
-			}
+			this.print_wrapper.find('.preview-beta-wrapper iframe').css("height","100vh"); //// added
+			this.preview_beta();
+			return;
+		}
+
+		//// Neoffice: default preview = the real PDF in the embedded PDF.js
+		//// viewer. Only raw printing keeps the legacy HTML message path
+		//// (there is no PDF to show for raw commands).
+		if (!print_format.raw_printing) {
+			this.preview_pdfjs();
 			return;
 		}
 
 		this.print_wrapper.find(".preview-beta-wrapper").hide();
+		this.print_wrapper.find(".pdfjs-preview-wrapper").hide(); //// added
 		this.print_wrapper.find(".print-preview-wrapper").show();
 
 		this.get_print_html((out) => {
@@ -1069,6 +1364,15 @@ frappe.ui.form.PrintView = class {
 			indicator: "red",
 		});
 	}
+	//// Neoffice — backport of upstream develop's Chrome PDF generator, cherry-picked 2026-05-26 (upstream
+	//// version-15 has no pdf_generator): the wkhtmltopdf check runs only when wkhtmltopdf renders (c64ffb849d
+	//// 2025-09-25 "feat: Chrome PDF generator", f8f1531f29 2026-02-25 "fix: remove is_wkhtmltopdf_valid check…").
+	//// Neoffice — Chrome PDF backport (see render_pdf): the format's own generator, else Print Settings'
+	//// use_chrome_for_standard_format (40b4e486bb 2026-01-10 "feat: allow use of chrome pdf generator for
+	//// standard print format"); render_page forwards it to download_pdf.
+	//// Neoffice — Chrome PDF backport (see render_pdf): tell download_pdf which generator to use.
+	//// 16 has all of this upstream (get_pdf_generator, get_page_url, Print Settings' pdf_generator): the code
+	//// from render_pdf to get_page_url is upstream's. use_chrome_for_standard_format is not read here any more.
 	render_pdf() {
 		let print_format = this.get_print_format();
 		if (

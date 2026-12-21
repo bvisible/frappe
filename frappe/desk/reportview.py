@@ -4,6 +4,9 @@
 """build query for doclistview and return results"""
 
 import json
+# //// Neoffice — `os` and `make_xlsx` for our tail-of-file endpoints (export_query: bd41f1e7a5 "Update neov2",
+# //// e5382efca3 2025-03-18 "Fix bug export"); `re`, `frappe` and `cint` come with upstream's own imports.
+import os
 import re
 from collections import deque
 from functools import lru_cache
@@ -20,6 +23,7 @@ from frappe.model.qb_query import DatabaseQuery
 from frappe.model.utils import is_virtual_doctype
 from frappe.utils import add_user_info, cint, format_duration
 from frappe.utils.data import sbool
+from frappe.utils.xlsxutils import make_xlsx  # //// Neoffice — see the marker above `import os`
 
 DISALLOWED_PARAMS = ("cmd", "data", "ignore_permissions", "view", "user", "csrf_token", "join")
 SUPPORTED_AGGREGATE_FUNCTIONS = ("count", "sum", "avg")
@@ -130,6 +134,17 @@ def get_form_params():
 	data = frappe._dict(frappe.local.form_dict)
 	clean_params(data)
 	validate_args(data)
+	# //// Neoffice — added. The views of a space (neoffice_theme's workspace tabs) are pills
+	# //// above the list, and two of them on at once mean their UNION - the drafts OR the
+	# //// invoices to be paid - which filters joined by AND cannot say. The list sends the
+	# //// keys of those views (`neo_views`, see frappe.neo_list_args in base_list.js) and the
+	# //// app that declared them adds the matching filters, rebuilt on the server from its own
+	# //// declarations, never from SQL or filters the browser sent. Every reader of this
+	# //// function gets it: the rows, the count, the export. Popped either way, so that a site
+	# //// without the hook ignores it: DatabaseQuery.execute() takes no such argument.
+	if neo_views := data.pop("neo_views", None):
+		for method in frappe.get_hooks("neo_list_views"):
+			frappe.get_attr(method)(data, neo_views)
 	return data
 
 
@@ -142,6 +157,10 @@ def validate_args(data):
 		validate_filters(data, data.filters)
 	if data.or_filters:
 		validate_filters(data, data.or_filters)
+	# //// Neoffice — a filter on a field the user may not read is refused where an app asks (check_filters_permlevel)
+	for filters in (data.filters, data.or_filters):
+		if filters:
+			check_filters_permlevel(data, filters)
 
 	data.strict = None
 
@@ -150,6 +169,11 @@ def validate_args(data):
 
 def validate_fields(data):
 	wildcard = update_wildcard_field_param(data)
+
+	# //// Neoffice — added (6d9d979e62, 2024-09-25 "Update reportview.py"): the allow-list of
+	# //// pseudo-fields the report view may request even though no DocField backs them. Only
+	# //// `_comment_count` so far — see the marker on the `wildcard` test below.
+	allowed_special_fields = ["_comment_count"]  # Add _comment_count to allowed special fields
 
 	for field in list(data.fields or []):
 		# TODO: extract_fieldnames needs to handle dict fields for qb_query aggregations
@@ -170,7 +194,12 @@ def validate_fields(data):
 		meta, df = get_meta_and_docfield(fieldname, data)
 
 		if not df:
-			if wildcard:
+			# //// Neoffice — upstream: `if wildcard:` alone (kept commented below). 6d9d979e62 (2024-09-25
+			# //// "Update reportview.py") also lets the pseudo-field `_comment_count` through, so the
+			# //// report view can request the comment counter that get_comment_count() fills at the end of
+			# //// this file. Without it validate_fields() rejects the column as an invalid fieldname.
+			# //// if wildcard:
+			if wildcard or fieldname in allowed_special_fields:
 				continue
 			else:
 				raise_invalid_field(fieldname)
@@ -185,6 +214,11 @@ def validate_fields(data):
 				data.fields.remove(field)
 
 
+
+# //// Neoffice — cosmetic: upstream leaves TWO blank lines between validate_fields() and this
+# //// def; ours has three. The extra one came in with the `_comment_count` allow-list
+# //// (6d9d979e62, 2024-09-25 "Update reportview.py") and means nothing — recorded only so
+# //// `grep -rn "////"` covers every hunk of this file. Take upstream's spacing at the merge.
 def validate_filters(data, filters):
 	if isinstance(filters, list):
 		# filters as list
@@ -213,6 +247,65 @@ def validate_filters(data, filters):
 			meta, df = get_meta_and_docfield(fieldname, data)
 			if not df:
 				raise_invalid_field(fieldname)
+
+
+# //// Neoffice — added (neoffice-maintenance#3382). On the doctypes an app names in the hook
+# //// `permlevel_guarded_filters`, a filter is refused on a field the user may not read at its permission
+# //// level. v15 strips such a field from the columns (validate_fields above) and, since 15.114, from
+# //// order_by and group_by (DatabaseQuery.validate_fieldlevel_permissions_for_sort), not from the filters:
+# //// « target_weight > 68 », then « > 69 », read a member's hidden value by bisection, and « like %x% »
+# //// guessed a text. Every door a client sends filters through reaches validate_args (the list and report
+# //// views, their count and export, frappe.client.get_list / get_value / get_count, the REST list), and
+# //// the link search calls it (frappe.desk.search); the server's own get_list calls do not.
+# //// Opt-in, not for every doctype: on v15 the desk itself filters by fields some readers cannot read (a
+# //// seller picks the company's address by `is_your_company_address`, the HR app lists an employee's
+# //// leaves by `status`), and refusing those would break them. Upstream develop refuses it for every
+# //// doctype in the query builder (frappe/database/query.py, check_filter_field_permission): drop both,
+# //// and the hook, at Frappe 16.
+# //// 16: the query engine now refuses it for every doctype; kept for the app hook and for the custom search
+# //// queries of the link search, which run their own SQL. To drop once no app names the hook.
+def check_filters_permlevel(data, filters):
+	guarded = set(frappe.get_hooks("permlevel_guarded_filters"))
+	if not guarded or frappe.session.user == "Administrator":
+		return
+	if isinstance(filters, dict):
+		conditions = [[fieldname] for fieldname in filters]
+	elif isinstance(filters, list | tuple):
+		conditions = [condition for condition in filters if isinstance(condition, list | tuple) and condition]
+	else:
+		return
+	for condition in conditions:
+		try:
+			if len(condition) > 3:
+				doctype, fieldname = condition[0], condition[1]
+			elif isinstance(condition[0], str):
+				# « `tabNote`.`public` » names the same column as « tabNote.public »
+				doctype, fieldname = get_parenttype_and_fieldname(condition[0].replace("`", ""), data)
+			else:
+				continue
+			if isinstance(fieldname, str):
+				fieldname = fieldname.strip("`")
+			if not isinstance(fieldname, str) or not isinstance(doctype, str) or is_standard(fieldname):
+				continue
+			if doctype not in guarded and data.doctype not in guarded:
+				continue
+			meta = frappe.get_meta(doctype)
+		except (AttributeError, frappe.DoesNotExistError):
+			# A field this cannot resolve is validate_filters' to refuse, or the query's
+			continue
+		check_filter_permlevel(data, meta, meta.get_field(fieldname))
+
+
+# //// Neoffice — added (neoffice-maintenance#3382): see check_filters_permlevel. A child table's field is
+# //// read through its parent's rules, as get_permitted_fields does for the columns.
+def check_filter_permlevel(data, meta, df):
+	if not df or not df.permlevel:
+		return
+	parenttype = data.doctype if meta.name != data.doctype else data.get("parent_doctype")
+	if df.fieldname not in get_permitted_fields(meta.name, parenttype=parenttype, ignore_virtual=True):
+		raise frappe.PermissionError(
+			_("No permission to read {0}").format(frappe.bold(_(df.label or df.fieldname)))
+		)
 
 
 def setup_group_by(data):
@@ -559,11 +652,14 @@ def _export_query(form_params, csv_params, populate_response=True):
 		if frappe.permissions.can_export(doctype, is_owner=True):
 			for row in ret:
 				if row[-1] != frappe.session.user:
+					# //// Neoffice — upstream injects the raw (English) doctype name into a translated
+					# //// template, so the sentence came out half English; we translate the name too.
 					raise frappe.PermissionError(
-						_("You are not allowed to export {} doctype").format(doctype)
+						_("You are not allowed to export {} doctype").format(_(doctype))
 					)
 		else:
-			raise frappe.PermissionError(_("You are not allowed to export {} doctype").format(doctype))
+			# //// Neoffice — same as above: the doctype name is translated before it is injected.
+			raise frappe.PermissionError(_("You are not allowed to export {} doctype").format(_(doctype)))
 
 	if add_totals_row:
 		ret = append_totals_row(ret)
@@ -789,11 +885,20 @@ def parse_field(field: str | dict) -> tuple[str | None, str]:
 	if isinstance(field, dict):  # for aggregates via qb
 		raise ValueError
 
+	# //// Neoffice — added guard (4e23539603, 2024-09-23 "last updates"): upstream lets a None
+	# //// field reach `field.split(" as ", 1)` and raise AttributeError; ours raises ValueError,
+	# //// which is what the callers already catch. See the marker below for the upstream lines the
+	# //// same commit deleted from this function.
+	# ////
+	if field is None:
+		raise ValueError("Field cannot be None")
+	# ////
 	key = field.split(" as ", 1)[0]
 
-	if key.startswith(("count(", "sum(", "avg(")):
-		raise ValueError
-
+	# //// Neoffice — upstream raises ValueError here when the key starts with `count(`, `sum(` or
+	# //// `avg(`; 4e23539603 (2024-09-23 "last updates") removed those lines, so such a field falls
+	# //// through to the parsing below. 16: an aggregate comes as a dict (refused above), and a
+	# //// non-string field also raises ValueError, which is what the callers catch.
 	if "." in key:
 		table, column = key.split(".", 2)[:2]
 		return table[4:-1], column.strip("`")
@@ -1077,3 +1182,305 @@ def get_filters_cond(doctype, filters, conditions, ignore_permissions=None, with
 	else:
 		cond = ""
 	return cond
+
+# //// Neoffice ▼▼▼ — added block, no upstream equivalent: everything from here to the end of
+# //// the file is ours. Three unrelated features landed in this tail:
+# ////   • 4e23539603 (2024-09-23 "last updates", 23 files, empty message):
+# ////     get_distinct_values, the save/get/delete/push_user_report_settings family (stored in
+# ////     the Neoffice `report_settings` field added to User and System Settings — see
+# ////     NEOFFICE_FORK_MARKERS.md) and the first get_comment_count;
+# ////   • bd41f1e7a5 (2025-02-26 "Update neov2", 40 files, empty message): export_query,
+# ////     sanitize_title, delete_file_after_download — an xlsx export that writes into
+# ////     private/files, creates a File doc and enqueues its own deletion;
+# ////   • 31556fc2b7 (2025-12-02 "fix: get_comment_count reads _comments field instead of
+# ////     counting Comment records"): the report-view meta column showed 0 even when e-mails
+# ////     had been sent, because it only counted Comment rows and not Communications; it now
+# ////     reads the `_comments` field (both kinds) in ONE query instead of one per document.
+# //// TO REVIEW before the v15.120 merge: the two bulk commits carry no message, so only the
+# //// third reason above is recorded; export_query/sanitize_title/delete_file_after_download
+# //// are indented with SPACES in a tab-indented file (its lost final newline was restored at the
+# //// v15.123 merge).
+# //// Nothing upstream sits here, so the merge should append cleanly.
+# ////
+# //// get_distinct_values (maintenance#2054): it read with ignore_permissions=True, so any logged-in
+# //// user, a Website User included, got every distinct value of any field of any doctype. It now
+# //// reads as the caller: select (or read) permission on the doctype, a bare field the caller may
+# //// read at its permission level, then frappe.get_list's user permissions and query conditions.
+# //// Its only caller, our datatable fork (columnmanager.js, Link column autocomplete), asks for
+# //// `name` and also sends `filters`: those are the LIST's filters, not the Link target's, so the
+# //// signature still leaves them out (frappe.call drops an argument the function does not take).
+@frappe.whitelist()
+def get_distinct_values(doctype, fieldname, limit=None):
+	frappe.has_permission(doctype, "select", throw=True)
+	if fieldname not in get_permitted_fields(doctype, ignore_virtual=True):
+		raise_invalid_field(fieldname)
+
+	return frappe.get_list(doctype, fields=[fieldname], distinct=True, limit=cint(limit) or None)
+
+# //// Neoffice — added (neoffice-maintenance#3291): the column layouts of the lists and the Excel file of the rows shown
+# //// are the desk's. These methods asked no right: a portal account (Website User) could write the layouts of every
+# //// desk account, and a file on the server. neoffice_theme's copy for a stock Frappe 16 (report_view.py) asks the same.
+def _neo_desk_user_only():
+	if frappe.get_cached_value("User", frappe.session.user, "user_type") != "System User":
+		frappe.throw(_("Not permitted"), frappe.PermissionError)
+
+
+@frappe.whitelist()
+# //// Neoffice — typed, and a desk account only (#3291, see _neo_desk_user_only above).
+def save_user_report_settings(doctype: str, settings: str):
+	_neo_desk_user_only()
+	user = frappe.session.user
+	user_settings = frappe.db.get_value('User', user, 'report_settings') or '{}'
+	user_settings = frappe.parse_json(user_settings)
+	user_settings[doctype] = settings
+
+	frappe.db.set_value('User', user, 'report_settings', frappe.as_json(user_settings))
+	frappe.db.commit()
+	return user_settings
+
+@frappe.whitelist()
+def save_global_report_settings(doctype, settings):
+	if frappe.session.user == "Administrator":
+		# Retrieve the current global parameters or initialise to an empty object
+		global_defaults = frappe.db.get_single_value('System Settings', 'report_settings') or '{}'
+		global_defaults = frappe.parse_json(global_defaults)
+
+		# Store parameters as a JSON string, as in user parameters
+		global_defaults[doctype] = settings
+
+		# Save global settings in Global Defaults
+		# //// Neoffice — 16 deprecates db.set_value on a Single
+		frappe.db.set_single_value('System Settings', 'report_settings', frappe.as_json(global_defaults))
+		frappe.db.commit()
+
+		return {"message": f"Global default settings for {doctype} saved successfully"}
+	else:
+		frappe.throw(_("You do not have permission to set System Settings"))
+
+@frappe.whitelist()
+def get_user_report_settings(doctype):
+	user = frappe.session.user
+	user_settings = frappe.db.get_value('User', user, 'report_settings') or '{}'
+	user_settings = frappe.parse_json(user_settings)
+
+	# Vérifier les paramètres utilisateurs
+	if doctype in user_settings:
+		return user_settings.get(doctype, {})
+
+	# Si pas de paramètres utilisateurs, vérifier les paramètres globaux
+	global_defaults = frappe.db.get_value('System Settings', None, 'report_settings') or '{}'
+	global_defaults = frappe.parse_json(global_defaults)
+
+	return global_defaults.get(doctype, {})
+
+@frappe.whitelist()
+# //// Neoffice — typed, and a desk account only (#3291, see _neo_desk_user_only above).
+def delete_user_report_settings(doctype: str):
+	_neo_desk_user_only()
+	user = frappe.session.user
+	user_settings = frappe.db.get_value('User', user, 'report_settings') or '{}'
+	user_settings = frappe.parse_json(user_settings)
+
+	if doctype in user_settings:
+		del user_settings[doctype]
+		frappe.db.set_value('User', user, 'report_settings', frappe.as_json(user_settings))
+		frappe.db.commit()
+		return {"message": f"Settings for {doctype} deleted successfully"}
+	else:
+		return {"message": f"No settings found for {doctype}"}
+
+@frappe.whitelist()
+# //// Neoffice — typed, and a desk account only (#3291, see _neo_desk_user_only above).
+def push_user_report_settings_to_all(doctype: str):
+	_neo_desk_user_only()
+	user = frappe.session.user
+	user_settings = frappe.db.get_value('User', user, 'report_settings') or '{}'
+	user_settings = frappe.parse_json(user_settings)
+
+	if doctype in user_settings:
+		settings = user_settings[doctype]
+
+		all_users = frappe.get_all('User', filters={'enabled': 1, 'user_type': 'System User'}, pluck='name')
+		for user in all_users:
+			user_settings = frappe.db.get_value('User', user, 'report_settings') or '{}'
+			user_settings = frappe.parse_json(user_settings)
+			user_settings[doctype] = settings
+			frappe.db.set_value('User', user, 'report_settings', frappe.as_json(user_settings))
+		frappe.db.commit()
+		return {"message": f"Settings for {doctype} pushed to all users successfully"}
+	else:
+		return {"message": f"No settings found for {doctype}"}
+
+@frappe.whitelist()
+# //// Neoffice — typed (#3291).
+def get_comment_count(doctype: str, docnames: str | list):
+	"""Get comment counts from _comments field (includes both Comments and Communications)."""
+	# //// Neoffice — added (#3291): the rows were read by frappe.get_all, whatever the caller may read; the doctype's
+	# //// read right first, and the rows through get_list below.
+	frappe.has_permission(doctype, "read", throw=True)
+	if isinstance(docnames, str):
+		docnames = json.loads(docnames)
+	# //// Neoffice — a list, or nothing to count (#3291).
+	if not isinstance(docnames, list):
+		frappe.throw(_("Invalid data format"))
+
+	# //// Neoffice — a virtual doctype has no table, hence no _comments column: get_all handed the query to
+	# //// its controller, which answered 500 on every list of Bulk Transaction Log (maintenance#2805).
+	if frappe.get_meta(doctype).is_virtual:
+		return {docname: 0 for docname in docnames}
+
+	comment_counts = {}
+
+	# Get _comments field for all docnames in one query
+	# //// Neoffice — get_list, not get_all (#3291): only the rows the caller may read.
+	results = frappe.get_list(
+		doctype,
+		filters={"name": ["in", docnames]},
+		fields=["name", "_comments"],
+		limit_page_length=0
+	)
+
+	# Build lookup from results
+	for row in results:
+		_comments = row.get("_comments") or "[]"
+		try:
+			comment_counts[row.name] = len(json.loads(_comments))
+		except (ValueError, TypeError):
+			comment_counts[row.name] = 0
+
+	# Ensure all requested docnames have an entry (default 0)
+	for docname in docnames:
+		if docname not in comment_counts:
+			comment_counts[docname] = 0
+
+	return comment_counts
+
+# //// Neoffice — upstream's export_query, kept under another name: the definition below (ours,
+# //// e5382efca3 2025-03-18 "Fix bug export", for the report view's Excel button, which sends the rows it
+# //// shows) shadows it. Called without rows - the report view's menu « Export » - ours wrote the first 20
+# //// rows of the list under field names (measured on 03.10: 20 of 1 797 invoices, headed « Sr, name,
+# //// customer »). Without rows it now hands the request to upstream's: every row, the labels, translated
+# //// values, CSV, the export right. neoffice_theme's Excel panel uses its own export (list_export.py).
+_upstream_export_query = export_query
+
+@frappe.whitelist()
+def export_query(data=None, selected_items=None, file_format_type='Excel', title='Exported Data', 
+                start=0, page_length=20, filters=None, fields=None, doctype=None, order_by=None):
+    # //// Neoffice — a desk account only (#3291): the rows come from the caller and go into a file on the server.
+    _neo_desk_user_only()
+    # //// Neoffice — no rows sent: upstream's export reads the list's request from form_dict (see above).
+    if not data:
+        return _upstream_export_query()
+    # Case 1: Data is explicitly provided (direct method call with data)
+    if data:
+        data = frappe.parse_json(data)
+        if not isinstance(data, list):
+            # //// Neoffice — this error was thrown in English; it is now translated.
+            frappe.throw(_("Invalid data format"))
+            
+        # If selected_items is provided, filter the data to include only the selected items
+        if selected_items:
+            selected_items = frappe.parse_json(selected_items)
+            if isinstance(selected_items, list) and len(selected_items) > 0:
+                # Create a set of selected item names for faster lookup
+                selected_set = set(selected_items)
+                # Filter the data to include only the selected items
+                data = [item for item in data if item.get('name') in selected_set]
+    
+    # Case 2: No direct data provided, but we have filters and doctype (from export dialog)
+    elif doctype:
+        # Get the data from the database based on filters and other parameters
+        from frappe.model.db_query import DatabaseQuery
+        
+        # Convert string filters to list if provided
+        if filters and isinstance(filters, str):
+            filters = frappe.parse_json(filters)
+            
+        # If fields is a string, convert to a list
+        if fields and isinstance(fields, str):
+            fields = frappe.parse_json(fields)
+        
+        # Execute the query to get the data
+        query = DatabaseQuery(doctype)
+        if not fields:
+            fields = ['name'] + [f for f in frappe.db.get_table_columns(doctype) 
+                               if f not in ('name', 'owner', 'creation', 'modified', 'modified_by')]
+        
+        data = query.execute(filters=filters, fields=fields, 
+                            order_by=order_by or 'modified desc',
+                            start=cint(start), page_length=cint(page_length))
+        
+        # Convert to list of dicts
+        if data:
+            keys = [d.strip() for d in fields]
+            data = [dict(zip(keys, row)) for row in data]
+    
+    # If no data found after processing both cases
+    if not data or len(data) == 0:
+        # //// Neoffice — this error was thrown in English; it is now translated.
+        frappe.throw(_("No data provided for export"))
+        
+    # Create headers and rows
+    headers = ["Sr"] + list(data[0].keys())
+        
+    rows = []
+    for i, row in enumerate(data):
+        rows.append([i + 1] + list(row.values()))
+        
+    content = []
+    content.append(headers)
+    content.extend(rows)
+    
+    if file_format_type == "Excel":
+        file_extension = "xlsx"
+        title = sanitize_title(title)
+        file_content = make_xlsx(content, title).getvalue()
+        file_name = f"{title}.{file_extension}"
+        file_path = os.path.join(frappe.get_site_path("private", "files"), file_name)
+        
+        # Write the file
+        with open(file_path, "wb") as f:
+            f.write(file_content)
+            
+        file_url = f"/private/files/{file_name}"
+        
+        # Create the File document
+        file_doc = frappe.get_doc({
+            "doctype": "File",
+            "file_name": file_name,
+            "file_url": file_url,
+            "is_private": 1
+        })
+        file_doc.insert()
+        
+        # Schedule the file deletion
+        frappe.enqueue(
+            'frappe.desk.reportview.delete_file_after_download',
+            file_url=file_url,
+            file_name=file_doc.name,
+            timeout=300
+        )
+        
+        return {"file_url": file_doc.file_url}
+    else:
+        # //// Neoffice — this error was thrown in English; it is now translated.
+        frappe.throw(_("Unsupported file format"))
+
+def sanitize_title(title):
+    title = title.replace(" ", "_")
+    title = re.sub(r'[^\w\-]', '', title)
+    return title
+	
+
+# //// Neoffice — not an endpoint (maintenance#1740): only export_query's own background job calls it, with the
+# //// path of the file it wrote. Whitelisted, it removed whatever path the caller named ("../" included), for any
+# //// signed-in user, portal accounts too. neoffice_theme's twin was fixed the same way (#853, #883).
+def delete_file_after_download(file_url, file_name):
+    try:
+        file_doc = frappe.get_doc("File", file_name)
+        file_path = frappe.get_site_path(file_url.lstrip('/'))
+        if os.path.exists(file_path):
+            os.remove(file_path)
+        file_doc.delete()
+    except Exception as e:
+        frappe.log_error(f"Failed to delete file {file_url}: {str(e)}")

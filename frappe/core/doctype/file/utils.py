@@ -125,6 +125,14 @@ def get_web_image(file_url: str) -> tuple["ImageFile", str, str]:
 	from frappe.utils.image import Image
 
 	file_url = frappe.utils.get_url(file_url)
+	# //// Neoffice ▼▼▼ neoffice-maintenance#3809: a File's address is the site's content. The site's own public
+	# //// file is read from the disk (its name leads to loopback on the server); any other address is read
+	# //// from a public server only, checked when the connection is made, and within a time limit.
+	if own_file := _own_public_file(file_url):
+		return get_local_image(own_file)
+	from frappe.utils.public_request import NonPublicAddressError, public_session
+
+	# ▲▲▲
 	site_url = frappe.utils.get_url().rstrip("/")
 
 	def validate_external_url(url: str) -> None:
@@ -133,14 +141,20 @@ def get_web_image(file_url: str) -> tuple["ImageFile", str, str]:
 		try:
 			validate_egress_url(url)
 		except ValueError as e:
-			frappe.throw(_("Cannot fetch image from {0}: {1}").format(url, str(e)))
+			# //// Neoffice — raised without a message of its own, so that make_thumbnail skips it (#3809);
+			# //// upstream throws, which stops the caller.
+			raise NonPublicAddressError(_("Cannot fetch image from {0}: {1}").format(url, str(e))) from e
 
 	validate_external_url(file_url)
 
+	# //// Neoffice — #3809: upstream checks the address before the request; this session also checks the
+	# //// address it connects to, at each hop.
+	session = public_session()
 	# Redirects are followed manually so each hop's destination gets the same
 	# validation as the original URL.
 	for _attempt in range(MAX_WEB_IMAGE_REDIRECTS + 1):
-		r = requests.get(file_url, stream=True, allow_redirects=False)
+		# //// Neoffice — our session: it checks the address it connects to (#3809).
+		r = session.get(file_url, stream=True, allow_redirects=False, timeout=(10, 60))
 		if not r.is_redirect:
 			break
 		file_url = urljoin(file_url, r.headers["Location"])
@@ -174,6 +188,24 @@ def get_web_image(file_url: str) -> tuple["ImageFile", str, str]:
 	filename = "/files/" + strip(unquote(filename))
 
 	return image, filename, extn
+
+
+# //// Neoffice ▼▼▼ neoffice-maintenance#3809: see get_web_image
+def _own_public_file(url: str) -> str | None:
+	"""The /files/ path of this site's public file that `url` names, if it is on the disk, else None."""
+	import posixpath
+	from urllib.parse import urlsplit
+
+	parts = urlsplit(url)
+	if not parts.hostname or parts.query or parts.hostname != urlsplit(frappe.utils.get_url()).hostname:
+		return None
+	path = posixpath.normpath(unquote(parts.path))
+	if not path.startswith("/files/") or not os.path.isfile(frappe.get_site_path("public", path.lstrip("/"))):
+		return None
+	return path
+
+
+# ▲▲▲
 
 
 def delete_file(path: str) -> None:
@@ -397,13 +429,48 @@ def attach_files_to_document(doc: "Document", event) -> None:
 			attached_to_doctype=doc.doctype,
 			attached_to_field=df.fieldname,
 			folder="Home/Attachments",
+			# //// Neoffice — is_private set so the duplicate-content hash check below reads the
+			# //// right folder (6f2cb90e17 "fix(file): the same content is not attached again to
+			# //// a field under another url")
+			is_private=cint(value.startswith("/private")),
 		)
+		# //// Neoffice — is_private above lets the content hash read the right folder. And the
+		# //// same content may already be attached to this field under another url.
+		# //// File.validate_duplicate_entry points a new record at an older copy of the same content
+		# //// attached to the document, and still inserts it: the url check above then never matched
+		# //// again, and every save of the document added one more record (764 on one company's
+		# //// settings, saved by each update, their logo shown 760 times). Same content, same
+		# //// document and field: nothing to attach.
+		if _content_already_attached(file):
+			continue
 		messages = len(frappe.local.message_log)
 		try:
 			file.insert(ignore_permissions=True)
 		except Exception:
 			del frappe.local.message_log[messages:]
 			doc.log_error("Error Attaching File")
+
+
+def _content_already_attached(file: "File") -> bool:
+	"""//// Neoffice — added (see attach_files_to_document): whether a File with this content is
+	attached to the same document and field."""
+	try:
+		file.generate_content_hash()
+	except Exception:
+		return False
+	return bool(
+		file.content_hash
+		and frappe.db.exists(
+			"File",
+			{
+				"content_hash": file.content_hash,
+				"is_private": file.is_private,
+				"attached_to_doctype": file.attached_to_doctype,
+				"attached_to_name": file.attached_to_name,
+				"attached_to_field": file.attached_to_field,
+			},
+		)
+	)
 
 
 def relink_files(doc, fieldname, temp_doc_name):
@@ -488,6 +555,9 @@ def find_file_by_url(path: str, name: str | None = None) -> "File" | None:
 		filters["name"] = str(name)
 
 	files = frappe.get_all("File", filters=filters, fields="*")
+	# //// Neoffice — the database compares without case or accents, the disk byte for byte: only a record
+	# //// of exactly this URL vouches for the file served (neoffice-maintenance#1828).
+	files = [file_data for file_data in files if file_data.file_url == str(path)]
 
 	# this file might be attached to multiple documents
 	# if the file is accessible from any one of those documents

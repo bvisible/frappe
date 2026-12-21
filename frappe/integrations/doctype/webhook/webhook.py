@@ -15,6 +15,11 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils.background_jobs import get_queues_timeout
 from frappe.utils.jinja import validate_template
+from frappe.utils.public_request import (  # //// Neoffice — neoffice-maintenance#3809
+	NonPublicAddressError,
+	check_public_url,
+	public_session,
+)
 from frappe.utils.safe_exec import expression_safe_globals, get_safe_globals
 
 WEBHOOK_SECRET_HEADER = "X-Frappe-Webhook-Signature"
@@ -101,6 +106,10 @@ class Webhook(Document):
 				raise frappe.ValidationError
 		except Exception as e:
 			frappe.throw(_("Check Request URL"), exc=e)
+		# //// Neoffice — neoffice-maintenance#3809: a webhook calls a public server only. A fixed server name is
+		# //// checked when the webhook is saved; every address, a dynamic one too, when it is called.
+		if "{" not in urlparse(self.request_url).netloc:
+			check_public_url(self.request_url)
 
 	def validate_request_body(self):
 		if self.request_structure:
@@ -160,7 +169,8 @@ def enqueue_webhook(doc, webhook) -> None:
 			webhook: Webhook = frappe.get_doc("Webhook", webhook.get("name"))
 		request_url = webhook.request_url
 		if webhook.is_dynamic_url:
-			request_url = frappe.render_template(webhook.request_url, get_context(doc))
+			# //// Neoffice — neoffice-maintenance#3807: a webhook is written in the site: the restricted set
+			request_url = frappe.render_template(webhook.request_url, get_context(doc), restrict_globals=True)
 		data = get_webhook_data(doc, webhook)
 		headers = get_webhook_headers(doc, webhook, data=data)
 
@@ -169,9 +179,12 @@ def enqueue_webhook(doc, webhook) -> None:
 		log_request(webhook.name, doc.doctype, doc.name, request_url, headers, data)
 		return
 
+	# //// Neoffice — neoffice-maintenance#3809: the address is the site's: a public server only, checked when
+	# //// the connection is made. A refused address is logged once and never retried.
+	session = public_session()
 	for i in range(3):
 		try:
-			r = requests.request(
+			r = session.request(  # //// Neoffice — neoffice-maintenance#3809, see above
 				method=webhook.request_method,
 				url=request_url,
 				data=frappe.as_json(data),
@@ -181,6 +194,16 @@ def enqueue_webhook(doc, webhook) -> None:
 			r.raise_for_status()
 			frappe.logger().debug({"webhook_success": r.text})
 			log_request(webhook.name, doc.doctype, doc.name, request_url, headers, data, r)
+			break
+
+		# //// Neoffice — neoffice-maintenance#3809: a refused address is logged once and never retried
+		except NonPublicAddressError as e:
+			frappe.logger().debug({"webhook_error": e, "try": i + 1})
+			log_request(webhook.name, doc.doctype, doc.name, request_url, headers, data)
+			# //// Neoffice — 16: a webhook run by a workflow transition stops the transition when it fails
+			if webhook.webhook_docevent == "workflow_transition":
+				session.close()
+				raise
 			break
 
 		except requests.exceptions.ReadTimeout as e:
@@ -194,7 +217,9 @@ def enqueue_webhook(doc, webhook) -> None:
 				sleep(3 * i + 1)
 				continue
 			if webhook.webhook_docevent == "workflow_transition":
+				session.close()  # //// Neoffice — neoffice-maintenance#3809, see above
 				raise e
+	session.close()  # //// Neoffice — neoffice-maintenance#3809, see above
 
 
 def log_request(
@@ -254,7 +279,8 @@ def get_webhook_data(doc, webhook):
 	if webhook.webhook_data:
 		data = {w.key: doc.get(w.fieldname) for w in webhook.webhook_data}
 	elif webhook.webhook_json:
-		data = frappe.render_template(webhook.webhook_json, get_context(doc))
+		# //// Neoffice — neoffice-maintenance#3807: a webhook is written in the site: the restricted set
+		data = frappe.render_template(webhook.webhook_json, get_context(doc), restrict_globals=True)
 		data = json.loads(data)
 
 	return data

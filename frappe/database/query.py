@@ -322,6 +322,9 @@ class Engine:
 				qb.DocType(self.permission_doctype) if self.permission_doctype != self.doctype else self.table
 			)
 
+		# //// Neoffice — read by select_version_data_readably_in_engine: a grouped row may mix several Versions
+		self.neoffice_grouped = bool(group_by)
+
 		is_select = False
 		if update:
 			self.query = qb.update(self.table, immutable=False)
@@ -412,6 +415,13 @@ class Engine:
 		if not self.fields:
 			self.fields = [self.table.name]
 
+		# //// Neoffice — neoffice-maintenance#2296: the data of a Version is filtered for its reader once read
+		# //// (version.py, ported from DatabaseQuery: 16's lists run here)
+		if self.apply_permissions and self.doctype == "Version":
+			from frappe.core.doctype.version.version import select_version_data_readably_in_engine
+
+			select_version_data_readably_in_engine(self)
+
 		self.query._child_queries = []
 		self.query._name_field_injected = False
 		has_select_field = False
@@ -425,6 +435,9 @@ class Engine:
 				self.query = field.apply_select(self.query, engine=self)
 				has_select_field = True
 			elif isinstance(field, ChildQuery):
+				# //// Neoffice — neoffice-maintenance#3221: rows read by a child query follow the child's hook too
+				if self.apply_permissions:
+					field.neoffice_hook_conditions = self.get_child_hook_conditions(field.doctype)
 				self.query._child_queries.append(field)
 				has_child_queries = True
 			else:
@@ -1683,6 +1696,11 @@ class Engine:
 			return
 
 		if self.permission_doctype != self.doctype:
+			# //// Neoffice — neoffice-maintenance#894: a child table listed through a named parent gives that parent's
+			# //// rows only. Upstream joins the parent on its name alone, and returns early for a Single parent, so
+			# //// rows of another parent type came out.
+			self.query = self.query.where(self.table.parenttype == self.permission_doctype)
+
 			parent_meta = frappe.get_meta(self.permission_doctype)
 			if parent_meta.issingle:
 				# Child table of single doctype
@@ -1776,7 +1794,8 @@ class Engine:
 			if c := frappe.call(frappe.get_attr(method), self.user, doctype=doctype):
 				# Hooks may return a raw SQL string or a pypika term. A term already
 				# participates in `Criterion.all`/`get_sql`, so only strings need wrapping.
-				conditions.append(RawCriterion(f"({c})") if isinstance(c, str) else c)
+				# //// Neoffice — the newline before ")" ends a trailing "--" comment a fragment might carry
+				conditions.append(RawCriterion(f"({c}\n)") if isinstance(c, str) else c)
 
 		active_child_tables = []
 		current_tables = self.get_queried_tables()
@@ -1792,7 +1811,7 @@ class Engine:
 			if condition := script.get_permission_query_conditions(
 				self.user, active_child_tables=active_child_tables
 			):
-				conditions.append(RawCriterion(f"({condition})"))
+				conditions.append(RawCriterion(f"({condition}\n)"))  # //// Neoffice — newline, as above
 
 		if conditions and getattr(table, "alias", None):
 			base_table = frappe.qb.DocType(doctype)
@@ -1800,6 +1819,20 @@ class Engine:
 				frappe.qb.from_(base_table).select(base_table.name).where(Criterion.all(conditions))
 			)
 			return [table.name.isin(permitted_names)]
+		return conditions
+
+	# //// Neoffice — added (neoffice-maintenance#3221): a child table read through its parent follows its own
+	# //// permission_query_conditions hook. Upstream joins it on the parent alone, so a column of a child row that a
+	# //// list of the child itself hides (a health answer of a booking, for a desk account that may not read health
+	# //// data) was read through the parent's list. Only the child doctype's own hooks, not "*". Keep at every merge
+	# //// while upstream joins child tables on the parent alone.
+	def get_child_hook_conditions(self, doctype: str) -> list:
+		conditions = []
+		for method in frappe.get_hooks("permission_query_conditions", {}).get(doctype, []):
+			if condition := frappe.call(frappe.get_attr(method), self.user, doctype=doctype):
+				if isinstance(condition, str):
+					condition = RawCriterion(f"({condition}\n)")
+				conditions.append(condition)
 		return conditions
 
 	def get_permission_type(
@@ -2246,6 +2279,11 @@ class ChildTableField(DynamicTableField):
 			)
 			if self.parent_fieldname:
 				join_conditions &= self.table.parentfield == self.parent_fieldname
+			# //// Neoffice — neoffice-maintenance#3221: the child's own hook, in the join (get_child_hook_conditions): the
+			# //// parent row stays listed, the hidden child row's columns read empty
+			if engine is not None and engine.apply_permissions:
+				for condition in engine.get_child_hook_conditions(self.doctype):
+					join_conditions &= condition
 			query = query.left_join(self.table).on(join_conditions)
 		return query
 
@@ -2308,12 +2346,17 @@ class ChildQuery:
 			"parentfield": self.fieldname,
 			"parent": ["in", parent_names],
 		}
-		return frappe.qb.get_query(
+		# //// Neoffice — kept in a variable: our conditions are added below.
+		query = frappe.qb.get_query(
 			self.doctype,
 			fields=[*self.fields, "parent", "parentfield"],
 			filters=filters,
 			order_by="idx asc",
 		)
+		# //// Neoffice — neoffice-maintenance#3221: set by the parent query when it applies permissions
+		for condition in getattr(self, "neoffice_hook_conditions", []):
+			query = query.where(condition)
+		return query
 
 
 def get_nested_set_hierarchy_result(doctype: str, name: str, hierarchy: str) -> list[str]:

@@ -173,6 +173,14 @@ body {
 }
 
 .page-card-head {
+	//// Neoffice — added (bdc70e06a5, 2025-03-14 "Bug css ans fix bug view"; the commit carries
+	//// no rationale): stacks the login card head (logo + title) as a column. TO REVIEW before
+	//// the upstream merge.
+	//// 16: the sign-in and new-password pages stack it by their own classes (flex flex-col), so these two
+	//// lines repeat upstream there: nothing to see, kept until the review above.
+	display: flex;
+	flex-direction: column;
+
 	img.app-logo {
 		max-height: 32px;
 		width: auto;

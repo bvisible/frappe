@@ -778,6 +778,18 @@ class TestUser(IntegrationTestCase):
 		self.assertIsNone(reset_password(user="random"))
 		self.assertEqual(frappe.message_log[0].get("message"), _GENERIC_MSG)
 
+		# //// Neoffice — plus a disabled account: that is the case our 15.89 base answered "disabled",
+		# //// and upstream's test skips it (neoffice-maintenance#353).
+		test_user.db_set("enabled", 0)
+		try:
+			frappe.clear_messages()
+			frappe.local.response.pop("http_status_code", None)
+			self.assertIsNone(reset_password(user="test2@example.com"))
+			self.assertEqual(frappe.message_log[0].get("message"), _GENERIC_MSG)
+			self.assertEqual(frappe.local.response.get("http_status_code"), None)
+		finally:
+			test_user.db_set("enabled", 1)
+
 	def test_user_onload_modules(self):
 		"""The editor lists custom modules, and keeps a blocked module even after it is deleted"""
 		from frappe.desk.form.load import getdoc

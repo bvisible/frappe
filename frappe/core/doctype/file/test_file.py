@@ -33,6 +33,9 @@ if TYPE_CHECKING:
 test_content1 = "Hello"
 test_content2 = "Hello World"
 
+# //// Neoffice — no `test_dependencies = ["User"]` here: on a site with ERPNext, User's links pull ERPNext's
+# //// test records, which die there before any test runs. TestAttachmentsAccess makes the users it needs.
+
 
 def make_test_doc(ignore_permissions=False):
 	d = frappe.new_doc("ToDo")
@@ -1094,6 +1097,44 @@ class TestAttachment(IntegrationTestCase):
 
 		self.assertTrue(exists)
 
+	def test_the_same_content_is_not_attached_again_under_another_url(self):
+		# //// Neoffice — added test (see attach_files_to_document): a field pointing at a copy of a
+		# //// file already attached to it must not gain one more File at every save.
+		doc = frappe.get_doc(doctype=self.test_doctype, title="neo same content").insert()
+		other = frappe.get_doc(doctype=self.test_doctype, title="neo same content, other").insert()
+		content = "Neoffice same content " + frappe.generate_hash()
+		first = frappe.get_doc(
+			{
+				"doctype": "File",
+				"file_name": "neo_same_a.txt",
+				"content": content,
+				"attached_to_doctype": self.test_doctype,
+				"attached_to_name": doc.name,
+				"attached_to_field": "attachment",
+			}
+		).insert()
+		# The same content under another name on disk, attached elsewhere: File would store a
+		# content it already has under the first url, so the copy is written directly.
+		copy_name = f"neo_same_b_{frappe.generate_hash(length=6)}.txt"
+		with open(frappe.get_site_path("public", "files", copy_name), "w") as f:
+			f.write(content)
+		second = frappe.get_doc(
+			{
+				"doctype": "File",
+				"file_url": f"/files/{copy_name}",
+				"attached_to_doctype": self.test_doctype,
+				"attached_to_name": other.name,
+			}
+		).insert()
+		self.assertNotEqual(first.file_url, second.file_url)
+
+		doc.attachment = second.file_url
+		doc.save()
+		doc.save()
+
+		attached = {"attached_to_doctype": self.test_doctype, "attached_to_name": doc.name}
+		self.assertEqual(frappe.db.count("File", attached), 1)
+
 	def test_unchanged_private_attachment_is_not_reattached_on_save(self):
 		file = frappe.get_doc(
 			{
@@ -1493,6 +1534,38 @@ class TestAttachmentsAccess(IntegrationTestCase):
 		frappe.set_user("Administrator")
 		frappe.db.rollback()
 
+	# //// Neoffice — added (neoffice-maintenance#1744): the test above acts as two of frappe's User test
+	# //// records, which only a run that made them has. Upstream's whole-suite CI made them in an earlier
+	# //// module; a run of File's tests alone (our CI) did not, and making them pulls ERPNext's test records
+	# //// on a site that has it, which die there. The "System Manager" was then a user without any role,
+	# //// File's list rule rightly showed it its own files only, and the test failed. The two users are made
+	# //// here when missing, as their test records define them, and removed after the class.
+	USERS = (("test@example.com", ("System Manager",)), ("test4@example.com", ()))
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		frappe.set_user("Administrator")
+		cls.users_made_here = []
+		for email, roles in cls.USERS:
+			if frappe.db.exists("User", email):
+				continue
+			user = frappe.get_doc(
+				{"doctype": "User", "email": email, "first_name": "_Test", "send_welcome_email": 0}
+			).insert(ignore_permissions=True)
+			if roles:
+				user.add_roles(*roles)
+			cls.users_made_here.append(email)
+		frappe.db.commit()
+
+	@classmethod
+	def tearDownClass(cls):
+		frappe.set_user("Administrator")
+		for email in cls.users_made_here:
+			frappe.delete_doc("User", email, force=True, ignore_permissions=True)
+		frappe.db.commit()
+		super().tearDownClass()
+
 
 class TestFileUtils(IntegrationTestCase):
 	def test_extract_images_from_doc(self):
@@ -1648,7 +1721,8 @@ class TestFileUtils(IntegrationTestCase):
 		final_response = MagicMock(is_redirect=False, content=image_bytes)
 		final_response.raise_for_status.return_value = None
 
-		with patch("requests.get", side_effect=[redirect_response, final_response]) as mock_get:
+		# //// Neoffice — the image is asked through public_session() (#3809), not requests.get
+		with patch("requests.Session.get", side_effect=[redirect_response, final_response]) as mock_get:
 			_, _, extn = get_web_image("http://8.8.8.8/initial.jpg")
 
 		self.assertEqual(mock_get.call_count, 2)
@@ -1657,7 +1731,8 @@ class TestFileUtils(IntegrationTestCase):
 	def test_get_web_image_rejects_redirect_to_restricted_address(self):
 		redirect_response = MagicMock(is_redirect=True, headers={"Location": "http://127.0.0.1/secret"})
 
-		with patch("requests.get", side_effect=[redirect_response]) as mock_get:
+		# //// Neoffice — the image is asked through public_session() (#3809), not requests.get
+		with patch("requests.Session.get", side_effect=[redirect_response]) as mock_get:
 			self.assertRaisesRegex(
 				ValidationError,
 				"internal address",
@@ -2233,3 +2308,600 @@ class TestFilePermissionQuery(UnitTestCase):
 		):
 			# should not raise frappe.exceptions.DoesNotExistError
 			get_permission_query_conditions(user="test1@example.com")
+
+
+def _make_blogger_role():
+	"""A desk role that makes a test user a System User. Frappe 16 no longer ships the Blog module."""
+	if not frappe.db.exists("Role", "Blogger"):
+		frappe.get_doc(doctype="Role", role_name="Blogger", desk_access=1).insert(ignore_permissions=True)
+
+
+# //// Neoffice — added tests (no upstream equivalent): the File list condition reads only the kinds
+# //// that have a file attached. Upstream read the meta of EVERY kind the reader may read, on each File
+# //// list query: about 1,200 on a full bench, 1 s with a warm cache and over 20 s after a cache clear.
+class TestFilePermissionQueryReadsOnlyAttachedKinds(IntegrationTestCase):
+	READER = "test-file-kinds-reader@example.com"
+	DOCTYPE = "Test Kind Without Attachment"
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		frappe.get_doc(
+			doctype="DocType",
+			name=cls.DOCTYPE,
+			module="Custom",
+			custom=1,
+			fields=[{"label": "Title", "fieldname": "title", "fieldtype": "Data"}],
+			permissions=[{"role": "All", "read": 1, "create": 1}],
+		).insert(ignore_if_duplicate=True)
+		_make_blogger_role()
+		if not frappe.db.exists("User", cls.READER):
+			# a desk reader of its own: Blogger makes it a System User, as on the desk
+			with patch("frappe.sendmail"):
+				frappe.get_doc(
+					doctype="User",
+					email=cls.READER,
+					first_name="File kinds reader",
+					send_welcome_email=0,
+					roles=[{"role": "Blogger"}],
+				).insert(ignore_permissions=True)
+		frappe.db.commit()
+
+	@classmethod
+	def tearDownClass(cls):
+		frappe.set_user("Administrator")
+		frappe.delete_doc("User", cls.READER, force=True, ignore_permissions=True)
+		frappe.delete_doc("DocType", cls.DOCTYPE, force=True, ignore_permissions=True)
+		frappe.db.commit()
+		super().tearDownClass()
+
+	def setUp(self):
+		frappe.set_user("Administrator")
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+		frappe.db.rollback()
+
+	def condition_and_kinds_read(self):
+		"""The reader's File condition, and the kinds whose meta was read to build it."""
+		from frappe.core.doctype.file.file import get_permission_query_conditions
+
+		frappe.local.role_permissions = {}
+		with patch.object(frappe, "get_meta", wraps=frappe.get_meta) as get_meta:
+			condition = get_permission_query_conditions(self.READER)
+		return condition, {call.args[0] for call in get_meta.call_args_list if call.args}
+
+	def test_a_kind_without_a_file_is_neither_read_nor_named(self):
+		condition, read = self.condition_and_kinds_read()
+		self.assertNotIn(self.DOCTYPE, read)
+		self.assertNotIn(self.DOCTYPE, condition)
+
+	def test_a_kind_with_a_file_is_still_named_and_listed(self):
+		record = frappe.get_doc({"doctype": self.DOCTYPE, "title": "with a file"}).insert(
+			ignore_permissions=True
+		)
+		attached = frappe.new_doc(
+			"File",
+			file_name="attached_kind.txt",
+			attached_to_doctype=self.DOCTYPE,
+			attached_to_name=record.name,
+			content="attached",
+			is_private=1,
+		).insert(ignore_permissions=True)
+
+		condition = self.condition_and_kinds_read()[0]
+		self.assertIn(self.DOCTYPE, condition)
+		# this condition alone: an installed app may AND its own File condition to it in get_list
+		listed = frappe.db.sql_list(
+			f"select name from `tabFile` where name = %s and {condition}", (attached.name,)
+		)
+		self.assertEqual(listed, [attached.name])
+
+
+# //// Neoffice — added tests (no upstream equivalent): our fork slugs file names and URLs
+# //// (File.before_insert, File.validate_file_url, handler.upload_file). The URL must keep naming
+# //// the file that is actually on disk (neoffice-maintenance#662).
+def _png_bytes():
+	from io import BytesIO
+
+	from PIL import Image
+
+	buffer = BytesIO()
+	Image.new("RGB", (4, 4), "white").save(buffer, format="PNG")
+	return buffer.getvalue()
+
+
+class TestNeofficeFileNames(IntegrationTestCase):
+	def assertOnDisk(self, doc):
+		self.assertTrue(os.path.isfile(doc.get_full_path()), doc.file_url)
+		self.assertEqual(doc.file_url.rsplit("/", 1)[1], os.path.basename(doc.get_full_path()))
+
+	def test_a_document_named_with_a_space_and_an_accent_is_stored(self):
+		"""What a Communication does with a printed attachment: a name built by code, not typed."""
+		suffix = frappe.generate_hash(length=6)
+		doc = frappe.get_doc(
+			{
+				"doctype": "File",
+				"file_name": f"Salary Certificate été {suffix}.txt",
+				"content": f"certificate {suffix}".encode(),
+				"is_private": 1,
+			}
+		).insert(ignore_permissions=True)
+		self.assertOnDisk(doc)
+		self.assertEqual(doc.get_content(), f"certificate {suffix}".encode())
+
+	def test_a_legacy_upload_named_with_spaces_can_be_attached_again(self):
+		"""Attaching an existing file again (email composer, attach from library) creates a File
+		by URL, and uploads stored before names were slugged still carry spaces."""
+		from frappe.core.doctype.file.utils import get_content_hash
+
+		name = f"legacy upload {frappe.generate_hash(length=6)}.txt"
+		path = get_files_path(name)
+		with open(path, "w") as f:
+			f.write(name)
+		self.addCleanup(lambda: os.path.exists(path) and os.remove(path))
+		legacy = frappe.new_doc("File")
+		legacy.update(
+			{
+				"name": frappe.generate_hash(length=10),
+				"file_name": name,
+				"file_url": f"/files/{name}",
+				"content_hash": get_content_hash(name.encode()),
+			}
+		)
+		legacy.db_insert()  # as stored back then, without today's validation
+
+		doc = frappe.get_doc({"doctype": "File", "file_url": f"/files/{name}"}).insert(ignore_permissions=True)
+		self.assertEqual(doc.file_url, f"/files/{name}")
+		self.assertEqual(doc.get_content(), name)  # read from disk: text comes back decoded
+
+	def test_an_image_name_is_still_cleaned(self):
+		suffix = frappe.generate_hash(length=6)
+		doc = frappe.get_doc(
+			{"doctype": "File", "file_name": f"Photo été {suffix}-800x600.png", "content": _png_bytes()}
+		).insert(ignore_permissions=True)
+		self.assertTrue(doc.file_name.startswith(f"Photo-ete-{suffix}"), doc.file_name)
+		self.assertNotIn(" ", doc.file_url)
+		self.assertOnDisk(doc)
+
+	def test_an_image_named_only_by_its_size_keeps_a_name(self):
+		"""Stripping "1200x800" left ".png": a dot file, which web servers commonly refuse to serve."""
+		doc = frappe.get_doc(
+			{"doctype": "File", "file_name": "1200x800.png", "content": _png_bytes() + os.urandom(8)}
+		).insert(ignore_permissions=True)
+		self.assertFalse(doc.file_name.startswith("."), doc.file_name)
+		self.assertOnDisk(doc)
+
+
+# //// Neoffice — added tests (no upstream equivalent): the `file_content_transformers` hook and the EXIF strip's
+# //// new leniency in File.save_file (#1526).
+def uppercase_transformer(content, file_name, content_type, is_private):
+	"""A transformer for the tests: it rewrites the text it is given."""
+	return content.upper()
+
+
+def declining_transformer(content, file_name, content_type, is_private):
+	return None
+
+
+def failing_transformer(content, file_name, content_type, is_private):
+	raise RuntimeError("transformer broken")
+
+
+TRANSFORMER_CALLS = []
+
+
+def spying_transformer(content, file_name, content_type, is_private):
+	TRANSFORMER_CALLS.append((file_name, content_type, is_private))
+
+
+def reencoding_transformer(content, file_name, content_type, is_private):
+	"""Saves the photograph again, with no metadata and in a way the EXIF strip would not reproduce."""
+	import io
+
+	from PIL import Image
+
+	buffer = io.BytesIO()
+	Image.open(io.BytesIO(content)).save(buffer, "JPEG", quality=80, progressive=True)
+	return buffer.getvalue()
+
+
+def _jpeg_bytes(exif=False):
+	import io
+
+	from PIL import Image
+
+	image = Image.effect_noise((120, 90), 60).convert("RGB")
+	tags = Image.Exif()
+	tags[0x010F] = "Phone Maker"  # Make
+	tags[0x0112] = 6  # Orientation
+	buffer = io.BytesIO()
+	if exif:
+		image.save(buffer, "JPEG", quality=90, exif=tags)
+	else:
+		image.save(buffer, "JPEG", quality=90)
+	return buffer.getvalue()
+
+
+class TestNeofficeFileContentTransformers(IntegrationTestCase):
+	HOOK = "file_content_transformers"
+	PATH = "frappe.core.doctype.file.test_file."
+
+	def hooked(self, *functions):
+		"""frappe.get_hooks answering `functions` for the hook under test, and the real answer for the rest."""
+		from unittest import mock
+
+		real = frappe.get_hooks
+
+		def get_hooks(hook=None, *args, **kwargs):
+			if hook == self.HOOK:
+				return [self.PATH + name for name in functions]
+			return real(hook, *args, **kwargs)
+
+		patcher = mock.patch.object(frappe, "get_hooks", get_hooks)
+		patcher.start()
+		self.addCleanup(patcher.stop)
+
+	def stored(self, doc):
+		"""The bytes on the disk: doc.get_content() hands back the content the document was given."""
+		with open(doc.get_full_path(), "rb") as handle:
+			return handle.read()
+
+	def make_file(self, content, name=None, is_private=0):
+		name = name or f"transform-{frappe.generate_hash(length=8)}.txt"
+		return frappe.get_doc(
+			{"doctype": "File", "file_name": name, "content": content, "is_private": is_private}
+		).insert(ignore_permissions=True)
+
+	def test_nothing_declared_nothing_changes(self):
+		doc = self.make_file(b"as received")
+		self.assertEqual(self.stored(doc), b"as received")
+
+	def test_a_transformer_rewrites_the_bytes_before_they_are_hashed(self):
+		from frappe.core.doctype.file.utils import get_content_hash
+
+		self.hooked("uppercase_transformer")
+		doc = self.make_file(b"as received")
+
+		self.assertEqual(self.stored(doc), b"AS RECEIVED")
+		self.assertEqual(doc.content_hash, get_content_hash(b"AS RECEIVED"))
+		self.assertEqual(doc.file_size, len(b"AS RECEIVED"))
+
+	def test_two_uploads_that_come_out_the_same_are_one_file_on_disk(self):
+		self.hooked("uppercase_transformer")
+		first = self.make_file(b"one text")
+		second = self.make_file(b"ONE TEXT")  # another upload, and the same bytes once transformed
+
+		self.assertEqual(first.content_hash, second.content_hash)
+		self.assertEqual(first.file_url, second.file_url)
+
+	def test_a_transformer_may_leave_the_file_alone(self):
+		self.hooked("declining_transformer")
+		self.assertEqual(self.stored(self.make_file(b"kept")), b"kept")
+
+	def test_a_transformer_that_fails_does_not_fail_the_upload(self):
+		self.hooked("failing_transformer", "uppercase_transformer")
+		doc = self.make_file(b"still saved")
+		self.assertEqual(self.stored(doc), b"STILL SAVED")  # the next one still ran
+
+	def test_the_transformers_run_in_order_on_what_the_previous_one_returned(self):
+		self.hooked("uppercase_transformer", "declining_transformer")
+		self.assertEqual(self.stored(self.make_file(b"order")), b"ORDER")
+
+	def test_a_transformer_is_told_the_type_and_the_visibility(self):
+		TRANSFORMER_CALLS.clear()
+		self.hooked("spying_transformer")
+		self.make_file(b"x", name="picture-spy.jpg", is_private=1)
+		self.make_file(b"y", name="picture-spy2.png", is_private=0)
+		self.assertEqual(
+			[call for call in TRANSFORMER_CALLS if call[0].startswith("picture-spy")],
+			[("picture-spy.jpg", "image/jpeg", 1), ("picture-spy2.png", "image/png", 0)],
+		)
+
+	@IntegrationTestCase.change_settings("System Settings", {"strip_exif_metadata_from_uploaded_images": 1})
+	def test_a_jpeg_without_exif_is_stored_byte_for_byte(self):
+		clean = _jpeg_bytes(exif=False)
+		doc = self.make_file(clean, name=f"clean-{frappe.generate_hash(length=6)}.jpg")
+		self.assertEqual(self.stored(doc), clean)
+
+	@IntegrationTestCase.change_settings("System Settings", {"strip_exif_metadata_from_uploaded_images": 1})
+	def test_a_jpeg_with_exif_still_loses_it(self):
+		import io
+
+		from PIL import Image
+
+		doc = self.make_file(_jpeg_bytes(exif=True), name=f"phone-{frappe.generate_hash(length=6)}.jpg")
+		self.assertFalse(Image.open(io.BytesIO(self.stored(doc))).getexif())
+
+	@IntegrationTestCase.change_settings("System Settings", {"strip_exif_metadata_from_uploaded_images": 1})
+	def test_a_stored_jpeg_attached_again_is_not_written_twice(self):
+		first = self.make_file(_jpeg_bytes(exif=True), name=f"again-{frappe.generate_hash(length=6)}.jpg")
+		again = frappe.get_doc(
+			{"doctype": "File", "file_name": first.file_name, "file_url": first.file_url}
+		).insert(ignore_permissions=True)
+		self.assertEqual(again.file_url, first.file_url)
+		self.assertEqual(again.content_hash, first.content_hash)
+
+	@IntegrationTestCase.change_settings("System Settings", {"strip_exif_metadata_from_uploaded_images": 1})
+	def test_the_exif_strip_leaves_alone_what_a_transformer_rewrote(self):
+		self.hooked("reencoding_transformer")
+		source = _jpeg_bytes(exif=True)
+		doc = self.make_file(source, name=f"rewritten-{frappe.generate_hash(length=6)}.jpg")
+		self.assertEqual(self.stored(doc), reencoding_transformer(source, "", "", 0))
+
+
+# //// Neoffice — added tests (no upstream equivalent): the EXIF strip applies the orientation before it drops the
+# //// tag that carries it, and no longer copies the pixels through a Python list (#1540).
+class TestNeofficeStripExifOrientation(IntegrationTestCase):
+	def test_a_photo_taken_upright_comes_back_upright(self):
+		import io
+
+		from PIL import Image
+
+		from frappe.utils.image import strip_exif_data
+
+		stripped = strip_exif_data(_jpeg_bytes(exif=True), "image/jpeg")  # 120 x 90 pixels, orientation 6
+
+		image = Image.open(io.BytesIO(stripped))
+		self.assertEqual(image.size, (90, 120))
+		self.assertFalse(image.getexif())
+
+	def test_a_photo_with_no_orientation_keeps_its_size(self):
+		import io
+
+		from PIL import Image
+
+		from frappe.utils.image import strip_exif_data
+
+		image = Image.open(io.BytesIO(strip_exif_data(_jpeg_bytes(exif=False), "image/jpeg")))
+		self.assertEqual(image.size, (120, 90))
+		self.assertFalse(image.getexif())
+
+	def test_other_modes_are_still_read(self):
+		import io
+
+		from PIL import Image
+
+		from frappe.utils.image import strip_exif_data
+
+		cmyk = io.BytesIO()
+		Image.effect_noise((60, 40), 50).convert("CMYK").save(cmyk, "JPEG")
+		transparent = io.BytesIO()
+		Image.new("RGBA", (60, 40), (10, 20, 30, 128)).save(transparent, "PNG")
+		for content, content_type, size in (
+			(cmyk.getvalue(), "image/jpeg", (60, 40)),
+			(transparent.getvalue(), "image/png", (60, 40)),
+		):
+			with self.subTest(content_type=content_type, size=size):
+				self.assertEqual(Image.open(io.BytesIO(strip_exif_data(content, content_type))).size, size)
+
+	@IntegrationTestCase.change_settings("System Settings", {"strip_exif_metadata_from_uploaded_images": 1})
+	def test_a_private_photo_taken_upright_is_stored_upright(self):
+		import io
+
+		from PIL import Image
+
+		doc = frappe.get_doc(
+			{
+				"doctype": "File",
+				"file_name": f"upright-{frappe.generate_hash(length=6)}.jpg",
+				"content": _jpeg_bytes(exif=True),
+				"is_private": 1,
+			}
+		).insert(ignore_permissions=True)
+		with open(doc.get_full_path(), "rb") as handle:
+			stored = Image.open(io.BytesIO(handle.read()))
+		self.assertEqual(stored.size, (90, 120))
+		self.assertFalse(stored.getexif())
+
+
+# //// Neoffice — added tests (neoffice-maintenance#1738, #1742): a File reaches neither a private file its creator
+# //// may not read nor a path outside the files folder, whatever the spelling of its URL and whichever hook the
+# //// Suite's File override skips. Upstream 972ccf61b7 has no test; the update case is develop's
+# //// test_file_url_change_permission (#43876); the adoption case is cb620dc4ba's test on a version-15 Attach field.
+# //// The two desk users are made here: frappe's test users do not exist on a site restored from production.
+class TestNeofficePrivateFileReferences(IntegrationTestCase):
+	OWNER = "neoffice-file-owner@example.com"
+	OTHER = "neoffice-file-other@example.com"
+	PRIVATE_CONTENT = "neoffice private content"
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		frappe.set_user("Administrator")
+		_make_blogger_role()
+		for email in (cls.OWNER, cls.OTHER):
+			if not frappe.db.exists("User", email):
+				user = frappe.get_doc(
+					{
+						"doctype": "User",
+						"email": email,
+						"first_name": "Neoffice File Test",
+						"send_welcome_email": 0,
+					}
+				).insert(ignore_permissions=True)
+				user.add_roles("Blogger")
+		frappe.db.commit()
+
+	@classmethod
+	def tearDownClass(cls):
+		frappe.set_user("Administrator")
+		for email in (cls.OWNER, cls.OTHER):
+			frappe.delete_doc("User", email, force=True, ignore_permissions=True)
+		frappe.db.commit()
+		super().tearDownClass()
+
+	def setUp(self):
+		frappe.set_user(self.OWNER)
+		self.victim = self.upload("neoffice_victim_file.txt", self.PRIVATE_CONTENT)
+		frappe.set_user(self.OTHER)
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+		frappe.db.rollback()
+
+	def upload(self, file_name, content, is_private=1):
+		return frappe.get_doc(
+			{"doctype": "File", "file_name": file_name, "content": content, "is_private": is_private}
+		).insert()
+
+	def reference(self, file_url, **fields):
+		return frappe.get_doc(
+			{"doctype": "File", "file_name": "neoffice_reference.txt", "file_url": file_url, **fields}
+		)
+
+	@contextmanager
+	def file_outside_the_files_folder(self):
+		"""A file two levels above the public files folder (the site folder), named relative to it."""
+		files_folder = os.path.realpath(get_files_path())
+		path = os.path.join(os.path.dirname(os.path.dirname(files_folder)), "neoffice_outside_test.txt")
+		with open(path, "w") as f:
+			f.write("outside the files folder")
+		try:
+			yield "/files/../../neoffice_outside_test.txt"
+		finally:
+			os.remove(path)
+
+	def test_another_users_private_file_cannot_be_referenced(self):
+		self.assertRaises(frappe.PermissionError, self.reference(self.victim.file_url).insert)
+
+	def test_other_spellings_of_the_url_cannot_reference_it(self):
+		from frappe.utils import get_url
+
+		name = self.victim.file_url.rsplit("/", 1)[1]
+		stem, extension = name.rsplit(".", 1)
+		for file_url in (
+			f"/private/files/./{name}",
+			f"/private/files//{name}",
+			"/private/files/" + name.replace("_", "%5F"),
+			get_url() + self.victim.file_url,
+			# validate_file_url points a URL that is not on disk at its "cleaned" name when that one is
+			f"/private/files/{stem}-1200x800.{extension}",
+		):
+			with self.subTest(file_url=file_url):
+				self.assertRaises(frappe.PermissionError, self.reference(file_url).insert)
+
+	def test_insert_that_skips_the_core_hooks_is_checked(self):
+		# as the Suite's File override does for Drive's own inserts (create_link takes its URL from the caller)
+		doc = self.reference(self.victim.file_url, is_private=1)
+		doc.before_insert = lambda: None
+		doc.validate = lambda: None
+		self.assertRaises(frappe.PermissionError, doc.insert)
+
+	def test_a_file_drive_records_without_its_leading_slash_cannot_be_referenced(self):
+		# Drive (the Suite) records its files as "private/files/Users/…"; the slash makes it the same file
+		self.victim.db_set("file_url", self.victim.file_url.lstrip("/"))
+		self.assertRaises(frappe.PermissionError, self.reference("/" + self.victim.file_url).insert)
+
+	def test_a_link_typed_without_its_scheme_is_stored(self):
+		# Drive's create_link keeps whatever its creator typed: a text that names no file passes the check
+		doc = self.reference("example.com/neoffice-page", is_private=1)
+		doc.before_insert = lambda: None
+		doc.validate = lambda: None
+		doc.insert()
+		self.assertEqual(doc.file_url, "example.com/neoffice-page")
+
+	def test_new_url_on_a_saved_file_is_checked(self):
+		for skip_core_validate in (False, True):
+			with self.subTest(skip_core_validate=skip_core_validate):
+				mine = self.upload(f"neoffice_mine_{int(skip_core_validate)}.txt", "neoffice mine")
+				mine.file_url = self.victim.file_url
+				if skip_core_validate:
+					# as the Suite's File override does for every saved File
+					mine.validate = lambda: None
+				self.assertRaises(frappe.PermissionError, mine.save)
+
+	def test_another_users_unattached_file_is_not_adopted(self):
+		from unittest import mock
+
+		from frappe.core.doctype.file.utils import attach_files_to_document
+
+		user = frappe.get_doc("User", self.OTHER)
+		user.user_image = self.victim.file_url
+		with mock.patch.object(type(user), "log_error"):
+			attach_files_to_document(user, "on_update")
+
+		self.victim.reload()
+		self.assertIsNone(self.victim.attached_to_doctype)
+		self.assertFalse(
+			frappe.db.exists("File", {"file_url": self.victim.file_url, "attached_to_doctype": "User"})
+		)
+
+	def test_a_path_outside_the_files_folder_is_not_read(self):
+		with self.file_outside_the_files_folder() as file_url:
+			self.assertRaisesRegex(ValidationError, "File URL", self.reference(file_url).insert)
+
+	def test_a_full_url_of_this_site_is_validated_before_reading(self):
+		from frappe.utils import get_url
+
+		mine = frappe.get_doc("File", self.upload("neoffice_mine.txt", "neoffice mine").name)
+		with self.file_outside_the_files_folder() as file_url:
+			# kept by a save that skips validate(), as the Suite's File override does
+			mine.file_url = get_url() + file_url
+			self.assertRaisesRegex(ValidationError, "File URL", mine.get_content)
+
+	def test_the_owner_and_administrator_may_reference_it(self):
+		frappe.set_user(self.OWNER)
+		self.reference(self.victim.file_url).insert()
+		frappe.set_user("Administrator")
+		self.reference(self.victim.file_url).insert()
+
+	def test_the_same_content_uploaded_by_another_user_is_stored(self):
+		# save_file points the new record at the older copy of the same content: the uploader's own content
+		doc = self.upload("neoffice_same_content.txt", self.PRIVATE_CONTENT)
+		self.assertEqual(doc.file_url, self.victim.file_url)
+
+	def test_making_a_shared_file_private_is_not_refused(self):
+		# handle_is_private_changed moves the file and every record sharing it: the same file, not a new URL
+		frappe.set_user("Administrator")
+		self.upload("neoffice_shared.txt", "neoffice shared", is_private=0)
+		frappe.set_user(self.OTHER)
+		mine = self.upload("neoffice_shared.txt", "neoffice shared", is_private=0)
+		mine.is_private = 1
+		mine.save()
+		self.assertTrue(mine.file_url.startswith("/private/files/"))
+
+	# //// Neoffice — added tests (neoffice-maintenance#1828): the database compares URLs without case or accents
+	# //// (utf8mb4_unicode_ci), the disk byte for byte. A record spelled differently names other bytes.
+	def other_case(self, file_url):
+		folder, name = file_url.rsplit("/", 1)
+		return f"{folder}/{name.upper()}"
+
+	def a_file_of_mine_at(self, file_url, content="neoffice mine"):
+		"""A file of OTHER's at this URL, written as Administrator: before #1828, OTHER could not store it."""
+		frappe.set_user("Administrator")
+		mine = self.upload(file_url.rsplit("/", 1)[1], content)
+		self.assertEqual(mine.file_url, file_url)
+		mine.db_set("owner", self.OTHER)
+		frappe.set_user(self.OTHER)
+		return frappe.get_doc("File", mine.name)
+
+	def test_a_file_of_ones_own_in_another_case_does_not_vouch_for_anothers(self):
+		self.a_file_of_mine_at(self.other_case(self.victim.file_url))
+		doc = self.reference(self.victim.file_url, is_private=1)
+		# upstream's check reads one record only (see the next test): this one is the fork's
+		doc.before_insert = lambda: None
+		doc.validate = lambda: None
+		self.assertRaises(frappe.PermissionError, doc.insert)
+
+	def test_a_file_of_ones_own_can_be_attached_again_next_to_anothers_in_another_case(self):
+		from frappe.utils import add_to_date, now_datetime
+
+		mine = self.a_file_of_mine_at(self.other_case(self.victim.file_url))
+		# upstream's check reads the newest record the database matches
+		self.victim.db_set("modified", add_to_date(now_datetime(), minutes=1), update_modified=False)
+		doc = self.reference(mine.file_url, is_private=1).insert()
+		self.assertEqual(doc.get_content(), "neoffice mine")
+
+	def test_the_private_files_route_does_not_serve_anothers_file_in_another_case(self):
+		from werkzeug.exceptions import Forbidden
+
+		from frappe.core.doctype.file.utils import find_file_by_url
+		from frappe.utils.response import download_private_file
+
+		mine = self.a_file_of_mine_at(self.other_case(self.victim.file_url))
+		self.assertEqual(find_file_by_url(mine.file_url).name, mine.name)
+		self.assertIsNone(find_file_by_url(self.victim.file_url))
+		set_request(path=self.victim.file_url)
+		frappe.local.form_dict = frappe._dict()
+		self.assertRaises(Forbidden, download_private_file, self.victim.file_url)

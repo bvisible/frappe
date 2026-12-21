@@ -44802,3 +44802,6 @@ msgstr "{} در PATH یافت نشد! این مورد برای تهیه نسخه
 msgid "← Back to upload files"
 msgstr "← بازگشت به آپلود فایل ها"
 
+#: frappe/model/delete_doc.py:253
+msgid "{0} {1}: Submitted Record cannot be deleted. {2}You must Cancel it first.{3}"
+msgstr "{0} {1}: رکورد ارسال شده قابل حذف نیست. ابتدا باید آن را {2} لغو {3} کنید."

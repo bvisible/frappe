@@ -17,6 +17,11 @@
 		<meta name="apple-mobile-web-app-status-bar-style" content="white">
 		<meta name="mobile-web-app-capable" content="yes">
 		<title>{{ app_name }}</title>
+		{#- //// Neoffice — added (4c842a98fc "First change v15"): the desk shell pulls in animate.css so desk pages can use
+		    //// it without a bundle rebuild. Upstream does not. The dotLottie player it loaded too (#205) comes from the theme
+		    //// when a wait lasts (neoffice.desk.loader, called by dom.js), no longer with every page: 124 KB, and a loop
+		    //// left running at every frame (neoffice-maintenance#3262). The 404 page keeps its own tag. -#}
+		<link rel="stylesheet" href="/assets/frappe/css/animate.min.css"/>
 		{% if desk_theme.lower() == "automatic" %}
 		<style>
 			/* The dark theme tokens only apply once desk.js swaps data-theme from

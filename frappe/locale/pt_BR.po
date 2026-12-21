@@ -44801,3 +44801,6 @@ msgstr "{} não encontrado no PATH! Isto é necessário para fazer um backup."
 msgid "← Back to upload files"
 msgstr "← Voltar para carregar arquivos"
 
+#: frappe/model/delete_doc.py:253
+msgid "{0} {1}: Submitted Record cannot be deleted. {2}You must Cancel it first.{3}"
+msgstr ""

@@ -11,17 +11,27 @@
 	<table class="body-table {% if header or with_container %} with-container {% endif %}" cellpadding="0" cellspacing="0">
 		<tr>
 			<td class="body-content" align="center" valign="top">
+				{#- //// Neoffice — the container is 800 wide when a header is set, upstream 600 (b6b5118538 2026-04-15
+				    //// "feat(email): increase email container width from 600px to 800px": more readable on modern screens). -#}
 				<table class="email-container" border="0" cellpadding="0" cellspacing="0"
-					width="{% if header or with_container %} 600 {% else %} 100% {% endif %}">
+					width="{% if header or with_container %} 800 {% else %} 100% {% endif %}">
 					{% if brand_logo or brand_name %}
+					{#//// Neoffice: brand logo centered and size-constrained (was left-aligned, height 40, unbounded width) #}
+					{#- //// 16: the masthead also holds the brand name and is upstream left-aligned: logo and name are centred
+					    //// together. -#}
 					<tr>
-						<td align="left" valign="middle" class="email-masthead">
-							<a href="{{ site_url or 'https://frappeframework.com' }}">
+						<td align="center" valign="middle" class="email-masthead">
+							<a href="{{ site_url or 'https://frappeframework.com' }}" style="justify-content: center;">
 								{% if brand_logo %}
+								{#- //// Neoffice — logo height 50 (upstream 40) plus an inline style capping it at 50 px high and 220 px wide
+								    //// (2a1af720db 2026-07-08 "fix(email): center the brand logo … and constrain its size", then
+								    //// f17f66b7df 2026-07-08 "fix(email): bump brand logo to 50px in standard template"). -#}
+								{#- //// 16: upstream now draws it 28 px high. -#}
 								<img
-									src="{{ brand_logo or '/assets/frappe/images/frappe-framework-logo.svg' }}"
-									height="28"
+									src="{{ brand_logo or '/assets/frappe/images/frappe-framework-logo.png' }}"
+									height="50"
 									class="brand-logo"
+									style="height: 50px; max-height: 50px; width: auto; max-width: 220px; display: inline-block;"
 								/>
 								{% endif %}
 								{% if brand_name %}
@@ -42,6 +52,11 @@
 								<tr>
 									<td valign="top">
 										<div>{{ content }}</div>
+										{#- //// Neoffice — the account's signature, which get_formatted_html computes and leaves out when the message
+										    //// says <!-- signature-included -->. The Email Design of neoffice_theme renders it; this file did not, so a
+										    //// bench without the theme, or a design that failed to render, sent the mail with no signature at all
+										    //// (maintenance#2192). -#}
+										{%- if signature %}{{ signature }}{% endif %}
 									</td>
 								</tr>
 							</table>

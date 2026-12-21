@@ -1,3 +1,8 @@
+# //// Neoffice — on top of upstream 16 (the try/finally cleanup of a failed render, the update_page_no.js
+# //// injection and the margin handling we carried on version-15 are upstream's now):
+# ////   515e83888c 2026-05-27 — open() resolves the DevTools URL through generator.ensure_devtools_url() (our shared
+# ////     systemd Chromium) and retries once; the footer's paperHeight gets 3 mm of slack.
+# ////   neoffice-maintenance#3827 — every render goes through our network guard (create_browser_context, close).
 import re
 from typing import ClassVar
 
@@ -81,18 +86,35 @@ class Browser:
 	def open(self, generator):
 		from frappe.utils.pdf_generator.cdp_connection import CDPSocketClient
 
-		# checking because if we share browser accross request _devtools_url will already be set for subsequent requests.
-		if not generator._devtools_url:
-			generator._set_devtools_url()
-		# start the CDP websocket connection to browser
-		self.session = CDPSocketClient(generator._devtools_url)
-
-		self.session.connect()
+		# //// Neoffice — upstream reads generator._devtools_url. Resolve a LIVE DevTools URL (the shared Chromium is
+		# //// restarted by systemd and changes its URL; a local one may be dead) and retry once on a refused socket,
+		# //// so a single Chromium crash or restart heals itself instead of returning a 500.
+		self.session = CDPSocketClient(generator.ensure_devtools_url())
+		try:
+			self.session.connect()
+		except (ConnectionRefusedError, OSError):
+			self.session = CDPSocketClient(generator.ensure_devtools_url(force=True))
+			self.session.connect()
 		self.create_browser_context()
 
 	def create_browser_context(self):
+		# //// Neoffice — neoffice-maintenance#3827: this render's requests go through a proxy that lets the site
+		# //// and public servers through only (frappe/utils/pdf_network_guard.py): page.py reads the site's files from
+		# //// disk and the external ones through upstream's guarded session, but what Chromium loads by itself (a
+		# //// frame of another process, a socket) does not pass there. "<-loopback>" removes Chromium's implicit
+		# //// bypass of loopback addresses. The guard is stopped in close(). A bench that allows internal URLs in a
+		# //// print (allow_internal_print_urls, upstream's setting) gets no guard.
+		from frappe.utils.pdf_generator.page import allows_internal_print_urls
+		from frappe.utils.pdf_network_guard import start_guard
+
+		params = {"disposeOnDetach": True}
+		self.network_guard = None
+		if not allows_internal_print_urls():
+			self.network_guard = start_guard()
+			params |= {"proxyServer": self.network_guard.url, "proxyBypassList": "<-loopback>"}
 		# create browser context
-		result, error = self.session.send("Target.createBrowserContext", {"disposeOnDetach": True})
+		# //// Neoffice — `params` carries the network guard (#3827).
+		result, error = self.session.send("Target.createBrowserContext", params)
 		if error:
 			frappe.log_error(title="Error creating browser context:", message=f"{error}")
 		self.browser_context_id = result["browserContextId"]
@@ -463,7 +485,10 @@ class Browser:
 
 		if self.footer_page:
 			footer_height = self.footer_height
-			footer_with_bottom_margin = footer_height + margin_bottom
+			# //// Neoffice — 3 mm of slack on the footer's page: the wrapper's usable area is paperHeight minus
+			# //// marginBottom, which otherwise equals its measured height exactly, so sub-pixel rounding could spill
+			# //// every wrapper onto a trailing blank page and misalign the footer and the body on 3+ pages.
+			footer_with_bottom_margin = footer_height + margin_bottom + convert_uom(3, "mm", "px", only_number=True)
 			self.footer_page.options["paperHeight"] = (
 				convert_uom(footer_with_bottom_margin, "px", "in", only_number=True)
 				if footer_with_bottom_margin
@@ -561,6 +586,10 @@ class Browser:
 		self.footer_content = footer_content
 
 	def close(self):
+		# //// Neoffice — neoffice-maintenance#3827: stop the guard of this render's requests (create_browser_context)
+		guard, self.network_guard = getattr(self, "network_guard", None), None
+		if guard:
+			guard.stop()
 		self.session.disconnect()
 
 

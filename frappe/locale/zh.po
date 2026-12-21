@@ -44800,3 +44800,6 @@ msgstr "PATH中未找到{}！执行备份需要此组件"
 msgid "← Back to upload files"
 msgstr "返回上传文件"
 
+#: frappe/model/delete_doc.py:253
+msgid "{0} {1}: Submitted Record cannot be deleted. {2}You must Cancel it first.{3}"
+msgstr "{0}{1}：已提交记录不可删除，请先{2}取消{3}。"

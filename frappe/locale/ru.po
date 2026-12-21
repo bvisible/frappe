@@ -44802,3 +44802,6 @@ msgstr "{} не найден в PATH! Это необходимо для соз�
 msgid "← Back to upload files"
 msgstr "← Вернуться к загрузке файлов"
 
+#: frappe/model/delete_doc.py:253
+msgid "{0} {1}: Submitted Record cannot be deleted. {2}You must Cancel it first.{3}"
+msgstr ""

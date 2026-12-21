@@ -82,69 +82,84 @@ def get_context(context) -> PrintContext:
 		None, meta, frappe._dict(doctype=frappe.form_dict.doctype, name=frappe.form_dict.name)
 	)
 	legacy_weasyprint = uses_legacy_weasyprint(print_format)
+	# //// Neoffice — the legacy WeasyPrint formats keep their own renderer.
 	if legacy_weasyprint:
 		standalone = False
 
-	print_format_name = getattr(print_format, "name", "Standard")
-	pdf_generator = frappe.form_dict.get(
-		"pdf_generator", getattr(print_format, "pdf_generator", "wkhtmltopdf")
-	)
+	# //// Neoffice — multilingual lot 7 (neoffice-maintenance#2035): a page opened with no ``_lang`` (the customer portal's link
+	# //// to the PDF of an order) is in the document's language, not the visitor's. A ``_lang`` in the address, or a language a
+	# //// caller chose (get_print inside print_language()), is a choice and wins.
+	from frappe.translate import document_print_language, explicit_print_language, print_language
 
-	context = {
-		"standalone": standalone,
-		"comment": frappe.session.user,
-		"title": frappe.utils.strip_html(cstr(doc.get_title() or doc.name)),
-		"print_filename": get_print_filename(doc),
-		"lang": frappe.local.lang,
-		"layout_direction": "rtl" if is_rtl() else "ltr",
-		"doctype": frappe.form_dict.doctype,
-		"name": frappe.form_dict.name,
-		"key": frappe.form_dict.get("key"),
-		"print_format": print_format_name,
-		"letterhead": letterhead,
-		"no_letterhead": frappe.form_dict.no_letterhead,
-		"pdf_generator": pdf_generator,
-		"style": frappe.form_dict.style,
-		"settings": frappe.as_json(settings, indent=None) if settings else None,
-	}
+	language = None
+	if not frappe.form_dict.get("_lang") and not explicit_print_language():
+		# //// Neoffice — lot 7: the format is told to the hooks
+		language = document_print_language(doc.doctype, doc.name, doc, getattr(print_format, "name", None))
 
-	if legacy_weasyprint:
-		from frappe.utils.weasyprint import get_html
-
-		body = get_html(
-			doctype=frappe.form_dict.doctype,
-			name=frappe.form_dict.name,
-			print_format=print_format,
-			letterhead=letterhead,
+	# //// Neoffice — lot 7: the page is built inside the block: it says what language and direction it is in
+	with print_language(language):
+		print_format_name = getattr(print_format, "name", "Standard")
+		pdf_generator = frappe.form_dict.get(
+			"pdf_generator", getattr(print_format, "pdf_generator", "wkhtmltopdf")
 		)
-		body += trigger_print_script
-	elif standalone:
-		from frappe.utils.print_format_generator import get_html
 
-		body = get_html(
-			doctype=frappe.form_dict.doctype,
-			name=frappe.form_dict.name,
-			doc=doc,
-			print_format=print_format,
-			letterhead=letterhead,
-			no_letterhead=frappe.form_dict.no_letterhead,
-			style=frappe.form_dict.style,
-			trigger_print=cint(frappe.form_dict.trigger_print),
-			# nosemgrep: frappe-semgrep-rules.rules.security.frappe-ssti
-			action_banner=frappe.render_template("templates/print_formats/print_action_banner.html", context),
-			settings=settings,
-			print_filename=context["print_filename"],
-		)
-	else:
-		body = get_rendered_template(
-			doc,
-			print_format=print_format,
-			meta=meta,
-			trigger_print=frappe.form_dict.trigger_print,
-			no_letterhead=frappe.form_dict.no_letterhead,
-			letterhead=letterhead,
-			settings=settings,
-		)
+		context = {
+			# //// Neoffice — our context keys for the print view.
+			"standalone": standalone,
+			"comment": frappe.session.user,
+			"title": frappe.utils.strip_html(cstr(doc.get_title() or doc.name)),
+			"print_filename": get_print_filename(doc),
+			"lang": frappe.local.lang,
+			"layout_direction": "rtl" if is_rtl() else "ltr",
+			"doctype": frappe.form_dict.doctype,
+			"name": frappe.form_dict.name,
+			"key": frappe.form_dict.get("key"),
+			"print_format": print_format_name,
+			"letterhead": letterhead,
+			"no_letterhead": frappe.form_dict.no_letterhead,
+			"pdf_generator": pdf_generator,
+			"style": frappe.form_dict.style,
+			"settings": frappe.as_json(settings, indent=None) if settings else None,
+		}
+
+		# //// Neoffice — legacy WeasyPrint renderer, kept for the formats that use it.
+		if legacy_weasyprint:
+			from frappe.utils.weasyprint import get_html
+
+			body = get_html(
+				doctype=frappe.form_dict.doctype,
+				name=frappe.form_dict.name,
+				print_format=print_format,
+				letterhead=letterhead,
+			)
+			body += trigger_print_script
+		elif standalone:
+			from frappe.utils.print_format_generator import get_html
+
+			body = get_html(
+				doctype=frappe.form_dict.doctype,
+				name=frappe.form_dict.name,
+				doc=doc,
+				print_format=print_format,
+				letterhead=letterhead,
+				no_letterhead=frappe.form_dict.no_letterhead,
+				style=frappe.form_dict.style,
+				trigger_print=cint(frappe.form_dict.trigger_print),
+				# nosemgrep: frappe-semgrep-rules.rules.security.frappe-ssti
+				action_banner=frappe.render_template("templates/print_formats/print_action_banner.html", context),
+				settings=settings,
+				print_filename=context["print_filename"],
+			)
+		else:
+			body = get_rendered_template(
+				doc,
+				print_format=print_format,
+				meta=meta,
+				trigger_print=frappe.form_dict.trigger_print,
+				no_letterhead=frappe.form_dict.no_letterhead,
+				letterhead=letterhead,
+				settings=settings,
+			)
 
 	make_access_log(
 		doctype=frappe.form_dict.doctype,
@@ -278,6 +293,12 @@ def get_rendered_template(
 		doc.absolute_value = print_format.absolute_value
 
 		def get_template_from_string():
+			# //// Neoffice — neoffice-maintenance#3807: a print format written in the site (not shipped by an app:
+			# //// only a developer can save a standard one) renders with the restricted set. With the full one, its
+			# //// Jinja wrote in the database outside the document's rights. A shipped format keeps the full set.
+			if print_format.standard != "Yes":
+				restricted = frappe.get_jenv(restrict_globals=True)
+				return restricted.from_string(get_print_format(doc.doctype, print_format))
 			return jenv.from_string(get_print_format(doc.doctype, print_format))
 
 		template = None
@@ -318,7 +339,10 @@ def get_rendered_template(
 	letter_head = frappe._dict(get_letter_head(doc, no_letterhead, letterhead) or {})
 
 	if letter_head.content:
-		letter_head.content = frappe.utils.jinja.render_template(letter_head.content, {"doc": doc.as_dict()})
+		# //// Neoffice — neoffice-maintenance#3807: a letter head is written in the site: the restricted set
+		letter_head.content = frappe.utils.jinja.render_template(
+			letter_head.content, {"doc": doc.as_dict()}, restrict_globals=True
+		)
 		if letter_head.custom_css:
 			letter_head.content += f"""
 			<style>
@@ -333,7 +357,10 @@ def get_rendered_template(
 			"""
 
 	if letter_head.footer:
-		letter_head.footer = frappe.utils.jinja.render_template(letter_head.footer, {"doc": doc.as_dict()})
+		# //// Neoffice — neoffice-maintenance#3807: a letter head is written in the site: the restricted set
+		letter_head.footer = frappe.utils.jinja.render_template(
+			letter_head.footer, {"doc": doc.as_dict()}, restrict_globals=True
+		)
 		if letter_head.footer_script:
 			letter_head.footer += f"""
 				<script>

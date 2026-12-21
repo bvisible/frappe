@@ -81,7 +81,17 @@ class RedisWrapper(redis.Redis):
 		"""
 		key = self.make_key(key, user, shared)
 
-		frappe.local.cache[key] = val
+		# //// Neoffice — a value written WITH an expiry is never kept in frappe.local (the process would
+		# //// go on serving it after Redis dropped it: the one-time passwords of the two factor login stayed
+		# //// valid, test_confirm_otp_token), but the copy an earlier MISS left there is dropped. That miss had
+		# //// cached None, the very next get_value() served it, and every "cache then re-read" path hit the DB
+		# //// twice (suite writer's drive-file meta, any expiring key read after a miss in the same request).
+		# //// Upstream 16 keeps the expiring value in frappe.local, so a job or a request that outlives the
+		# //// expiry reads it back from there.
+		if not expires_in_sec:
+			frappe.local.cache[key] = val
+		else:
+			frappe.local.cache.pop(key, None)
 		serialized = pickle.dumps(val, protocol=DEFAULT_PICKLE_PROTOCOL)
 
 		with suppress(redis.exceptions.ConnectionError):

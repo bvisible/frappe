@@ -258,9 +258,14 @@ export default class WebFormList {
 			</a>
 		`;
 
+		//// Neoffice — upstream hard-codes this image's alt text in English, so it shows as a tooltip (and is
+		//// read out) in English in a French UI. Passed through __() so the catalogue can translate it.
+		//// 16: nothing left to translate, upstream draws an icon instead of that image. The note stays for the
+		//// version-15 record; this file is upstream's text on version-16.
 		let empty_state = $(`
 			<div class="no-result text-muted flex justify-center align-center">
 				<div class="text-center">
+					<!-- //// Neoffice — the empty state's alt text goes through __() (1e42eee4de "fix(i18n): alt texts of the empty states and of the report toolbar icons go through __()") -->
 					<svg class="mb-4 icon icon-xl" style="stroke: var(--text-light);">
 						<use href="#icon-file"></use>
 					</svg>

@@ -112,10 +112,14 @@ def capture_screenshot(
 	generator.add_browser(browser_id)
 	session = page = None
 	try:
-		if not generator._devtools_url:
-			generator._set_devtools_url()
-		session = CDPSocketClient(generator._devtools_url)
-		session.connect()
+		# //// Neoffice — upstream reads generator._devtools_url. Ask for a LIVE DevTools URL (our shared systemd
+		# //// Chromium changes it when restarted) and retry once on a refused socket, as Browser.open() does.
+		session = CDPSocketClient(generator.ensure_devtools_url())
+		try:
+			session.connect()
+		except (ConnectionRefusedError, OSError):
+			session = CDPSocketClient(generator.ensure_devtools_url(force=True))
+			session.connect()
 		context, error = session.send("Target.createBrowserContext", {"disposeOnDetach": True})
 		if error:
 			raise RuntimeError(f"Error creating browser context: {error}")

@@ -27,7 +27,8 @@ def render_jinja_template(template: str, doctype: str, docname: str) -> str:
 	# The caller must hold the "print" permission on the document before reaching this line.
 	try:
 		# nosemgrep: frappe-semgrep-rules.rules.security.frappe-ssti
-		return frappe.render_template(template, {"doc": doc})
+		# //// Neoffice — neoffice-maintenance#3807: a template written in the site renders with the restricted set
+		return frappe.render_template(template, {"doc": doc}, restrict_globals=True)
 	except Exception as e:
 		# fail with 417 instead of 500 so the canvas can degrade inline
 		# rather than the client popping the error-report dialog
@@ -886,7 +887,8 @@ class PrintFormatGenerator:
 			body_parts.append(
 				'<div class="letter-head">'
 				# nosemgrep: frappe-semgrep-rules.rules.security.frappe-ssti
-				+ frappe.render_template(letterhead_html, ctx)
+				# //// Neoffice — neoffice-maintenance#3807: a letter head is written in the site: the restricted set
+				+ frappe.render_template(letterhead_html, ctx, restrict_globals=True)
 				+ "</div>"
 			)
 		if layout_template:
@@ -1178,7 +1180,10 @@ class PrintFormatGenerator:
 	def prepare_html(self, df):
 		if df.get("renderer") == "HTML" and not df.get("_hidden"):
 			rendered = frappe.render_template(  # nosemgrep: frappe-semgrep-rules.rules.security.frappe-ssti
-				df.get("html") or "", {"doc": self.doc}
+				df.get("html") or "",
+				{"doc": self.doc},
+				# //// Neoffice — neoffice-maintenance#3807: a layout's HTML field is written in the site: the restricted set
+				restrict_globals=True,
 			)
 			df["_html"] = BeautifulSoup(f"<body>{rendered}</body>", "html5lib").body.decode_contents()
 
@@ -1260,5 +1265,6 @@ class PrintFormatGenerator:
 			text = layout.get("text_" + key)
 			if text and "{{" in text:
 				# nosemgrep: frappe-semgrep-rules.rules.security.frappe-ssti
-				layout["text_" + key] = frappe.render_template(text, self.context)
+				# //// Neoffice — neoffice-maintenance#3807: a layout's text is written in the site: the restricted set
+				layout["text_" + key] = frappe.render_template(text, self.context, restrict_globals=True)
 		return layout

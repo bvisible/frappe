@@ -44803,3 +44803,6 @@ msgstr "{} PATH içinde bulunamadı! Yedek almak için bu gereklidir."
 msgid "← Back to upload files"
 msgstr "← Dosya yüklemeye geri dön"
 
+#: frappe/model/delete_doc.py:253
+msgid "{0} {1}: Submitted Record cannot be deleted. {2}You must Cancel it first.{3}"
+msgstr "{0} {1}: Gönderilen kayıt silinemez. Önce {2} İptal {3} işlemini gerçekleştirin."

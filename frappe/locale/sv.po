@@ -44799,3 +44799,6 @@ msgstr "{} hittades inte i Sökväg! Detta erfordras för att ta säkerhetskopia
 msgid "← Back to upload files"
 msgstr "← Tillbaka till ladda upp filer"
 
+#: frappe/model/delete_doc.py:253
+msgid "{0} {1}: Submitted Record cannot be deleted. {2}You must Cancel it first.{3}"
+msgstr "{0} {1}: Godkänd Post kan inte tas bort. Du måste {2} Annullera {3} det först."

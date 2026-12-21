@@ -1,8 +1,25 @@
+# //// Neoffice — on top of upstream 16: no compression on the loopback DevTools socket (_compression_for),
+# //// wait_for_event() returns a bool and waits 15 s, and wait_for_event_or_throw() (see the markers on each).
 import asyncio
+from urllib.parse import urlparse  # //// Neoffice — for _compression_for()
 
 import websockets
 
 import frappe
+
+# //// Neoffice — added: permessage-deflate is off on the loopback DevTools socket. Chromium accepts the extension, so
+# //// by default every CDP message was deflated by the sender and inflated by the receiver: the print's HTML going
+# //// in, the base64 PDF coming back (a few hundred KB each, zlib on both processes). On a loopback socket nothing is
+# //// saved by it: two interleaved A/B series on 6 documents of osiris, -12.6 % then -6.3 % of the whole render (a QR
+# //// invoice 0.2 to 0.3 s faster), the PDF unchanged to the pixel (a transport option, the bytes Chromium draws are
+# //// the same). A Chromium on another machine (chromium_websocket_url) keeps the library default, where the bytes
+# //// cross a network.
+LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "::1")
+
+
+def _compression_for(websocket_url):
+	"""``None`` (no extension offered) for a Chromium on this machine, the library default for any other."""
+	return None if urlparse(websocket_url).hostname in LOOPBACK_HOSTS else "deflate"
 
 
 class CDPSocketClient:
@@ -31,7 +48,10 @@ class CDPSocketClient:
 
 	async def _connect(self):
 		try:
-			self.connection = await websockets.connect(self.websocket_url, max_size=None)
+			# //// Neoffice — compression chosen by _compression_for(); upstream: the library default
+			self.connection = await websockets.connect(
+				self.websocket_url, max_size=None, compression=_compression_for(self.websocket_url)
+			)
 		except Exception:
 			frappe.log_error(title="Failed to connect to WebSocket:", message=f"{frappe.get_traceback()}")
 			raise
@@ -193,13 +213,43 @@ class CDPSocketClient:
 			self.listeners[method].append(event)
 		return event
 
-	def wait_for_event(self, event, timeout=3):
+	# //// Neoffice — returns a bool, and the default timeout goes 3 s -> 15 s.
+	# //// Upstream returned nothing and swallowed the TimeoutError, but asyncio.wait_for
+	# //// CANCELS the future when it expires: the caller then called .result() on that
+	# //// cancelled future and a bare CancelledError surfaced as an HTTP 500 on the print
+	# //// preview, with a traceback naming asyncio instead of the real cause. 3 s was also
+	# //// below the measured p95 of a render on a loaded 2-vCPU instance (3.58 s on
+	# //// a loaded client instance), so roughly 5 % of previews failed by construction.
+	# //// Callers now branch on the return value instead of touching a cancelled future.
+	def wait_for_event(self, event, timeout=15):
+		"""Wait for a CDP event. Returns True if it arrived, False if it timed out."""
 		if type(event) is tuple:
 			event = event[1]
 		try:
 			self.loop.run_until_complete(asyncio.wait_for(event, timeout))
-		except TimeoutError:
+			# //// Neoffice — see block marker above: return bool instead of raising
+			return True
+		except (TimeoutError, asyncio.CancelledError):
 			frappe.log_error(title="Timeout waiting for event", message=f"{frappe.get_traceback()}")
+			# //// Neoffice — see block marker above: caller branches on False, no cancelled future
+			return False
+
+	# //// Neoffice — added. wait_for_event() reports a timeout by returning False, and by
+	# //// then asyncio.wait_for has CANCELLED the future: any caller that reads the value
+	# //// afterwards gets a bare CancelledError, surfaced as an HTTP 500 with a traceback
+	# //// naming asyncio and not the real cause. Every caller that needs the value goes
+	# //// through here, so there is ONE way to wait and ONE message — a guard copied per
+	# //// call site is how the first fix left get_pdf_stream_id open (see #291).
+	def wait_for_event_or_throw(self, event, timeout=15, cleanup=None):
+		"""Wait for a CDP event; raise a user-facing error naming the timeout if it never came."""
+		if self.wait_for_event(event, timeout):
+			return
+		if cleanup:
+			cleanup()
+		frappe.throw(
+			frappe._("The PDF engine did not respond in time. Please try again."),
+			title=frappe._("PDF generation timed out"),
+		)
 
 	def remove_listener(self, method, event):
 		"""Remove a listener for a specific CDP event."""

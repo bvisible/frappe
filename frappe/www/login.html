@@ -49,7 +49,8 @@
 	{% if login_with_email_link %}
 	<a href="#login-with-email-link"
 		class="es-button w-full btn-login-option btn-login-with-email-link">
-		{{ _("Login with Email Link") }}</a>
+		{#- //// Neoffice — the entry is a code (frappe/passwordless.py), not only a link. -#}
+		{{ _("Sign in with a code") }}</a>
 	{% endif %}
 	{% if social_login %}
 	<div class="social-logins text-center text-base">
@@ -107,7 +108,14 @@
 			<form class="form-signin form-login flex flex-col gap-8" role="form" novalidate>
 				{{ email_login_body() }}
 			</form>
-			{%- if not disable_signup and not disable_user_pass_login -%}
+			{#- //// Neoffice — a professional-only site (Website Profile.b2b_only) opens its accounts
+			    //// on request: neoffice_theme names the request form here and hides self-signup. -#}
+			{%- if b2b_account_request_url -%}
+			<div class="text-center sign-up-message text-p-sm text-ink-gray-6 mt-auto mb-0">
+				{{ _("Don't have an account?") }}
+				<a href="{{ b2b_account_request_url }}" class="text-p-sm-semibold text-ink-gray-6">{{ _("Request a professional account") }}</a>
+			</div>
+			{%- elif not disable_signup and not disable_user_pass_login -%}
 			<div class="text-center sign-up-message text-p-sm text-ink-gray-6 mt-auto mb-0">
 				{{ _("Don't have an account?") }}
 				<a href="#signup" class="text-p-sm-semibold text-ink-gray-6">{{ _("Sign up") }}</a>
@@ -123,7 +131,14 @@
 			<form class="form-signin form-login flex flex-col gap-8" role="form" novalidate>
 			{{ email_login_body() }}
 			</form>
-			{%- if not disable_signup and not disable_user_pass_login -%}
+			{#- //// Neoffice — a professional-only site (Website Profile.b2b_only) opens its accounts
+			    //// on request: neoffice_theme names the request form here and hides self-signup. -#}
+			{%- if b2b_account_request_url -%}
+			<div class="text-center sign-up-message text-p-sm text-ink-gray-6 mt-auto mb-0">
+				{{ _("Don't have an account?") }}
+				<a href="{{ b2b_account_request_url }}" class="text-p-sm-semibold text-ink-gray-6">{{ _("Request a professional account") }}</a>
+			</div>
+			{%- elif not disable_signup and not disable_user_pass_login -%}
 			<div class="text-center sign-up-message text-p-sm text-ink-gray-6 mt-auto mb-0">
 				{{ _("Don't have an account?") }}
 				<a href="#signup" class="text-p-sm-semibold text-ink-gray-6">{{ _("Sign up") }}</a>
@@ -149,6 +164,9 @@
 
 	<section class='for-forgot'>
 		<div class="login-content page-card flex flex-col gap-5">
+			{#- //// Neoffice — upstream passes the bare string: no extractor ever saw it, fr.po only
+			    //// had "Forgot Password?", and the heading stayed English (#365). -#}
+			{#- //// 16: upstream wraps it in _() itself now. -#}
 			{{ logo_section(_('Forgot Password?'), _("Please enter your email, we'll send you password reset link")) }}
 			<form class="form-signin form-forgot hide flex flex-col gap-8" role="form" novalidate>
 				<div class="page-card-body flex flex-col gap-4">
@@ -176,7 +194,9 @@
 
 	<section class='for-login-with-email-link'>
 		<div class="login-content page-card flex flex-col gap-5">
-			{{ logo_section(_('Sign In'), _('Welcome! Please sign in to continue.')) }}
+			{#- //// Neoffice — upstream titles this section "Login with Email Link"; the entry is a code now. -#}
+			{#- //// 16: upstream titles it "Sign In", as the password form; ours keeps naming the code. -#}
+			{{ logo_section(_('Sign in with a code'), _('Welcome! Please sign in to continue.')) }}
 			<form class="form-signin form-login-with-email-link hide flex flex-col gap-8" role="form" novalidate>
 				<div class="page-card-body flex flex-col gap-4">
 					{{ alert_banner("success", _("Please check your email.")) }}
@@ -194,13 +214,48 @@
 					<p class="resend-link hidden flex items-center gap-2 w-full text-base text-ink-gray-6 mb-0">
 						{{ _("Didn't receive the link?") }} <a href="#" class="btn-resend-link text-base-semibold text-ink-gray-6">{{ _("Resend") }}</a>
 					</p>
+					{#- //// Neoffice — upstream: "Send login link". The mail carries a code and a link. -#}
 					<button class="es-button w-full btn-login-with-email-link" data-variant="solid"
-						type="submit">{{ _("Send login link") }}</button>
+						type="submit">{{ _("Send me a code") }}</button>
 					<a href="#login" class="es-button w-full btn-login-option">
 						{{ _("Login with password") }}</a>
 				</div>
 			</form>
-			{%- if not disable_signup -%}
+			{#- //// Neoffice — step two of the code sign-in (frappe/passwordless.py, login.js `login.code`). Shown by
+			//// script once the code has been asked for; `autocomplete="one-time-code"` lets a phone offer it. -#}
+			{#- //// 16: written with upstream's classes, its error banner and its field error. -#}
+			<form class="form-signin form-login-code flex flex-col gap-8" role="form" style="display: none;" novalidate>
+				<div class="page-card-body flex flex-col gap-4">
+					{{ alert_banner("error") }}
+					<p class="login-code-hint text-p-base text-ink-gray-6 text-center mb-0">
+						{{ _("If this address can sign in with a code, it is on its way. Otherwise, use your password.") }}
+					</p>
+					<div class="form-group flex flex-col items-start gap-1.5 mb-0">
+						<div class="email-field w-full">
+							<input type="text" id="login_code" class="form-control" inputmode="numeric"
+								autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="7" placeholder="000000"
+								aria-label="{{ _('Code') }}" required>
+						</div>
+						<p class="field-error text-base text-ink-red-8 mb-0"></p>
+					</div>
+				</div>
+				<div class="page-card-actions flex flex-col gap-3">
+					<p class="flex items-center justify-center w-full text-base text-ink-gray-6 mb-0">
+						<a href="#" class="btn-resend-code text-base-semibold text-ink-gray-6">{{ _("Send a new code") }}</a>
+					</p>
+					<button class="es-button w-full btn-login-code" data-variant="solid" type="submit">{{ _("Sign in") }}</button>
+					<a href="#login" class="es-button w-full btn-login-option">{{ _("Use my password") }}</a>
+				</div>
+			</form>
+			{#- //// 16: upstream added a sign-up line to this section: the same rule applies to it. -#}
+			{#- //// Neoffice — a professional-only site (Website Profile.b2b_only) opens its accounts
+			    //// on request: neoffice_theme names the request form here and hides self-signup. -#}
+			{%- if b2b_account_request_url -%}
+			<div class="text-center sign-up-message text-p-sm text-ink-gray-6 mt-auto mb-0">
+				{{ _("Don't have an account?") }}
+				<a href="{{ b2b_account_request_url }}" class="text-p-sm-semibold text-ink-gray-6">{{ _("Request a professional account") }}</a>
+			</div>
+			{%- elif not disable_signup -%}
 			<div class="text-center sign-up-message text-p-sm text-ink-gray-6 mt-auto mb-0">
 				{{ _("Don't have an account?") }}
 				<a href="#signup" class="text-p-sm-semibold text-ink-gray-6">{{ _("Sign up") }}</a>

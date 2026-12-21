@@ -1,39 +1,86 @@
 {%- from "templates/print_formats/standard_macros.html" import add_header, render_field with context -%}
+{#- //// Neoffice ▼▼▼ — this template is REWRITTEN; the whole body below diverges from upstream
+    //// and the merge will conflict on all of it. Upstream renders one .page-break per layout
+    //// page: a header from add_header(), then every section/column/field of the document, then
+    //// a footer with the page counter.
+    ////   • fb36415234 (2026-06-18 "feat(print): reuse Oslo skin in standard.html for doctypes
+    ////     without a dedicated format") calls the neoffice_theme jinja method
+    ////     oslo_generic_skin(doc): when it returns a skin, the branded Oslo header replaces
+    ////     add_header() on page 1 and the skin CSS is injected;
+    ////   • e40e42e97f (same day, "standard.html renders the Oslo items body, replacing field
+    ////     dump") goes further: when the document has an items table the Oslo items body +
+    ////     totals REPLACE Frappe's field/table dump entirely, which is what made a document
+    ////     with no dedicated print format look like a raw field listing;
+    ////   • 4639b6e45f (2025-03-15 "remove page number pdf") deleted the
+    ////     `Page {0} of {1}` block from the footer — see the matching rule in
+    ////     pdf_header_footer.html.
+    //// Every call is guarded with `is defined`, so a bench WITHOUT neoffice_theme still gets
+    //// upstream's layout — that guard is what makes this survivable. The comment just below
+    //// is the original in-file note. ▲▲▲ ends at the last line of the file. -#}
+{#- Neoffice: global Oslo skin for doctypes WITHOUT a dedicated Oslo print
+    format. oslo_generic_skin(doc) (neoffice_theme jinja method) returns a
+    branded header (+ skin CSS) and, for documents with an items table, a full
+    Oslo items-table body that REPLACES the verbose field dump. Guarded with
+    `is defined` so vanilla Frappe (no neoffice_theme) keeps the stock layout. -#}
+{%- set _oslo = oslo_generic_skin(doc) if (oslo_generic_skin is defined) else None -%}
+{%- if _oslo %}<style>{{ _oslo.css | safe }}</style>{% endif -%}
 
-{% for page in layout %}
-<div class="page-break">
-	<div {% if print_settings.repeat_header_footer %} id="header-html" class="hidden-pdf" {% endif %}>
-		{{ add_header(loop.index, layout|len, doc, letter_head, no_letterhead, footer, print_settings, print_heading_template) }}
+{#- //// Neoffice — see the ▼▼▼ block marker above: an item-bearing document gets the Oslo header + items body
+    //// only, no layout loop at all (e40e42e97f 2026-06-18). Upstream starts its page loop here. -#}
+{%- if _oslo and _oslo.body_html -%}
+	{#- Item-bearing document: branded header + real Oslo items table + totals,
+	    replacing Frappe's plain field/table dump entirely. -#}
+	<div class="page-break oslo-generic">
+		{{ _oslo.header_html | safe }}
+		{{ _oslo.body_html | safe }}
 	</div>
-
-	{% for section in page %}
-	<div class="row section-break" data-label="{{ section.label or '' | e }}">
-		{%- if doc.print_line_breaks and loop.index != 1 -%}<hr>{%- endif -%}
-		{%- if doc.print_section_headings and section.label and section.has_data -%}
-		<h4 class='col-sm-12'>{{ _(section.label) }}</h4>
-		{%- endif -%}
-		{%- set no_of_cols = section.columns|len -%}
-		{% for column in section.columns %}
-			<div class="col-xs-{{ (12 / no_of_cols)|int }} column-break">
-			{% for df in column.fields %}
-				{{ render_field(df, doc, no_of_cols) }}
-			{% endfor %}
+	{#- //// Neoffice — see the ▼▼▼ block marker above: otherwise upstream's page loop, one level deeper; with a skin,
+	    //// the Oslo header replaces add_header() on page 1 (fb36415234 2026-06-18). -#}
+{%- else -%}
+	{% for page in layout %}
+	<div class="page-break{% if _oslo %} oslo-generic{% endif %}">
+		{%- if _oslo -%}
+			{% if loop.index == 1 %}{{ _oslo.header_html | safe }}{% endif %}
+		{%- else -%}
+			<div {% if print_settings.repeat_header_footer %} id="header-html" class="hidden-pdf" {% endif %}>
+				{{ add_header(loop.index, layout|len, doc, letter_head, no_letterhead, footer, print_settings, print_heading_template) }}
 			</div>
+		{%- endif -%}
+		{#- //// Neoffice — see the ▼▼▼ block marker above: upstream's section/column/field loop, unchanged but
+		    //// re-indented one level (it now sits inside the `else` branch). -#}
+
+		{% for section in page %}
+		<div class="row section-break" data-label="{{ section.label or '' | e }}">
+			{%- if doc.print_line_breaks and loop.index != 1 -%}<hr>{%- endif -%}
+			{%- if doc.print_section_headings and section.label and section.has_data -%}
+			<h4 class='col-sm-12'>{{ _(section.label) }}</h4>
+			{%- endif -%}
+			{%- set no_of_cols = section.columns|len -%}
+			{% for column in section.columns %}
+				<div class="col-xs-{{ (12 / no_of_cols)|int }} column-break">
+				{% for df in column.fields %}
+					{{ render_field(df, doc, no_of_cols) }}
+				{% endfor %}
+				</div>
+			{% endfor %}
+			{#- //// Neoffice — see the ▼▼▼ block marker above: same loop, re-indented one level. -#}
+		</div>
 		{% endfor %}
+
+		{#- //// Neoffice — the letter-head footer is skipped when the Oslo skin is on (fb36415234: the skin replaces the
+		    //// stock header/footer), and upstream's "Page {0} of {1}" counter is gone (commented out since 4c842a98fc
+		    //// 2023-10-30 "First change v15", deleted by 4639b6e45f 2025-03-15 "remove page number pdf"; no rationale
+		    //// in either message — pdf_header_footer.html hides .page-number as well). -#}
+		{%- if not _oslo -%}
+		<div {% if print_settings.repeat_header_footer %} id="footer-html" class="visible-pdf" {% endif %}>
+			{% if not no_letterhead and footer %}
+			<div class="letter-head-footer">
+				{{ footer }}
+			</div>
+			{% endif %}
+		</div>
+		{#- //// Neoffice — see the ▼▼▼ block marker above: closes the `not _oslo` guard, the page loop and the `else` branch. -#}
+		{%- endif -%}
 	</div>
 	{% endfor %}
-
-	<div {% if print_settings.repeat_header_footer %} id="footer-html" class="visible-pdf" {% endif %}>
-		{% if not no_letterhead and footer %}
-		<div class="letter-head-footer">
-			{{ footer }}
-		</div>
-		{% endif %}
-		{% if print_settings.repeat_header_footer %}
-			<p class="text-center small page-number visible-pdf">
-				{{ _("Page {0} of {1}").format('<span class="page"></span>', '<span class="topage"></span>') }}
-			</p>
-		{% endif %}
-	</div>
-</div>
-{% endfor %}
+{%- endif -%}

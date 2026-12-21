@@ -9,6 +9,10 @@ readme = "README.md"
 license = "MIT"
 dynamic = ["version"]
 dependencies = [
+    # //// Neoffice — the pins marked maintenance#1679 are ranges every app of the bench can share: pip could
+    # not satisfy upstream's pins together with suite, payments (wallee), nora (mcp), builder (pdfplumber)
+    # and frappe-bench, so each update downgraded these packages for frappe and the next app upgraded them
+    # again. At an upstream merge, take upstream's pin only if `pip check` stays empty on the whole bench.
     # core dependencies
     "Babel~=2.18.0",
     "Click~=8.4.1",
@@ -38,7 +42,8 @@ dependencies = [
     "packaging>=24.2",
     "Werkzeug==3.1.9",
     "Whoosh~=2.7.4",
-    "beautifulsoup4~=4.13.5",
+    # //// 16: upstream pins ~=4.13.5, which this range holds.
+    "beautifulsoup4>=4.12.2,<5",  # //// Neoffice — was ~=4.12.2; suite needs >=4.13.5 (maintenance#1679)
     "bleach-allowlist~=1.0.3",
     "chardet~=5.2.0",
     "croniter~=6.0.0",
@@ -65,7 +70,8 @@ dependencies = [
     "psutil~=7.0.0",
     "psycopg2-binary~=2.9.11",
     "pyOpenSSL~=26.4.0",
-    "pydantic~=2.12.5",
+    # //// 16: upstream pins ~=2.12.5, which this range holds.
+    "pydantic>=2.12.0,<3.0.0",  # //// Neoffice — upstream: ~=2.12.0 (2.12.* only); the benches already run 2.13 for our other apps (nora's mcp), a pin would downgrade it (maintenance#1679)
     "pyotp~=2.9.0",
     "python-dateutil~=2.9.0.post0",
     "pytz==2025.2",
@@ -73,7 +79,8 @@ dependencies = [
     "redis~=7.1.0",
     "hiredis~=3.3.0",
     "requests-oauthlib~=2.0.0",
-    "requests~=2.33.0",
+    # //// 16: upstream pins ~=2.33.0, which this range holds.
+    "requests>=2.32.0,<3",  # //// Neoffice — upstream: ~=2.33.0; the frappe-bench of a bench pins requests too (5.29: ~=2.32.5, 5.31: ~=2.33.0), so the range covers both (maintenance#1679)
     # We depend on internal attributes of RQ.
     # Do NOT add loose requirements on RQ versions.
     # Audit the code changes w.r.t. background_jobs.py before updating.
@@ -101,11 +108,19 @@ dependencies = [
     "rapidocr~=3.0",
     "sqlite-vec~=0.1.9",
     # integration dependencies
+    # //// 16: upstream moved the backup integrations out of frappe and no longer asks for boto3; kept for our S3
+    # //// changes and for suite on the same bench. Remove with s3_backup_settings.
+    "boto3>=1.34.143,<2",  # //// Neoffice — was ~=1.34.143 (upstream still is); suite needs ~=1.43.29 (maintenance#1679)
     "google-api-python-client~=2.188.0",
     "google-auth-oauthlib~=1.2.4",
     "google-auth~=2.48.0",
     "vobject~=0.9.9",
     "pycountry~=24.6.1",
+    # //// Neoffice — added dependency, absent from upstream version-15 (c64ffb849d 2025-09-25 "feat: Chrome PDF
+    # //// generator", cherry-picked from frappe develop 964dd6c034): utils/pdf_generator/cdp_connection.py
+    # //// drives headless Chrome over its DevTools websocket.
+    # PDF generation (Chrome PDF generator backport from v16)
+    # //// 16: upstream ships this dependency now.
     "websockets~=15.0.1",
     # realtime (Python Socket.IO server) — speaks Socket.IO v5 / Engine.IO v4,
     # wire-compatible with the browser's socket.io-client ^4.7.1.

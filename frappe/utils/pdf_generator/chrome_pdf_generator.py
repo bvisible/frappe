@@ -1,3 +1,13 @@
+# //// Neoffice — on top of upstream 16 (the rest of our version-15 changes to this file are upstream's now):
+# ////   add5272c95 2026-05-26 — atexit handler _terminate_chromium(): a Chromium started by a process is closed
+# ////     when that process exits (headless_shell processes piled up after bench console/execute and worker restarts).
+# ////   515e83888c 2026-05-27 — ONE shared Chromium (systemd chromium-pdf.service, common_site_config
+# ////     chromium_remote_debugging_port) instead of one per worker: ensure_devtools_url(), used by browser.py and
+# ////     utils/preview.py, re-reads the live DevTools URL (it changes on every restart).
+# ////   4d8cefb1ae 2026-06-13 — fetch_devtools_url() is polled: silent on a refused connection, one error at the end.
+# ////   b9790ecf10 2026-10-25 — the shared Chromium is always up: the generator waits for a restart in progress
+# ////     (_wait_for_shared_chromium) and never starts it.
+import atexit
 import os
 import platform
 import signal
@@ -27,6 +37,9 @@ class ChromePDFGenerator:
 			self._browsers.remove(browser)
 
 	def __new__(cls):
+		# //// Neoffice — shared Chromium (systemd / remote): no owned process to check, keep the singleton.
+		if cls._instance is not None and getattr(cls._instance, "_remote_mode", False):
+			return cls._instance
 		# Rebuild singleton when chromium subprocess is missing or has exited.
 		# subprocess.Popen stays truthy after the underlying process dies, so
 		# `not cls._instance._chromium_process` never trips — use poll() instead.
@@ -48,6 +61,8 @@ class ChromePDFGenerator:
 		self._chromium_process = None
 		self._chromium_path = None
 		self._devtools_url = None
+		self._remote_mode = False  # //// Neoffice — see _initialize_chromium
+		self._remote_port = 0
 		self._initialize_chromium()
 
 	def _initialize_chromium(self):
@@ -62,7 +77,17 @@ class ChromePDFGenerator:
 		self.CHROMIUM_WEBSOCKET_URL = site_config.get("chromium_websocket_url", "")
 		if self.CHROMIUM_WEBSOCKET_URL:
 			frappe.warn("Using external chromium websocket url. Make sure it is accessible.")
+			self._remote_mode = True  # //// Neoffice — see __new__
 			self._devtools_url = self.CHROMIUM_WEBSOCKET_URL
+			return
+
+		# //// Neoffice — shared Chromium managed by systemd on a fixed localhost debug port. Every worker connects to
+		# //// the SAME instance instead of starting its own (about one Chromium per gunicorn worker: OOM, swap, then
+		# //// a stale singleton and ConnectionRefused). The browser WebSocket URL comes from /json/version.
+		self._remote_port = cint(site_config.get("chromium_remote_debugging_port", 0))
+		if self._remote_port:
+			self._remote_mode = True
+			self._devtools_url = self.fetch_devtools_url(self._remote_port)
 			return
 
 		"""
@@ -84,6 +109,9 @@ class ChromePDFGenerator:
 		if self._verify_chromium_installation():
 			if not self._devtools_url:
 				self.start_chromium_process(debug=self.debug_mode)
+				# //// Neoffice — closed when the owning process exits (bench console/execute, worker shutdown);
+				# //// upstream 16 only reaps what was left behind, at the next start.
+				atexit.register(self._terminate_chromium)
 
 	def _verify_chromium_installation(self):
 		"""Ensures Chromium is available and executable, raising clearer errors if not."""
@@ -245,6 +273,9 @@ class ChromePDFGenerator:
 				if (
 					proc.info["exe"] == chromium_path
 					and "--headless" in (proc.info["cmdline"] or [])
+					# //// Neoffice — only what a generator starts (random port): the shared systemd Chromium, on its
+					# //// fixed port, has pid 1 for parent too and must not be reaped.
+					and "--remote-debugging-port=0" in (proc.info["cmdline"] or [])
 					and (
 						proc.info["ppid"] == 1
 						or (
@@ -298,6 +329,76 @@ class ChromePDFGenerator:
 			self.start_chromium_process(debug=self.debug_mode)
 			self._set_devtools_url(retry=False)
 
+	def ensure_devtools_url(self, force=False):
+		"""Return a usable DevTools WebSocket URL, (re)establishing it if needed.
+
+		Called by Browser.open() so a single dead/restarted Chromium recovers
+		instead of 500ing on a stale URL.
+
+		- Remote mode (shared systemd Chromium / external): re-fetch the live
+		  browser URL from /json/version. The GUID changes on every Chromium
+		  restart, so `force=True` (after a failed connect) picks up the new one.
+		- Local mode: if the owned process died, terminate the husk and start a
+		  fresh Chromium, then read its URL from stderr.
+		"""
+		if self._remote_mode:
+			if self._remote_port:
+				# //// Neoffice — the shared Chromium is always up (systemd): wait for a restart in
+				# //// progress, never start it. Always return a freshly-fetched URL (its GUID changes
+				# //// on every restart). Upstream-less code, see the header.
+				url = self._wait_for_shared_chromium()
+				if not url:
+					frappe.throw(
+						_("Chrome PDF: the shared Chromium does not answer on the configured debug port.")
+					)
+				self._devtools_url = url
+				return self._devtools_url
+			# External full websocket URL mode (advanced).
+			if force or not self._devtools_url:
+				if not self.CHROMIUM_WEBSOCKET_URL:
+					frappe.throw(_("Chrome PDF: external chromium websocket url is not reachable."))
+				self._devtools_url = self.CHROMIUM_WEBSOCKET_URL
+			return self._devtools_url
+
+		# Local-spawn mode.
+		process_dead = not self._chromium_process or self._chromium_process.poll() is not None
+		if force or process_dead:
+			self._terminate_chromium()
+			self._chromium_process = None
+			self._devtools_url = None
+			self._initialize_chromium()
+			self._set_devtools_url()
+		elif not self._devtools_url:
+			self._set_devtools_url()
+		return self._devtools_url
+
+	# //// Neoffice — the shared Chromium is ALWAYS up. It used to be stopped after 10 idle minutes and started
+	# //// on the next print through a scoped sudoers rule (an activity file fed the stopper): the first PDF
+	# //// after a pause paid 2.7 s of cold start on a 4 GB instance, to save ~280 MB. systemd now enables the
+	# //// unit at boot and restarts it within 2 s when it dies, so there is nothing to start here: when the
+	# //// endpoint does not answer, Chromium is between a crash and its restart and we wait for it.
+	def _wait_for_shared_chromium(self):
+		"""Return the live DevTools URL of the shared Chromium (systemd ``chromium-pdf.service``).
+
+		Waits up to 15 s for a restart in progress (systemd RestartSec=2 plus Chromium's own start). An
+		endpoint still down after that is a genuine failure: one Error Log entry, then None.
+		"""
+		url = self.fetch_devtools_url(self._remote_port)
+		if url:
+			return url
+		deadline = time.time() + 15
+		while time.time() < deadline:
+			time.sleep(0.25)
+			url = self.fetch_devtools_url(self._remote_port)
+			if url:
+				return url
+		frappe.log_error(
+			"Chrome PDF DevTools unreachable",
+			f"chromium-pdf.service did not expose a DevTools endpoint on 127.0.0.1:{self._remote_port} "
+			"within 15s. Check that the unit is enabled and active (systemctl status chromium-pdf).",
+		)
+		return None
+
 	def _close_browser(self):
 		"""
 		Close the headless Chromium browser.
@@ -312,6 +413,25 @@ class ChromePDFGenerator:
 		self._devtools_url = None
 		frappe.log("Headless Chromium closed successfully.")
 
+	def _terminate_chromium(self):
+		"""//// Neoffice — added: close the Chromium this process started. Used as an atexit handler.
+
+		Unlike _close_browser(), this ignores the active-browser bookkeeping: it runs when the owning Python
+		process is shutting down, so any work in flight is already gone. Safe to call several times.
+		"""
+		if not self._chromium_process:
+			return
+		try:
+			if self._chromium_process.poll() is None:
+				self._stop_chromium_process()
+		except Exception:
+			# already reaped, or deep in interpreter shutdown: never raise from an atexit handler
+			pass
+		finally:
+			self._chromium_process = None
+			self._devtools_url = None
+			ChromePDFGenerator._instance = None
+
 	def detach_debug_browser(self):
 		"""
 		Detach the generator from an interactive debug Chromium process.
@@ -325,20 +445,18 @@ class ChromePDFGenerator:
 		self._chromium_process = None
 		self._devtools_url = None
 
-	# not used anywhere in the code. read _set_devtools_url for more info.  useful in case we want to take different approch to fetch devtools url.
+	# //// Neoffice — polled by _wait_for_shared_chromium() to read the DevTools URL of the shared Chromium.
 	def fetch_devtools_url(self, port):
 		if not port:
 			return None
 		url = f"http://127.0.0.1:{port}/json/version"
 		try:
-			response = requests.get(url)
+			response = requests.get(url, timeout=5)  # //// Neoffice — upstream sets no timeout
 			response.raise_for_status()  # Raise an exception for HTTP errors
 			response_data = response.json()
 			return response_data["webSocketDebuggerUrl"].strip()
-		except requests.ConnectionError:
-			frappe.log_error(
-				f"Failed to connect to the Chrome DevTools Protocol. Is Chrome running with --remote-debugging-port={port}"
-			)
-		except requests.RequestException as e:
-			frappe.log_error(f"An error occurred: {e}")
-		return None
+		except requests.RequestException:
+			# //// Neoffice — upstream logs an error here. A refused connection or a timeout is EXPECTED while the
+			# //// service restarts after a crash, and logging on every poll filled the Error Log;
+			# //// _wait_for_shared_chromium() logs one error if it never comes back.
+			return None

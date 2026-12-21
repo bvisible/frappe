@@ -71,7 +71,15 @@ def update_document_title(
 			current_name = doc.name
 
 			# before_name hook may have DocType specific validations or transformations
-			transformed_name = doc.run_method("before_rename", current_name, updated_name, merge)
+			# //// Neoffice — only the hook's answer (the new name) is kept here; what it writes is rolled back,
+			# //// since the queued job runs it again. Upstream cb897ef920 dropped the validate_rename that used to
+			# //// stop a doomed rename at this point, and ERPNext's Item.before_rename copies the new code into
+			# //// item_name: a rename that then failed in the job left the item labelled with another's code.
+			frappe.db.savepoint("neoffice_before_rename")
+			try:
+				transformed_name = doc.run_method("before_rename", current_name, updated_name, merge)
+			finally:
+				frappe.db.rollback(save_point="neoffice_before_rename")
 			if isinstance(transformed_name, dict):
 				transformed_name = transformed_name.get("new")
 			transformed_name = transformed_name or updated_name
@@ -151,6 +159,27 @@ def rename_doc(
 		old = cint(old)
 		new = cint(new)
 
+	# //// Neoffice — added (4c842a98fc, 2023-10-30 "First change v15", 57 files): the Item's
+	# //// item_name is read before the rename and written back after it, so renaming an item code
+	# //// keeps its label. Upstream does neither — erpnext's Item.before_rename overwrites
+	# //// item_name with the new code when the two used to match, so a rename silently renamed the
+	# //// product too.
+	# //// It stays scoped to Item on purpose: the general rule ("a rename must not touch the title
+	# //// field") would revert every doctype whose before_rename updates its title deliberately.
+	# //// Read only when `validate` is on — before_rename is the only thing that overwrites the
+	# //// name, and it runs nowhere else (neoffice-maintenance#205).
+	# //// A label that WAS the old code is not a label — it is the code showing through, and
+	# //// erpnext is right to move it to the new one. Restoring it there froze `ART-001` as the
+	# //// name of an item renamed to `ART-002` (measured 2026-09-09, neoffice-maintenance#205).
+	# //// added if
+	old_item_name = None
+	if validate and doctype == "Item":
+		old_item_name = frappe.db.get_value(doctype, old, "item_name")
+		# //// Neoffice — see the block marker above: skip when label is just the old code
+		if old_item_name == old:
+			old_item_name = None
+	# ////
+
 	if validate:
 		old_doc = doc or frappe.get_doc(doctype, old)
 		out = old_doc.run_method("before_rename", old, new, merge) or {}
@@ -166,6 +195,15 @@ def rename_doc(
 			ignore_if_exists=ignore_if_exists,
 			old_doc=old_doc,
 		)
+
+	# //// Neoffice — second half of the Item rename fix: put item_name back after
+	# //// run_method("before_rename") has overwritten it. Only when it ACTUALLY changed, and
+	# //// without bumping `modified` — a rename that changed no label used to write the same value
+	# //// back and stamp the document for nothing (neoffice-maintenance#205). See the marker above.
+	# //// added if
+	if old_item_name is not None and frappe.db.get_value(doctype, old, "item_name") != old_item_name:
+		frappe.db.set_value(doctype, old, "item_name", old_item_name, update_modified=False)
+	# ////
 
 	if not merge:
 		rename_parent_and_child(doctype, old, new, meta)

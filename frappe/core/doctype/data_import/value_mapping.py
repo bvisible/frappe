@@ -204,6 +204,12 @@ def get_invalid_link_select_items(col) -> list[dict]:
 			if allow_same_file_parents and normalized_key in import_refs:
 				continue
 			invalid_keys.append(key)
+		# //// Neoffice — added: a value that names no record may name it by the key it had in the former software
+		# //// (importer.import_key_matches). It is not missing, and importer.validate_value writes the record's name.
+		from frappe.core.doctype.data_import.importer import import_key_matches
+
+		col.import_key_names = import_key_matches(col.df.options, invalid_keys)
+		invalid_keys = [k for k in invalid_keys if cstr(k).strip().lower() not in col.import_key_names]
 	elif col.df.fieldtype == "Select":
 		options = get_select_options(col.df)
 		if not options:

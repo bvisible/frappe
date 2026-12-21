@@ -55,6 +55,13 @@
  ],
  "fields": [
   {
+   "default": "DocType",
+   "fieldname": "print_format_for",
+   "fieldtype": "Select",
+   "label": "Print Format For",
+   "options": "DocType\nReport"
+  },
+  {
    "depends_on": "eval:doc.print_format_for == \"DocType\"",
    "fieldname": "doc_type",
    "fieldtype": "Link",
@@ -66,16 +73,36 @@
    "options": "DocType"
   },
   {
+   "depends_on": "eval:doc.print_format_for == \"Report\"",
+   "fieldname": "report",
+   "fieldtype": "Link",
+   "in_filter": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Report",
+   "mandatory_depends_on": "eval:doc.print_format_for == \"Report\"",
+   "options": "Report"
+  },
+  {
    "fieldname": "module",
    "fieldtype": "Link",
    "label": "Module",
    "options": "Module Def"
   },
   {
-   "default": "0",
-   "fieldname": "disabled",
-   "fieldtype": "Check",
-   "label": "Disabled"
+   "fieldname": "default_print_language",
+   "fieldtype": "Link",
+   "label": "Default Print Language",
+   "options": "Language"
+  },
+  {
+   "description": "Auto-generated thumbnail of this format. Use the 'Generate Preview' button to (re)generate.",
+   "fieldname": "preview_image",
+   "fieldtype": "Attach Image",
+   "label": "Preview Image",
+   "no_copy": 1,
+   "print_hide": 1,
+   "hidden": 1
   },
   {
    "fieldname": "column_break_3",
@@ -104,19 +131,24 @@
    "read_only_depends_on": "eval:doc.print_format_for===\"Report\";"
   },
   {
-   "collapsible": 1,
-   "collapsible_depends_on": "roles",
-   "depends_on": "eval:doc.print_format_for != \"Report\"",
-   "fieldname": "access_section",
-   "fieldtype": "Section Break",
-   "label": "Access"
+   "default": "0",
+   "fieldname": "disabled",
+   "fieldtype": "Check",
+   "label": "Disabled"
   },
   {
-   "description": "If set, only users with one of these roles can print with this format.",
-   "fieldname": "roles",
-   "fieldtype": "Table MultiSelect",
-   "label": "Roles",
-   "options": "Has Role"
+   "fieldname": "pdf_generator",
+   "fieldtype": "Select",
+   "label": "PDF Generator",
+   "options": "\nwkhtmltopdf\nchrome\nPlutoPrint\nTypst\nWeasyPrint"
+  },
+  {
+   "depends_on": "eval:!doc.print_format_builder_beta && !doc.raw_printing && ['chrome', 'PlutoPrint'].includes(doc.pdf_generator || doc.__onload?.pdf_generator)",
+   "description": "Empty uses the size in Print Settings. A receipt size prints one page as tall as the content.",
+   "fieldname": "paper_size",
+   "fieldtype": "Select",
+   "label": "Paper Size",
+   "options": "\nA4\nA5\nA3\nLetter\nLegal\nReceipt 80 mm\nReceipt 58 mm"
   },
   {
    "depends_on": "eval:doc.custom_format || doc.print_format_for == \"Report\"",
@@ -165,6 +197,30 @@
    "label": "Style Settings"
   },
   {
+   "default": "15",
+   "fieldname": "margin_top",
+   "fieldtype": "Float",
+   "label": "Margin Top"
+  },
+  {
+   "default": "15",
+   "fieldname": "margin_bottom",
+   "fieldtype": "Float",
+   "label": "Margin Bottom"
+  },
+  {
+   "default": "15",
+   "fieldname": "margin_left",
+   "fieldtype": "Float",
+   "label": "Margin Left"
+  },
+  {
+   "default": "15",
+   "fieldname": "margin_right",
+   "fieldtype": "Float",
+   "label": "Margin Right"
+  },
+  {
    "default": "0",
    "depends_on": "eval:!doc.print_format_builder_beta",
    "fieldname": "align_labels_right",
@@ -186,23 +242,23 @@
    "label": "Show Line Breaks after Sections"
   },
   {
+   "default": "0",
+   "depends_on": "doc_type",
+   "description": "If checked, negative numeric values of Currency, Quantity or Count would be shown as positive",
+   "fieldname": "absolute_value",
+   "fieldtype": "Check",
+   "label": "Show Absolute Values"
+  },
+  {
    "fieldname": "column_break_11",
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "default_print_language",
-   "fieldtype": "Link",
-   "label": "Default Print Language",
-   "options": "Language"
-  },
-  {
-   "description": "Auto-generated thumbnail of this format. Use the 'Generate Preview' button to (re)generate.",
-   "fieldname": "preview_image",
-   "fieldtype": "Attach Image",
-   "label": "Preview Image",
-   "no_copy": 1,
-   "print_hide": 1,
-   "hidden": 1
+   "default": "14",
+   "fieldname": "font_size",
+   "fieldtype": "Int",
+   "hidden": 1,
+   "label": "Font Size"
   },
   {
    "depends_on": "eval:!doc.custom_format",
@@ -221,6 +277,35 @@
    "fieldname": "value_color",
    "fieldtype": "Color",
    "label": "Value Color"
+  },
+  {
+   "default": "Hide",
+   "fieldname": "page_number",
+   "fieldtype": "Select",
+   "label": "Page Number",
+   "options": "Hide\nTop Left\nTop Center\nTop Right\nBottom Left\nBottom Center\nBottom Right"
+  },
+  {
+   "default": "0",
+   "description": "Show a colon after field labels (e.g. \"Name:\"), matching the older print style.",
+   "fieldname": "show_label_colon",
+   "fieldtype": "Check",
+   "label": "Show Colon After Field Labels"
+  },
+  {
+   "collapsible": 1,
+   "collapsible_depends_on": "roles",
+   "depends_on": "eval:doc.print_format_for != \"Report\"",
+   "fieldname": "access_section",
+   "fieldtype": "Section Break",
+   "label": "Access"
+  },
+  {
+   "description": "If set, only users with one of these roles can print with this format.",
+   "fieldname": "roles",
+   "fieldtype": "Table MultiSelect",
+   "label": "Roles",
+   "options": "Has Role"
   },
   {
    "depends_on": "eval:!doc.raw_printing && !doc.print_format_builder_beta",
@@ -258,6 +343,14 @@
    "label": "Format Data"
   },
   {
+   "fieldname": "draft_data",
+   "fieldtype": "Code",
+   "hidden": 1,
+   "label": "Draft Data",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
    "fieldname": "classic_format_data",
    "fieldtype": "Code",
    "hidden": 1,
@@ -274,109 +367,16 @@
   },
   {
    "default": "0",
-   "depends_on": "doc_type",
-   "description": "If checked, negative numeric values of Currency, Quantity or Count would be shown as positive",
-   "fieldname": "absolute_value",
-   "fieldtype": "Check",
-   "label": "Show Absolute Values"
-  },
-  {
-   "default": "0",
    "description": "Edit in the visual builder.",
    "fieldname": "print_format_builder_beta",
    "fieldtype": "Check",
    "label": "Print Format Editor"
-  },
-  {
-   "default": "15",
-   "fieldname": "margin_top",
-   "fieldtype": "Float",
-   "label": "Margin Top"
-  },
-  {
-   "default": "15",
-   "fieldname": "margin_bottom",
-   "fieldtype": "Float",
-   "label": "Margin Bottom"
-  },
-  {
-   "default": "15",
-   "fieldname": "margin_left",
-   "fieldtype": "Float",
-   "label": "Margin Left"
-  },
-  {
-   "default": "15",
-   "fieldname": "margin_right",
-   "fieldtype": "Float",
-   "label": "Margin Right"
-  },
-  {
-   "default": "14",
-   "fieldname": "font_size",
-   "fieldtype": "Int",
-   "hidden": 1,
-   "label": "Font Size"
-  },
-  {
-   "default": "Hide",
-   "fieldname": "page_number",
-   "fieldtype": "Select",
-   "label": "Page Number",
-   "options": "Hide\nTop Left\nTop Center\nTop Right\nBottom Left\nBottom Center\nBottom Right"
-  },
-  {
-   "default": "0",
-   "description": "Show a colon after field labels (e.g. \"Name:\"), matching the older print style.",
-   "fieldname": "show_label_colon",
-   "fieldtype": "Check",
-   "label": "Show Colon After Field Labels"
-  },
-  {
-   "fieldname": "pdf_generator",
-   "fieldtype": "Select",
-   "label": "PDF Generator",
-   "options": "\nwkhtmltopdf\nchrome\nPlutoPrint\nTypst\nWeasyPrint"
-  },
-  {
-   "depends_on": "eval:!doc.print_format_builder_beta && !doc.raw_printing && ['chrome', 'PlutoPrint'].includes(doc.pdf_generator || doc.__onload?.pdf_generator)",
-   "description": "Empty uses the size in Print Settings. A receipt size prints one page as tall as the content.",
-   "fieldname": "paper_size",
-   "fieldtype": "Select",
-   "label": "Paper Size",
-   "options": "\nA4\nA5\nA3\nLetter\nLegal\nReceipt 80 mm\nReceipt 58 mm"
-  },
-  {
-   "default": "DocType",
-   "fieldname": "print_format_for",
-   "fieldtype": "Select",
-   "label": "Print Format For",
-   "options": "DocType\nReport"
-  },
-  {
-   "depends_on": "eval:doc.print_format_for == \"Report\"",
-   "fieldname": "report",
-   "fieldtype": "Link",
-   "in_filter": 1,
-   "in_list_view": 1,
-   "in_standard_filter": 1,
-   "label": "Report",
-   "mandatory_depends_on": "eval:doc.print_format_for == \"Report\"",
-   "options": "Report"
-  },
-  {
-   "fieldname": "draft_data",
-   "fieldtype": "Code",
-   "hidden": 1,
-   "label": "Draft Data",
-   "no_copy": 1,
-   "read_only": 1
   }
  ],
  "icon": "printer",
  "idx": 1,
  "links": [],
- "modified": "2026-11-18 14:00:00.000000",
+ "modified": "2026-12-21 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "Printing",
  "name": "Print Format",

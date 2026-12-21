@@ -64,6 +64,12 @@ class OutgoingEmailError(Exception):
 
 class SessionStopped(Exception):
 	http_status_code = 503
+	# //// Neoffice — SessionStopped is the 503 the site answers while maintenance_mode is on (bench
+	# //// migrate): a planned state, not an error. Upstream snapshots it like any 5xx, so every request
+	# //// during a migrate wrote an Error Log entry and the fleet's signature bridge opened an issue (#299)
+	# //// that every update would reopen. Upstream 15 took it from EXCLUDE_EXCEPTIONS in utils/error.py;
+	# //// 16 reads this flag.
+	skip_error_log = True
 
 
 class UnsupportedMediaType(Exception):

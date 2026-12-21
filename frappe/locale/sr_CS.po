@@ -44799,3 +44799,6 @@ msgstr "{} nije pronađen PATH! Ovo je neophodno za pravljenje rezervne kopije."
 msgid "← Back to upload files"
 msgstr "← Nazad na otpremanje fajlova"
 
+#: frappe/model/delete_doc.py:253
+msgid "{0} {1}: Submitted Record cannot be deleted. {2}You must Cancel it first.{3}"
+msgstr "{0} {1}: Podneti zapis ne može biti obrisan. Prvo morate {2} otkazati {3}."

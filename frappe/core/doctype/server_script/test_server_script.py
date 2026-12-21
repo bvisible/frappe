@@ -159,8 +159,11 @@ class TestServerScript(IntegrationTestCase):
 		self.assertEqual(frappe.get_doc("Server Script", "test_return_value").execute_method(), "hello")
 
 	def test_permission_query(self):
+		# //// Neoffice — each permission fragment is wrapped in its own parentheses, with a newline
+		# //// before the closing one (#348; database/query.py on 16), so the where clause reads
+		# //// "where (1 = 1\n)" (#392).
 		sql = frappe.db.get_list("ToDo", run=False).get_sql()
-		self.assertTrue("where (1 = 1)" in sql.lower())
+		self.assertRegex(sql.lower(), r"where \(+\s*1 = 1\s*\)+")
 		self.assertTrue(isinstance(frappe.db.get_list("ToDo"), list))
 
 	def test_attribute_error(self):

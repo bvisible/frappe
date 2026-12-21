@@ -138,7 +138,15 @@ class UserPermissions:
 				elif p.get("write"):
 					self.can_write.append(dt)
 				elif p.get("read"):
-					if dtp.get("read_only"):
+					# //// Neoffice — upstream routes a read-only DocType (`read_only` = "User Cannot Search") into
+					# //// all_read + no_list_view_link for EVERY user, Administrator included, so it disappears
+					# //// from search and from list-view links. 40233f8cb8 (2023-11-13 " Check if user is
+					# //// 'Administrator' to bypass read_only restriction") exempts Administrator, which keeps
+					# //// read-only doctypes reachable for support and configuration work. Every other user keeps
+					# //// upstream behaviour. TO REVIEW: the commit body is empty, so the reason above is read from
+					# //// the code; and the test is on the SESSION user, not on a role, so it cannot be granted to
+					# //// anyone else. (Upstream 16 has the same bypass for can_search below, not for this list.)
+					if dtp.get("read_only") and frappe.session.user != "Administrator":
 						# read_only = "User Cannot Search"
 						self.all_read.append(dt)
 						no_list_view_link.append(dt)
@@ -240,29 +248,47 @@ class UserPermissions:
 		return user_data.default_workspace
 
 	def load_user(self):
-		d = frappe.db.get_value(
-			"User",
-			self.name,
-			[
-				"creation",
-				"desk_theme",
-				"code_editor_type",
-				"document_follow_notify",
-				"email",
-				"email_signature",
-				"first_name",
-				"language",
-				"last_name",
-				"mute_sounds",
-				"show_absolute_datetime_in_timeline",
-				"send_me_a_copy",
-				"send_read_receipt",
-				"user_type",
-				"onboarding_status",
-				"default_workspace",
-			],
-			as_dict=True,
-		)
+		# //// Neoffice — added field in the boot payload (562afee20c, 2024-01-17 "Add view_interface in
+		# //// frappe.boot.user"): the desk reads frappe.boot.user.view_interface to decide which
+		# //// interface to open. Upstream selects the list below without it.
+		# //// `view_interface` is NOT a column of the User doctype frappe ships — it is a Custom Field,
+		# //// installed from neoffice_theme's fixtures. Naming it unconditionally made this get_value()
+		# //// raise `Unknown column 'view_interface'` on every site that does not carry that fixture: a
+		# //// vanilla bench, CI, a site mid-migration. load_user() is on the boot path, so what failed
+		# //// was the whole desk, not the feature. Guarded on the meta (#205, 2026-09-04): the column is
+		# //// only asked for where it exists, and where it does not the key is still present and None,
+		# //// so a reader gets a value to fall back from instead of a missing key. The two consumers
+		# //// cope with None already — neocockpit.global.js does `user?.view_interface || "Advanced"`,
+		# //// and desk/desktop.py reads it off the User document, never off this payload.
+		# //// add view_interface
+		user_fields = [
+			"creation",
+			"desk_theme",
+			"code_editor_type",
+			"document_follow_notify",
+			"email",
+			"email_signature",
+			"first_name",
+			"language",
+			"last_name",
+			"mute_sounds",
+			"show_absolute_datetime_in_timeline",
+			"send_me_a_copy",
+			"send_read_receipt",
+			"user_type",
+			"onboarding_status",
+			"default_workspace",
+		]
+		# //// Neoffice — the guard itself; see above.
+		has_view_interface = frappe.get_meta("User").has_field("view_interface")
+		if has_view_interface:
+			user_fields.append("view_interface")
+
+		d = frappe.db.get_value("User", self.name, user_fields, as_dict=True)
+
+		# //// Neoffice — see above: absent field reported as None, never as a missing key.
+		if d is not None and not has_view_interface:
+			d.view_interface = None
 
 		if not self.can_read:
 			self.build_permissions()

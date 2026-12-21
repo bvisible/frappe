@@ -119,7 +119,39 @@ def get_print(
 	from frappe.website.serve import get_response_without_exception_handling
 
 	local = frappe.local
-	pf_doc = _print_format_doc_or_none(print_format, doctype if print_format else None)
+	# //// Neoffice — neoffice-maintenance#3092: the format whose PDF engine a print uses is the one printview renders:
+	# //// the one named, else the default print format of the document's doctype. Upstream 16 reads the default only
+	# //// when a format is named (`doctype if print_format else None`), so a caller that names none (a mailer, a script,
+	# //// a replayed purchase) got the site's engine while printview renders the default format: a Chrome-only invoice
+	# //// came out with its CSS ignored (logo cut, address over the metadata, Swiss QR bill stacked). Upstream 16 no
+	# //// longer leaks the engine into later prints. Drop when upstream resolves the default format.
+	pf_doc = _print_format_doc_or_none(print_format, doctype or getattr(doc, "doctype", None))
+
+	# //// Neoffice — multilingual lot 7 (neoffice-maintenance#2035): a document is printed in its own language when nobody
+	# //// chose one; a caller that wrapped this call in print_language() has chosen and wins (see frappe/translate.py).
+	from frappe.translate import document_print_language, explicit_print_language, print_language
+
+	if not explicit_print_language():
+		# //// Neoffice — lot 7: the format is told to the hooks
+		language = document_print_language(doctype, name, doc, pf_doc.name if pf_doc else print_format)
+		if language:
+			with print_language(language):
+				return get_print(
+					doctype=doctype,
+					name=name,
+					print_format=print_format,
+					style=style,
+					as_pdf=as_pdf,
+					doc=doc,
+					output=output,
+					no_letterhead=no_letterhead,
+					password=password,
+					pdf_options=pdf_options,
+					letterhead=letterhead,
+					pdf_generator=pdf_generator,
+					settings=settings,
+				)
+
 	if print_format:
 		print_format = pf_doc.name if pf_doc else "Standard"
 	generator = local.form_dict.get("pdf_generator")
@@ -258,7 +290,7 @@ def attach_print(
 	letterhead=None,
 	settings=None,
 ):
-	from frappe.translate import print_language
+	from frappe.translate import document_print_language, print_language  # //// Neoffice — lot 7
 	from frappe.utils import scrub_urls
 	from frappe.utils.pdf import get_pdf
 
@@ -279,6 +311,9 @@ def attach_print(
 	kwargs["print_format"] = pf_doc.name if pf_doc else "Standard"
 
 	try:
+		# //// Neoffice — multilingual lot 7 (neoffice-maintenance#2035): the attachment is in the language the caller
+		# //// names, else the document's own (frappe/translate.py), else the session's.
+		lang = lang or document_print_language(doctype, name, doc, pf_doc.name if pf_doc else print_format)
 		with print_language(lang):
 			content = ""
 			if cint(print_settings.send_print_as_pdf):

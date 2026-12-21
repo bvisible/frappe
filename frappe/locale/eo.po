@@ -44553,3 +44553,6 @@ msgstr "crwdns219685:0crwdne219685:0"
 msgid "← Back to upload files"
 msgstr "crwdns219687:0crwdne219687:0"
 
+#: frappe/model/delete_doc.py:253
+msgid "{0} {1}: Submitted Record cannot be deleted. {2}You must Cancel it first.{3}"
+msgstr "crwdns127358:0{0}crwdnd127358:0{1}crwdnd127358:0{2}crwdnd127358:0{3}crwdne127358:0"

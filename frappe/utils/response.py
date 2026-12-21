@@ -6,6 +6,8 @@ import functools
 import mimetypes
 import os
 import sys
+import unicodedata  # //// Neoffice — add_content_disposition puts a download's name together (NFC)
+import uuid
 from collections.abc import Iterable
 from decimal import Decimal
 from pathlib import Path
@@ -106,12 +108,34 @@ def build_response(response_type=None):
 	return response_type_map[frappe.response.get("type") or response_type]()
 
 
+# //// Neoffice — the file name a download is sent under, written so that the server can send it. gunicorn 23 refuses a
+# //// header with a character above U+00FF (« Invalid HTTP Header ») and closes the connection: the browser shows a
+# //// 502. A name written on a Mac carries its accents apart (« a » and U+0300 for « à »), so a PDF of a webmail named
+# //// « Scanner … à 15.09.pdf » could never be opened. The name is put together first (NFC); one that still has such a
+# //// character goes as `filename*` (RFC 6266, UTF-8, as werkzeug's send_file writes it) beside a plain ASCII
+# //// `filename` for an old client. A name of Latin-1 alone is written as before.
+def add_content_disposition(response, kind, filename):
+	filename = unicodedata.normalize("NFC", filename or "")
+	try:
+		filename.encode("latin-1")
+	except UnicodeEncodeError:
+		simple = unicodedata.normalize("NFKD", filename).encode("ascii", "ignore").decode("ascii").strip()
+		names = {
+			"filename": simple or "download",
+			"filename*": "UTF-8''" + quote(filename, safe="!#$&+-.^_`|~"),
+		}
+	else:
+		names = {"filename": filename}
+	response.headers.add("Content-Disposition", kind, **names)
+
+
 def as_csv():
 	response = Response()
 	response.mimetype = "text/csv"
 	filename = f"{frappe.response['doctype']}.csv"
 	filename = filename.encode("utf-8").decode("unicode-escape", "ignore")
-	response.headers.add("Content-Disposition", "attachment", filename=filename)
+	# //// Neoffice — a name the server can send (add_content_disposition).
+	add_content_disposition(response, "attachment", filename)
 	response.data = frappe.response["result"]
 	return response
 
@@ -121,7 +145,8 @@ def as_txt():
 	response.mimetype = "text"
 	filename = f"{frappe.response['doctype']}.txt"
 	filename = filename.encode("utf-8").decode("unicode-escape", "ignore")
-	response.headers.add("Content-Disposition", "attachment", filename=filename)
+	# //// Neoffice — a name the server can send (add_content_disposition).
+	add_content_disposition(response, "attachment", filename)
 	response.data = frappe.response["result"]
 	return response
 
@@ -134,11 +159,8 @@ def as_raw():
 		or "application/unknown"
 	)
 	filename = frappe.response["filename"].encode("utf-8").decode("unicode-escape", "ignore")
-	response.headers.add(
-		"Content-Disposition",
-		frappe.response.get("display_content_as", "attachment"),
-		filename=filename,
-	)
+	# //// Neoffice — a name the server can send (add_content_disposition).
+	add_content_disposition(response, frappe.response.get("display_content_as", "attachment"), filename)
 	response.data = frappe.response["filecontent"]
 	return response
 
@@ -160,7 +182,8 @@ def as_pdf():
 	response = Response()
 	response.mimetype = "application/pdf"
 	filename = frappe.response["filename"].encode("utf-8").decode("unicode-escape", "ignore")
-	response.headers.add("Content-Disposition", "inline", filename=filename)
+	# //// Neoffice — a name the server can send (add_content_disposition).
+	add_content_disposition(response, "inline", filename)
 	response.data = frappe.response["filecontent"]
 	return response
 
@@ -170,7 +193,8 @@ def as_binary():
 	response.mimetype = "application/octet-stream"
 	filename = frappe.response["filename"]
 	filename = filename.encode("utf-8").decode("unicode-escape", "ignore")
-	response.headers.add("Content-Disposition", "attachment", filename=filename)
+	# //// Neoffice — a name the server can send (add_content_disposition).
+	add_content_disposition(response, "attachment", filename)
 	response.data = frappe.response["filecontent"]
 	return response
 
@@ -303,6 +327,12 @@ def download_private_file(path: str) -> Response:
 		raise Forbidden(_("You don't have permission to access this file"))
 
 	make_access_log(doctype="File", document=file.name, file_type=os.path.splitext(path)[-1][1:])
+	if file.get("blob"):
+		# //// Neoffice — a v1 URL whose bytes are in a blob, which relocation may have moved (as in Frappe develop).
+		# //// No File row has `blob` set until the Suite Drive build links one: unchanged before that.
+		from frappe.storage.serve import blob_response
+
+		return blob_response(file.blob, file.file_name or os.path.basename(path))
 	return send_private_file(path.split("/private", 1)[1], filename=file.file_name)
 
 
@@ -332,15 +362,10 @@ def send_private_file(path: str, filename: str | None = None) -> Response:
 	as_attachment = extension.lower() in FORCE_DOWNLOAD_EXTENSIONS
 
 	if frappe.local.request.headers.get("X-Use-X-Accel-Redirect"):
-		path = "/protected/" + path
-		response = Response()
-		response.headers["X-Accel-Redirect"] = quote(frappe.utils.encode(path))
-		response.headers["Cache-Control"] = "private,max-age=3600,stale-while-revalidate=86400"
-		response.headers["Accept-Ranges"] = "bytes"
-		response.headers["Content-Type"] = mimetypes.guess_type(filename)[0] or "application/octet-stream"
-
-		if as_attachment:
-			response.headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(filename)}"
+		# //// Neoffice — the headers are built by x_accel_response() below, which frappe.storage.serve calls too
+		# //// (same code as Frappe develop; same headers as before for this call).
+		mime_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+		response = x_accel_response("/protected/" + path, filename, mime_type, as_attachment)
 
 	else:
 		filepath = frappe.utils.get_site_path(path)
@@ -354,6 +379,21 @@ def send_private_file(path: str, filename: str | None = None) -> Response:
 			as_attachment=as_attachment,
 			download_name=filename,
 		)
+
+	return response
+
+
+# //// Neoffice — added function, extracted from send_private_file() as Frappe develop does (frappe.storage backport)
+def x_accel_response(path: str, filename: str, mime_type: str, as_attachment: bool) -> Response:
+	"""Let nginx send the file at the nginx-internal ``path``."""
+	response = Response()
+	response.headers["X-Accel-Redirect"] = quote(frappe.utils.encode(path))
+	response.headers["Cache-Control"] = "private,max-age=3600,stale-while-revalidate=86400"
+	response.headers["Accept-Ranges"] = "bytes"
+	response.headers["Content-Type"] = mime_type
+
+	if as_attachment:
+		response.headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(filename)}"
 
 	return response
 

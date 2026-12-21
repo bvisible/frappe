@@ -464,8 +464,10 @@ def get_context(context):
 		if email_template.use_html:
 			doc_dict = email_template.inject_email_account(doc_dict, self.sender_email)
 
-		subject = frappe.render_template(email_template.subject, doc_dict, restrict_globals=True)
-		message = frappe.render_template(email_template.response_, doc_dict, restrict_globals=True)
+		# //// Neoffice — 16: through the template's own renderers, which pick the translated wording (lot 9) and keep
+		# //// the restricted set (neoffice-maintenance#3807)
+		subject = email_template.get_formatted_subject(doc_dict)
+		message = email_template.get_formatted_response(doc_dict)
 
 		if not message:
 			frappe.throw(_("Email Template {0} has no content to send").format(self.email_template))
@@ -516,7 +518,15 @@ def get_context(context):
 		}
 		enqueue_create_notification(users, notification_doc)
 
+	# //// Neoffice — multilingual lot 9 (neoffice-maintenance#2037): the whole mail (subject, body, the print attached, the
+	# //// footer frappe.sendmail writes) is made in the language the apps give the document it is about; none keeps upstream's.
 	def send_an_email(self, doc, context, template_content=None):
+		language = frappe.translate.document_print_language(doc.doctype, doc.name, doc)
+		with frappe.translate.print_language(language):
+			# //// Neoffice — 16: the caller rendered `email_template` before the switch, render it again in that language
+			self._send_an_email(doc, context, None if language else template_content)
+
+	def _send_an_email(self, doc, context, template_content=None):
 		from email.utils import formataddr
 
 		from frappe.core.doctype.communication.email import _make as make_communication
@@ -526,10 +536,21 @@ def get_context(context):
 		if template_content:
 			subject, message = template_content["subject"], template_content["message"]
 		else:
-			subject = self.subject
+			# //// Neoffice — lot 9: the wording of the language in force when the apps hold one
+			translated = frappe.translate.translated_document_text("Notification", self.name, "subject")
+			subject = translated or self.subject
 			if "{" in subject:
-				subject = frappe.render_template(self.subject, context, restrict_globals=True)
-			message = frappe.render_template(self.message, context, restrict_globals=True)
+				# //// Neoffice — lot 9: a translation that does not render falls back to the template's own subject
+				subject = frappe.translate.render_with_fallback(
+					translated, self.subject, context, restrict_globals=True
+				)
+			# //// Neoffice — lot 9: the wording of the language in force when the apps hold one
+			message = frappe.translate.render_with_fallback(
+				frappe.translate.translated_document_text("Notification", self.name, "message"),
+				self.message,
+				context,
+				restrict_globals=True,
+			)
 
 		attachments = self.get_attachment(doc)
 		recipients, cc, bcc = self.get_list_of_recipients(doc, context)
@@ -736,7 +757,9 @@ def get_context(context):
 			"name": doc.name,
 			"print_format": self.print_format,
 			"print_letterhead": print_settings.with_letterhead,
-			"lang": doc.get("language")
+			# //// Neoffice — lot 9: the language the apps give the document comes first
+			"lang": frappe.translate.document_print_language(doc.doctype, doc.name, doc, self.print_format)
+			or doc.get("language")
 			or (
 				frappe.db.get_value("Print Format", self.print_format, "default_print_language")
 				if self.print_format

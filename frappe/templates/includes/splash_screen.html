@@ -1,4 +1,6 @@
 <div class="centered splash">
-	<img src="{{ splash_image or "/assets/frappe/images/frappe-framework-logo.svg" }}"
-		style="width: auto; max-width: 200px;">
+	{#- //// Neoffice — 16 points the fallback at the .svg; ours stays on the .png, the artwork we replaced
+	    //// with the Neoffice logo (c2b7ad6ad8), at the 100 px it had on 15. -#}
+	<img src="{{ splash_image or "/assets/frappe/images/frappe-framework-logo.png" }}"
+		style="width: auto; max-width: 100px; max-height: 100px;">
 </div>

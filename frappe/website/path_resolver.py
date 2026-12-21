@@ -27,6 +27,98 @@ def _is_frappe_test_fixture(endpoint: str) -> bool:
 	return any(os.path.exists(target + suffix) for suffix in ("", ".html", ".md", "/index.html", "/index.md"))
 
 
+# //// Neoffice — what a website in maintenance keeps serving (neoffice-maintenance#2171). A Website Profile in
+# //// maintenance (an instance without a showcase site) closed every route but the desk's, and the pages a customer is
+# //// SENT to closed with the showcase: the follow-up link of a job, a quotation to accept, a payment, the customer
+# //// portal answered « The site will be available soon ». Only the showcase closes now. Stays open:
+# ////   · the infrastructure: the desk, the API, files, login;
+# ////   · an app mounted by a route rule (`/<app>/<path:app_path>`): an application, not the showcase — the rule
+# ////     webshop's own maintenance veil follows for signed-in users since neoffice-maintenance#1325;
+# ////   · the customer's service pages (customer_service_route): every route an app declares in its hooks.py,
+# ////     `website_maintenance_open_routes` (the pages it sends a customer to; frappe's own are in frappe/hooks.py),
+# ////     and the customer portal, the routes of the portal menu (`standard_portal_menu_items`, Portal Settings).
+# ////     Webshop's maintenance veil opens these too.
+# //// A route opens itself and what follows it (`job` opens /job and /job/<x>, never /jobs); each page then applies its
+# //// own permissions. No list of another app's pages lives here: an app installed tomorrow declares its own.
+MAINTENANCE_INFRASTRUCTURE_ROUTES = (
+	"app",
+	"desk",  # //// Neoffice — the desk's address in Frappe 16
+	"api",
+	"assets",
+	"files",
+	"private",
+	"login",
+	"update-password",
+	"site-offline",
+	"robots.txt",
+)
+APP_MOUNT_SUFFIX = "<path:app_path>"
+
+
+def website_route_stays_open(path: str) -> bool:
+	"""Whether a website route is still served while its Website Profile is in maintenance."""
+	path = (path or "").strip("/ ")
+	if path.split("/", 1)[0] in MAINTENANCE_INFRASTRUCTURE_ROUTES:
+		return True
+	return _under_any(path, app_mount_routes()) or customer_service_route(path)
+
+
+def customer_service_route(path: str) -> bool:
+	"""Whether a route is a page an app sends a customer to, or a page of the customer portal."""
+	return _under_any((path or "").strip("/ "), customer_service_routes())
+
+
+def _under_any(path: str, routes) -> bool:
+	return any(path == route or path.startswith(route + "/") for route in routes)
+
+
+def app_mount_routes() -> set[str]:
+	"""The first segment of every app mounted by a route rule (`/helpdesk/<path:app_path>` -> `helpdesk`)."""
+	routes = []
+	for rule in frappe.get_hooks("website_route_rules") or []:
+		from_route = (rule.get("from_route") or "") if isinstance(rule, dict) else ""
+		if from_route.endswith(APP_MOUNT_SUFFIX):
+			routes.append(from_route[: -len(APP_MOUNT_SUFFIX)])
+	return _clean_routes(routes)
+
+
+def customer_service_routes() -> set[str]:
+	"""The routes the apps declare in `website_maintenance_open_routes`, and the routes of the customer portal."""
+	routes = list(frappe.get_hooks("website_maintenance_open_routes") or [])
+	for hook in ("standard_portal_menu_items", "portal_menu_items"):
+		routes.extend(
+			(item or {}).get("route") for item in frappe.get_hooks(hook) or [] if isinstance(item, dict)
+		)
+	settings = frappe.get_cached_doc("Portal Settings")
+	routes.extend(row.route for row in (settings.get("custom_menu") or []) if row.get("enabled"))
+	return _clean_routes(routes)
+
+
+def _clean_routes(routes) -> set[str]:
+	return {route.strip("/ ") for route in routes if isinstance(route, str) and route.strip("/ ")}
+
+
+def sees_through_maintenance() -> bool:
+	"""Staff keeps seeing the real site behind its maintenance page: that IS the preview.
+
+	Staff was System Manager or Website Manager. In Neoffice System Manager belongs to Administrator alone, so that
+	locked every employee out of the pages and apps an instance in maintenance still runs (/pos, /drive, the mail
+	page…); a desk user is a member of staff. A customer (Website User) and a visitor meet the maintenance page."""
+	# //// Neoffice — the site build's own render sees the page it wrote (2026-11-18): builder's visual check looks at every page
+	# //// through the loopback, and neoffice_theme flags that request (server_side_render) only when it comes from the machine
+	# //// itself and names its site. The offline switch already honoured the flag; this gate did not, and every page of a site
+	# //// built while in maintenance was published without being looked at, the check seeing the maintenance page instead.
+	if frappe.local.flags.get("server_side_render"):
+		return True
+	user = frappe.session.user
+	if not user or user == "Guest":
+		return False
+	roles = frappe.get_roles()
+	if "System Manager" in roles or "Website Manager" in roles:
+		return True
+	return frappe.get_cached_value("User", user, "user_type") == "System User"
+
+
 class PathResolver:
 	__slots__ = ("http_status_code", "path")
 
@@ -47,6 +139,22 @@ class PathResolver:
 		# check if the request url is in 404 list
 		if request.url and can_cache() and frappe.cache.hget("website_404", request.url):
 			return self.path, NotFoundPage(self.path)
+
+		# //// Neoffice per-site maintenance: a Website Profile with maintenance_mode=1
+		# //// serves the branded /site-offline page (503) to visitors on the routes of its
+		# //// showcase website — other profiles on the same instance keep serving normally, so
+		# //// one shop can be under maintenance while the main site stays up. What stays open
+		# //// (the customer's service pages, the apps, the portal) and who sees through it:
+		# //// website_route_stays_open and sees_through_maintenance above (neoffice-maintenance#2171).
+		# //// Placed before redirects/renderers so nothing can leak around it.
+		profile = getattr(frappe.local, "website_profile_doc", None)
+		if (
+			profile is not None
+			and profile.get("maintenance_mode")
+			and not website_route_stays_open(self.path)
+			and not sees_through_maintenance()
+		):
+			return "site-offline", TemplatePage("site-offline", 503)
 
 		try:
 			resolve_redirect(self.path, request.query_string)
@@ -137,10 +245,47 @@ def resolve_redirect(path, query_string=None):
 		frappe.flags.redirect_location = redirect_location
 		raise frappe.Redirect(status_code)
 
+	# //// Neoffice website switch: an offline site (Website Profile.website_online=0,
+	# //// the fleet default) serves no public website — its root goes to the desk.
+	# //// Keyed on the key EXISTING in the profile dict so a profiles-map cached by a
+	# //// pre-switch neoffice_theme keeps the historical behavior instead of going
+	# //// dark. Placed before the redirect cache: flipping the switch acts instantly.
+	# //// The site build's own render is let through: neoffice_theme flags the loopback
+	# //// request that names its profile (frappe.local.flags.server_side_render), and
+	# //// builder's website switch reads the same flag. Without it the visual check
+	# //// reviewed the login page as the home of two client sites (2026-09-09).
+	profile = getattr(frappe.local, "website_profile_doc", None)
+	if (
+		profile is not None
+		and "website_online" in profile
+		and not profile.get("website_online")
+		and not path.strip("/ ")
+		# //// Neoffice — see the block marker above: lets server-side render through (6c7f080a6e)
+		and not frappe.local.flags.get("server_side_render")
+	):
+		frappe.flags.redirect_location = "/desk"  # //// Neoffice — Frappe 16 moved the desk from /app to /desk
+		# //// Neoffice — a signed-in customer has no desk: the desk address answered « Not permitted », a dead end
+		# //// behind `/` and every « Home » link of an offline site (neoffice-maintenance#2122). /me always exists and
+		# //// redirects nowhere: the site's home would be `/` again, and a loop.
+		if (
+			frappe.session.user != "Guest"
+			and frappe.get_cached_value("User", frappe.session.user, "user_type") == "Website User"
+		):
+			frappe.flags.redirect_location = "/me"
+		raise frappe.Redirect
+
 	redirects = frappe.get_hooks("website_redirects")
 	use_cache = not (query_string and any(rule.get("match_with_query_string") for rule in redirects))
 
-	redirect_to = frappe.cache.hget("website_redirects", path or "/") if use_cache else None
+	# //// Neoffice multi-site: a Website Profile that defines its own home page owns
+	# //// its root — app-level "/" redirects (e.g. desk-first apps like suite) must
+	# //// not capture the root of secondary websites. Redirect decisions are also
+	# //// cached per profile so domains sharing one site never reuse each other's.
+	profile = getattr(frappe.local, "website_profile_doc", None)
+	skip_root_redirects = bool(profile and profile.get("home_route"))
+	cache_scope = f"{getattr(frappe.local, 'website_profile', None) or 'default'}:"
+
+	redirect_to = frappe.cache.hget("website_redirects", cache_scope + (path or "/")) if use_cache else None
 	if redirect_to:
 		if isinstance(redirect_to, dict):
 			raise_redirect(
@@ -169,6 +314,9 @@ def resolve_redirect(path, query_string=None):
 
 	for rule in redirects:
 		pattern = rule["source"].strip("/ ") + "$"
+		# //// Neoffice — a profile owning its home skips the root redirects (79adeb931a, see above)
+		if skip_root_redirects and rule["source"].strip("/ ") == "":
+			continue
 		path_to_match = path
 		if query_string and rule.get("match_with_query_string"):
 			path_to_match = path + "?" + frappe.safe_decode(query_string)
@@ -184,8 +332,10 @@ def resolve_redirect(path, query_string=None):
 
 			if use_cache:
 				frappe.cache.hset(
+					# //// Neoffice — cached per Website Profile, upstream keys by path only (79adeb931a 2026-07-08
+					# //// "feat(multi-site): root redirects skipped for profiles owning their home + per-profile redirect cache")
 					"website_redirects",
-					path or "/",
+					cache_scope + (path or "/"),
 					{
 						"path": redirect_to,
 						"status_code": status_code,
@@ -196,7 +346,8 @@ def resolve_redirect(path, query_string=None):
 			raise_redirect(redirect_to, status_code, rule.get("forward_query_parameters"))
 
 	if use_cache:
-		frappe.cache.hset("website_redirects", path or "/", False)
+		# //// Neoffice — the "no redirect here" answer upstream 16 caches is per Website Profile too (79adeb931a)
+		frappe.cache.hset("website_redirects", cache_scope + (path or "/"), False)
 
 
 def resolve_path(path):

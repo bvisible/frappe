@@ -1,3 +1,6 @@
+# //// Neoffice — on top of upstream 16 (our backport of its version-15 days and its fixes are upstream's now):
+# //// is_dynamic_route (neoffice-maintenance#2368) and the two waits that name a timeout instead of reading a
+# //// cancelled future (#291). See the markers on each.
 import base64
 import contextlib
 import http.client
@@ -27,6 +30,26 @@ EXTERNAL_RESPONSE_HEADERS_SKIPPED = (
 	"set-cookie",
 	"transfer-encoding",
 )
+
+
+# //// Neoffice — added (neoffice-maintenance#2368): the first segments of the paths on the site's own host that
+# //// answer with code, not with a file. The page rendered for a PDF or a preview image may run scripts of its own
+# //// (a shop page asks for the cart and the signed-in banner); intercept_request_for_local_resources reads every
+# //// request to the host as a file, so those calls were refused as "Attempted Unauthorized File Access" and wrote
+# //// an Error Log row each, on every publication of a page. Remove with the branch that uses it if upstream
+# //// ever answers such calls itself.
+DYNAMIC_ROUTE_ROOTS = ("api", "app")
+
+
+def is_dynamic_route(clean_path: str) -> bool:
+	"""Whether a path on the site's host is a route the site answers with code (an API call, a desk route),
+	not a file: its first segment is one of DYNAMIC_ROUTE_ROOTS and it never steps out with "..".
+
+	`clean_path` is the unquoted path without its leading slash, query string included. A path that climbs
+	("api/../site_config.json") is not a route: it stays what it was, an attempt on a file."""
+	route = clean_path.split("?", 1)[0].split("#", 1)[0]
+	segments = route.split("/")
+	return segments[0] in DYNAMIC_ROUTE_ROOTS and ".." not in segments
 
 
 def read_local_resource(url: str) -> tuple[str, str | None] | None:
@@ -385,7 +408,13 @@ class Page:
 		self.send("Fetch.enable", {"patterns": [{"urlPattern": url_pattern}]})
 
 		def intercept_and_fulfill():
-			self.session.wait_for_event(event)
+			# //// Neoffice — guard added; upstream calls .result() unconditionally. When wait_for_event times out
+			# //// the future is CANCELLED, so .result() raised a bare CancelledError and the whole preview 500'd.
+			# //// Fail with a message that names the cause, and drop the listener on both paths.
+			self.session.wait_for_event_or_throw(
+				event,
+				cleanup=lambda: self.session.remove_listener("Fetch.requestPaused", event),
+			)
 			self.send(
 				"Fetch.fulfillRequest",
 				{"requestId": event[1].result(), "responseCode": 200},
@@ -407,6 +436,17 @@ class Page:
 				url = params["request"]["url"]
 
 				if isinstance(url, str) and url.startswith(get_host_url()):
+					# //// Neoffice — neoffice-maintenance#2368: a call to the site's own API or desk is not a file
+					# //// and not an intrusion. It is still never made (the page has no business calling the site as
+					# //// the session that renders it), but it fails quietly, without an Error Log row. A path that
+					# //// climbs out of public/ is not matched here and is still logged by read_local_resource.
+					if is_dynamic_route(urllib.parse.unquote(urllib.parse.urlparse(url).path).lstrip("/")):
+						self.send(
+							"Fetch.failRequest",
+							{"requestId": data["request_id"], "errorReason": "BlockedByClient"},
+							return_future=True,
+						)
+						return
 					if resource := read_local_resource(url):
 						content, content_type = resource
 						self.send(
@@ -691,7 +731,9 @@ class Page:
 		return self.get_pdf_from_stream(result["stream"], raw)
 
 	def get_pdf_stream_id(self):
-		self.session.wait_for_event(self.wait_for_pdf)
+		# //// Neoffice — same defect as intercept_and_fulfill above (#291): upstream dereferences the future a
+		# //// timeout just cancelled. Reached by a header or footer without page numbers.
+		self.session.wait_for_event_or_throw(self.wait_for_pdf)
 		response_future = self.wait_for_pdf.result()
 		self.session.wait_for_event(response_future, timeout=30)
 		if not response_future.done() or response_future.cancelled():

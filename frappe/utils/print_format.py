@@ -416,6 +416,22 @@ def download_pdf(
 	doc = doc or frappe.get_doc(doctype, name)
 	validate_print_permission(doc)
 
+	# //// Neoffice — added hook, no upstream equivalent. Upstream download_pdf() offers no
+	# //// per-format PDF option at all, so 4e23539603 hard-coded `format == "Oslo VAT Declaration"
+	# //// -> Landscape` right here. That named ONE print format of a client, inside the framework:
+	# //// it missed "Oslo VAT Declaration Legacy" and "Oslo VAT Declaration v2 Chrome", the two
+	# //// other formats of the same document, and it died the day anyone renamed the first
+	# //// (neoffice-maintenance#205). The decision now belongs to the app that owns the doctype —
+	# //// erpnextswiss owns VAT Declaration — through the `pdf_options` hook. The pdf_options
+	# //// argument threaded into frappe.get_print() below is 64c992795d.
+	# //// added block
+	pdf_options = {}
+	for method in frappe.get_hooks("pdf_options"):
+		pdf_options.update(
+			frappe.call(method, doctype=doctype, name=name, print_format=format, doc=doc) or {}
+		)
+	# ////
+
 	with print_language(language):
 		pdf_file = frappe.get_print(
 			doctype,
@@ -428,6 +444,7 @@ def download_pdf(
 			pdf_generator=pdf_generator,
 			style=style,
 			settings=settings,
+			pdf_options=pdf_options,  # //// added pdf_options
 		)
 
 	frappe.local.response.filename = "{name}.pdf".format(name=name.replace(" ", "-").replace("/", "-"))
@@ -481,7 +498,8 @@ def render_letterhead_for_print(letterhead: str | None = None, doc: dict | str |
 
 	# Jinja branches can leave a tag open; unbalanced, the PDF parser folds the report body into the header.
 	if letter_head.content:
-		header = render_template(letter_head.content, {"doc": context_doc})
+		# //// Neoffice — neoffice-maintenance#3807: a letter head is written in the site: the restricted set
+		header = render_template(letter_head.content, {"doc": context_doc}, restrict_globals=True)
 		header = str(BeautifulSoup(header, "html.parser"))
 		if letter_head.custom_css:
 			header += f"\n<style>\n{letter_head.custom_css}\n</style>\n"
@@ -490,7 +508,8 @@ def render_letterhead_for_print(letterhead: str | None = None, doc: dict | str |
 		rendered["header"] = header
 
 	if letter_head.footer:
-		footer = render_template(letter_head.footer, {"doc": context_doc})
+		# //// Neoffice — neoffice-maintenance#3807: a letter head is written in the site: the restricted set
+		footer = render_template(letter_head.footer, {"doc": context_doc}, restrict_globals=True)
 		footer = str(BeautifulSoup(footer, "html.parser"))
 		if letter_head.footer_script:
 			footer += f"\n<script>\n{letter_head.footer_script}\n</script>\n"
@@ -532,8 +551,11 @@ def render_report_jinja(
 		"print_settings": frappe.get_single("Print Settings").as_dict(),
 	}
 
+	# //// Neoffice — neoffice-maintenance#3807: a report print format written in the site (not shipped by an app)
+	# //// renders with the restricted set, as a document's print format does (www/printview.py)
+	restrict = frappe.db.get_value("Print Format", print_format, "standard") != "Yes"
 	html = render_template(  # nosemgrep
-		pf.html, context, safe_render=True
+		pf.html, context, safe_render=True, restrict_globals=restrict or None
 	)
 	body = f"<style>{pf.css or ''}</style>{html}"
 

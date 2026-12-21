@@ -44801,3 +44801,6 @@ msgstr "ไม่พบ {} ใน PATH! จำเป็นต้องใช้�
 msgid "← Back to upload files"
 msgstr "← กลับไปที่อัปโหลดไฟล์"
 
+#: frappe/model/delete_doc.py:253
+msgid "{0} {1}: Submitted Record cannot be deleted. {2}You must Cancel it first.{3}"
+msgstr ""

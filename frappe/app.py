@@ -95,8 +95,21 @@ def after_response_wrapper(app):
 
 	@functools.wraps(app)
 	def application(environ, start_response):
+		# //// Neoffice — an exception that leaves the request (raised by `sync_database` in the `else:` of application(), by
+		# //// handle_exception() when the error page fails like the page it replaces, or by the `finally:`) never reached the
+		# //// ClosingIterator below, so frappe.destroy() did not run: the gunicorn worker kept the request's connection open,
+		# //// idle, with its transaction and the metadata locks of every table the request had read, until the garbage
+		# //// collector freed it (never, in a worker without traffic). A DROP or ALTER on those tables then waited without end:
+		# //// the order script of a new instance (neoffice-maintenance#2407), the migrate of an update. Upstream has the same
+		# //// path (version-15 and develop); drop this when it closes the connection of a request that raises.
+		try:
+			response = app(environ, start_response)
+		except BaseException:
+			close_failed_request()
+			raise
 		return ClosingIterator(
-			app(environ, start_response),
+			# //// Neoffice — the response obtained in the try above (was `app(environ, start_response)` here)
+			response,
 			(
 				run_after_response_callbacks,
 				frappe.destroy,
@@ -104,6 +117,15 @@ def after_response_wrapper(app):
 		)
 
 	return application
+
+
+def close_failed_request():
+	"""Close the connection of a request that raised before it had a response, without hiding what it raised."""
+	# //// Neoffice — added with the close in after_response_wrapper (neoffice-maintenance#2407)
+	try:
+		frappe.destroy()
+	except Exception:
+		frappe.logger().error("Failed to close the connection of a request that raised", exc_info=True)
 
 
 @after_response_wrapper
@@ -136,8 +158,23 @@ def application(request: Request):
 		elif request.path.startswith("/backups"):
 			response = frappe.utils.response.download_backup(request.path)
 
+		# //// Neoffice — the blob routes of Frappe develop (frappe.storage backport), behind the `storage_v2` site key.
+		# //// Upstream does not gate them (a blob URL stored while the key was on must keep working after it is turned
+		# //// off); here the key stays on for as long as a site holds blobs, and with it off the two branches below
+		# //// are the version-15 ones, byte for byte. Delete with the backport (Frappe 17 serves them itself).
 		elif request.path.startswith("/private/files/"):
-			response = frappe.utils.response.download_private_file(request.path)
+			if frappe.conf.storage_v2:
+				from frappe.storage import serve as storage_serve
+
+				response = storage_serve.serve_private_file(request.path)
+			else:
+				response = frappe.utils.response.download_private_file(request.path)
+
+		elif request.path.startswith("/files/") and frappe.conf.storage_v2:
+			# nginx serves the files found on disk; this is everything else
+			from frappe.storage import serve as storage_serve
+
+			response = storage_serve.serve_public_file(request.path)
 
 		elif request.path == "/.well-known/security.txt" and request.method == "GET":
 			if request.scheme != "https":
@@ -199,26 +236,82 @@ def init_request(request):
 
 	frappe.local.is_ajax = request.headers.get("X-Requested-With") == "XMLHttpRequest"
 
+	# //// Neoffice — frappe.init() above connects by itself when Redis has lost `installed_app_modules` and the global
+	# //// defaults (any clear-cache): setup_module_map() → get_installed_apps() → connect(), which reads tabDefaultValue.
+	# //// connect() below replaced that connection without closing it, and the worker kept it open, idle, with its
+	# //// transaction and metadata lock, until the garbage collector freed it (neoffice-maintenance#2407).
+	if frappe.db:
+		frappe.db.close()
 	frappe.connect(set_admin_as_user=False)
+	# //// Neoffice — a site in maintenance still serves the methods it names in `maintenance_open_methods`
+	# //// (site_config.json, dotted paths). The hub keeps the relays its client instances call at any hour (their
+	# //// mail, SMS, payment and bank bridges) running while its own desk is closed for an update, which is what
+	# //// maintenance mode is for (neoffice-maintenance#1785). Only this request sees it lifted, on a copy of its config.
+	lifted = bool(frappe.local.conf.maintenance_mode and is_open_during_maintenance(request))
+	if lifted:
+		frappe.local.conf = frappe._dict(frappe.local.conf, maintenance_mode=0)
 	if frappe.local.conf.maintenance_mode:
 		if frappe.local.conf.get("allow_reads_during_maintenance", True):
 			setup_read_only_mode()
 		else:
 			raise frappe.SessionStopped("Session Stopped")
 
-	if request.path.startswith("/api/method/upload_file"):
+	# //// Neoffice — v16 lets an app name request paths whose body it reads itself (hook `streaming_request_paths`: the
+	# //// Drive's WebDAV PUT, suite/drive/webdav). v15 buffered every body in memory under `max_file_size` (25 MB by
+	# //// default) and refused the rest, which made a big WebDAV upload impossible whatever nginx allowed. For those
+	# //// paths the cap is lifted and the body is left unread: the app streams it, bounded by the owner's quota. With no
+	# //// app naming a path nothing changes. Drop this when the fleet moves to v16.
+	streaming = is_streaming_request(request)
+	if streaming:
+		request.max_content_length = None
+	elif request.path.startswith("/api/method/upload_file"):
 		from frappe.core.api.file import get_max_file_size
 
 		request.max_content_length = get_max_file_size()
 	else:
 		request.max_content_length = cint(frappe.local.conf.get("max_file_size")) or 25 * 1024 * 1024
-	make_form_dict(request)
+	# //// Neoffice — the body of a streaming path is left unread
+	make_form_dict(request, streaming=streaming)
+	# //// Neoffice — a `cmd` among the arguments makes application() run that method instead of the path's: the
+	# //// maintenance lifted for the path's method does not cover it (neoffice-maintenance#1785)
+	if lifted and frappe.form_dict.cmd:
+		raise frappe.SessionStopped("Session Stopped")
 
 	if request.method != "OPTIONS":
 		frappe.local.http_request = HTTPRequest()
 
 	for before_request_task in frappe.get_hooks("before_request"):
 		frappe.call(before_request_task)
+
+
+# //// Neoffice — added with the maintenance exception, see init_request (neoffice-maintenance#1785)
+OPEN_METHOD_PREFIXES = ("/api/method/", "/api/v1/method/", "/api/v2/method/")
+
+
+def is_open_during_maintenance(request) -> bool:
+	"""Whether this request calls a method the site keeps open while in maintenance (`maintenance_open_methods`)."""
+	# //// Neoffice — added with the maintenance exception, see init_request
+	open_methods = frappe.local.conf.get("maintenance_open_methods") or ()
+	if isinstance(open_methods, str):
+		open_methods = (open_methods,)
+	path = request.path or ""
+	for prefix in OPEN_METHOD_PREFIXES:
+		if path.startswith(prefix):
+			return path[len(prefix) :].rstrip("/") in set(open_methods)
+	return False
+
+
+def is_streaming_request(request) -> bool:
+	"""Whether an app reads the body of this request itself (hook `streaming_request_paths`)."""
+	# //// Neoffice — added with the hook, see init_request
+	# //// Neoffice — a PUT only, as upstream's `is_streaming_request` (frappe/frappe develop). The first version of this
+	# //// backport answered for every method, so a POST with a JSON body under a named path (Drive's
+	# //// `POST /api/suite/drive/uploads/<id>/finish`) reached its handler with no argument and was refused. Drop this
+	# //// line with the whole hook when the fleet moves to v16.
+	if request.method != "PUT":
+		return False
+	paths = frappe.get_hooks("streaming_request_paths")
+	return bool(paths) and request.path.startswith(tuple(paths))
 
 
 def setup_read_only_mode():
@@ -338,8 +431,10 @@ def set_authenticate_headers(response: Response):
 	response.headers["WWW-Authenticate"] = f'Bearer resource_metadata="{metadata_url}"{scope}'
 
 
-def make_form_dict(request: Request):
-	request_data = request.get_data(as_text=True)
+# //// Neoffice — `streaming`: see init_request (the hook `streaming_request_paths`)
+def make_form_dict(request: Request, streaming: bool = False):
+	# //// Neoffice — a streaming body is the app's to read: only the query string is parsed here (see init_request)
+	request_data = "" if streaming else request.get_data(as_text=True)
 	if request_data and request.is_json:
 		try:
 			args = orjson.loads(request_data)
@@ -348,7 +443,8 @@ def make_form_dict(request: Request):
 	else:
 		args = {}
 		args.update(request.args or {})
-		args.update(request.form or {})
+		if not streaming:  # //// Neoffice — reading the form would read the body
+			args.update(request.form or {})
 
 	if isinstance(args, dict):
 		frappe.local.form_dict = frappe._dict(args)

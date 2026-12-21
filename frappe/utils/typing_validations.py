@@ -3,7 +3,9 @@ from collections.abc import Callable
 from functools import lru_cache, wraps
 from inspect import _empty, isclass
 from types import EllipsisType
-from typing import TYPE_CHECKING, ForwardRef, TypeVar, Union
+
+# //// Neoffice — added get_type_hints to resolve PEP 563 deferred (stringified) annotations before the ForwardRef/str skip below, so whitelisted endpoints on modules using `from __future__ import annotations` get argument checking again (48b6d2dde2 "fix(typing): deferred annotations no longer skip the whole argument check")
+from typing import TYPE_CHECKING, ForwardRef, TypeVar, Union, get_type_hints
 
 import frappe
 from frappe.exceptions import FrappeTypeError
@@ -97,6 +99,44 @@ def TypeAdapter(type_):
 		raise e
 
 
+# //// Neoffice — resolve string annotations before the ForwardRef|str skip below.
+# //// A module carrying `from __future__ import annotations` (PEP 563) stores EVERY
+# //// annotation as a string, and that skip then dropped the WHOLE argument check —
+# //// silently. 604 whitelisted endpoints of the fleet were in that case (431 in
+# //// suite alone, plus payments, nora, letters, wiki, pos_next…): not one of their
+# //// arguments was checked at the request boundary (tracker #244).
+# //// Upstream carries the same skip and never noticed, because upstream's own
+# //// whitelisted modules do not use PEP 563 — so this hunk is INERT wherever
+# //// annotations are already objects, which is all of upstream's code. Re-apply it
+# //// at the v16 merge; it becomes a true no-op only once Python resolves
+# //// annotations lazily (PEP 649, 3.14+) or the modules drop the graft.
+# //// A wrong value is then refused as upstream refuses it everywhere: the staged report-only mode left with
+# //// its site key `strict_deferred_type_checks` on 15.12.2026 (no site key, rule N4).
+def _resolved_annotations(func: Callable, annotations: dict) -> tuple[dict, bool]:
+	"""Resolve PEP 563 annotations. Returns (annotations, whether they were strings).
+
+	Best effort: an annotation naming something unresolvable stays a string and is
+	skipped exactly as before, so nothing can start failing that did not already.
+	"""
+	if not any(isinstance(v, str) for v in annotations.values()):
+		return annotations, False
+
+	cached = getattr(func, "__neoffice_type_hints__", None)
+	if cached is None:
+		try:
+			cached = get_type_hints(func)
+		except Exception:  # unresolvable hint: keep the old behaviour
+			cached = annotations
+		try:
+			func.__neoffice_type_hints__ = cached
+		except Exception:  # builtins and slots cannot carry an attribute; fine
+			pass
+
+	return cached, cached is not annotations
+
+
+# //// Neoffice — our staged report-only mode (_enforce_deferred_annotations, _report_deferred_type_error) left
+# //// with its site key `strict_deferred_type_checks` on 15.12.2026: a wrong value is refused at every site.
 def transform_parameter_types(func: Callable, args: tuple, kwargs: dict):
 	"""
 	Validate the types of the arguments passed to a function with the type annotations
@@ -114,6 +154,10 @@ def transform_parameter_types(func: Callable, args: tuple, kwargs: dict):
 		return args, kwargs
 
 	from pydantic import ValidationError as PydanticValidationError
+
+	# //// Neoffice — PEP 563 annotations are resolved first (see _resolved_annotations); a wrong value is then
+	# //// refused as upstream refuses it on every other endpoint, at every site (no site key since 15.12.2026)
+	annotations, _deferred = _resolved_annotations(func, annotations)
 
 	new_args, new_kwargs = list(args), kwargs
 
@@ -170,9 +214,11 @@ def transform_parameter_types(func: Callable, args: tuple, kwargs: dict):
 		try:
 			current_arg_value_after = TypeAdapter(current_arg_type).validate_python(current_arg_value)
 		except (TypeError, PydanticValidationError) as e:
+			# //// Neoffice — refused at every site: the report-only mode left with its site key on 15.12.2026
 			raise_type_error(func, current_arg, current_arg_type, current_arg_value, current_exception=e)
 
 		if isinstance(current_arg_value_after, EllipsisType):
+			# //// Neoffice — idem
 			raise_type_error(func, current_arg, current_arg_type, current_arg_value)
 
 		# update the args and kwargs with possibly casted value

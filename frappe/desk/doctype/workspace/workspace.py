@@ -419,12 +419,42 @@ class Workspace(Document, DeskViews):
 		if disable_saving_as_public():
 			return
 
+		# //// Neoffice — skip the source-folder deletion on the reload path.
+		# //// reload_doc/migrate re-import docs via delete+insert; with upstream's
+		# //// unconditional cleanup below, every forced reload (and any migrate
+		# //// re-importing a modified workspace) deleted the workspace's own
+		# //// source folder on developer_mode sites (osiris lost
+		# //// workspace/activities twice and frappe's tools/build/users the same
+		# //// way, 23-24.08.2026). A real user deletion still cleans the folder
+		# //// exactly as upstream intends.
+		if self.flags.get("for_reload"):
+			return
+
 		# A page can outlive its module: `ModuleDef.on_trash` removes a module's navigation and
 		# leaves content alone, so `module` may name one that no longer exists. It is checked
 		# first, because `delete_folder` resolves the module to a path and throws for a missing
 		# module, which made a page whose module had been deleted impossible to delete. There is
 		# no folder to remove for such a page either.
 		if self.can_export() and frappe.db.exists("Module Def", self.module):
+			# //// Neoffice — say WHO is destroying an app's workspace source.
+			# //// Reaching this line means a workspace shipped as a file by an
+			# //// installed app is about to lose that file. It cannot happen
+			# //// during a migrate/install/patch/test (disable_saving_as_public()
+			# //// above already returns), nor on a customer instance (can_export()
+			# //// needs developer_mode) — so in practice this is a hand deletion, or a
+			# //// script running outside the migrate context. Fitness lost its
+			# //// source twice that way (24 and 28.08.2026) and both times the
+			# //// culprit had to be reconstructed from timestamps. The trace makes
+			# //// the third time a one-line answer. Diagnostic only: upstream
+			# //// behaviour below is untouched.
+			import traceback
+
+			frappe.log_error(
+				f"Workspace source folder deleted: {self.name}",
+				f"Module: {self.module}\nTitle: {self.title}\n"
+				f"User: {frappe.session.user if frappe.session else '?'}\n\n"
+				+ "".join(traceback.format_stack(limit=25)),
+			)
 			delete_folder(self.module, "Workspace", self.title)
 
 	def keep_copy_for_restore(self):
@@ -970,7 +1000,15 @@ def add_private_to_sidebar(workspace):
 
 
 @frappe.whitelist()
-def save_page(name: str, public: str | int, new_widgets: dict | str, blocks: str):
+# //// Neoffice — `deleted_widgets` added (07ee48dd37, 2026-06-16): the widgets the user deleted from the page, passed
+# //// to save_new_widget so their shortcut/card rows go too (sent by our v15 desk; 16's editor does not send it).
+def save_page(
+	name: str,
+	public: str | int,
+	new_widgets: dict | str,
+	blocks: str,
+	deleted_widgets: str | dict | None = None,
+):
 	public = frappe.parse_json(public)
 
 	doc = frappe.get_doc("Workspace", name)
@@ -997,7 +1035,8 @@ def save_page(name: str, public: str | int, new_widgets: dict | str, blocks: str
 
 	doc.content = blocks
 
-	save_new_widget(doc, name, blocks, new_widgets)
+	# //// Neoffice — forwards `deleted_widgets` (07ee48dd37, see the signature marker above)
+	save_new_widget(doc, name, blocks, new_widgets, deleted_widgets)
 
 	return {"name": name, "public": public, "label": doc.label}
 

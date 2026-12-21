@@ -187,7 +187,16 @@ class Importer:
 			self.import_file.get_all_warnings(), self.import_file, self.data_import
 		)
 
-		if warnings:
+		# //// Neoffice — upstream returns on ANY warning, so one row naming a customer that exists nowhere stopped the
+		# //// whole file: « Start Import » answered nothing, the status stayed « Pending », not one good row went in.
+		# //// A warning of a row (a value missing from its link, an option or a date it cannot read) now refuses that
+		# //// row alone, logged with its reason, and the other rows go in; the column summaries repeat what the rows
+		# //// say. Only a warning of the file itself (no row, no column) still stops everything.
+		# //// On 16 a Link or Select value nothing carries is a column warning (value_mapping) that lists its rows,
+		# //// and 16's own checks (tree, duplicate IDs, import provider) still stop the file: see split_refused_rows.
+		refused_rows, blocking = self.split_refused_rows(warnings)
+
+		if blocking:
 			self.blocked_by_warnings = True
 			if self.console:
 				self.print_grouped_warnings(warnings)
@@ -201,6 +210,9 @@ class Importer:
 					user=frappe.session.user,
 				)
 			return
+		if warnings and not self.console:
+			# //// Neoffice — the rows refused for them still show their warnings on the form
+			self.data_import.db_set("template_warnings", json.dumps(warnings))
 
 		create_missing_link_records(self.data_import)
 
@@ -298,6 +310,35 @@ class Importer:
 					)
 					continue
 
+				# //// Neoffice — a row with a warning is refused alone, with its reason (see refused_rows above)
+				refused = [m for index in row_indexes for m in refused_rows.get(index, [])]
+				if refused:
+					messages = [{"message": m, "title": _("Warning")} for m in refused]
+					create_import_log(
+						self.data_import.name,
+						log_index,
+						{
+							"success": False,
+							"exception": "",
+							"messages": messages,
+							"row_indexes": row_indexes,
+						},
+					)
+					frappe.db.commit()  # nosemgrep
+					log_index += 1
+					failed_count += 1
+					self._publish_progress_event(
+						current_index=current_index,
+						total_payload_count=total_payload_count,
+						inserted_count=inserted_count,
+						updated_count=updated_count,
+						failed_count=failed_count,
+						success=False,
+						row_indexes=row_indexes,
+						activity=self._build_error_activity(messages, row_indexes),
+					)
+					continue
+
 				frappe.clear_messages()
 				start = timeit.default_timer()
 				try:
@@ -349,6 +390,10 @@ class Importer:
 
 					# commit after every successful import
 					frappe.db.commit()
+					# //// Neoffice — a row that goes in leaves its notes behind: upstream clears the messages only after a
+					# //// refused row, so the note of a successful one (« renamed to … - 1 ») was logged as part of the
+					# //// next refused row's reason. Its messages are not logged (a success keeps its document only).
+					frappe.clear_messages()
 
 				except Exception:
 					messages = frappe.local.message_log
@@ -367,6 +412,10 @@ class Importer:
 							"row_indexes": row_indexes,
 						},
 					)
+					# //// Neoffice — keep the refusal: upstream only commits after a success, so the rollback of the next
+					# //// refused row also took this row's log away, and a file refused row after row showed its last
+					# //// reason only (a list of 6 000 customers said nothing of the 5 999 others).
+					frappe.db.commit()  # nosemgrep
 
 					log_index += 1
 					failed_count += 1
@@ -435,6 +484,51 @@ class Importer:
 		self.after_import()
 
 		return import_log
+
+	# //// Neoffice — added method (no upstream equivalent): which warnings refuse their rows, which stop the file.
+	def split_refused_rows(self, warnings):
+		"""Return ({row number: [reasons]}, the warnings that still stop the whole file).
+
+		A warning of a row's own cells (a date or a number it cannot read, a row of the wrong length) and a Link or
+		Select value with no record and no mapping refuse their rows only. Every other warning (tree structure,
+		duplicate IDs, import provider, the file itself) blocks the import as upstream does."""
+		from frappe.core.doctype.data_import.value_mapping import (
+			get_skipped_row_numbers,
+			get_unmapped_invalid_values_for_column,
+		)
+
+		row_warnings = {id(w) for row in self.import_file.data for w in row.warnings}
+		columns = {col.column_number: col for col in self.import_file.header.columns}
+		skipped_rows = get_skipped_row_numbers(self.data_import)
+		refused_rows, blocking = {}, []
+		for warning in warnings:
+			if id(warning) in row_warnings:
+				refused_rows.setdefault(warning["row"], []).append(warning.get("message"))
+				continue
+			if warning.get("type") != "value_mapping":
+				blocking.append(warning)
+				continue
+
+			col = columns[cint(warning.get("col"))]
+			items = get_unmapped_invalid_values_for_column(
+				col, self.import_file.value_lookup, self.import_file.reference_doctype, skipped_rows
+			)
+			for item in items:
+				value = frappe.bold(escape_html(cstr(item["source"])))
+				for row_number in item["rows"]:
+					if cint(row_number) in skipped_rows:
+						continue
+					row_label = _("row {0}").format(row_number)
+					if col.df.fieldtype == "Link":
+						reason = _('"{0}" is not a valid {1} — {2}').format(
+							value, frappe.bold(col.df.label), row_label
+						)
+					else:
+						allowed = frappe.bold(", ".join(get_select_options(col.df)))
+						reason = _('"{0}" is not valid — {1}').format(value, row_label)
+						reason += "<br>" + _("Allowed: {0}").format(allowed)
+					refused_rows.setdefault(cint(row_number), []).append(reason)
+		return refused_rows, blocking
 
 	def after_import(self):
 		frappe.flags.in_import = False
@@ -1621,6 +1715,15 @@ class Row:
 			if value is not None:
 				doc[df.fieldname] = self.parse_value(value, col)
 
+		# //// Neoffice — a Dynamic Link (the party of an address or a contact, `links.link_name`) may name its record
+		# //// by its import key too, once the row says which doctype it is (find_by_import_key)
+		for col in columns:
+			df = col.df
+			party = doc.get(df.fieldname) if df.fieldtype == "Dynamic Link" else None
+			target = doc.get(df.options) if party else None
+			if target and frappe.db.exists("DocType", target) and not frappe.db.exists(target, party):
+				doc[df.fieldname] = find_by_import_key(target, party) or party
+
 		is_table = frappe.get_meta(doctype).istable
 		is_update = self.import_type in (UPDATE, UPSERT)
 		if is_table and is_update:
@@ -1651,6 +1754,13 @@ class Row:
 		if df.fieldtype in ("Select", "Link"):
 			# Invalid values are reported once per column as a value_mapping warning, with their
 			# rows, and that warning blocks the import until they are mapped or skipped.
+			# //// Neoffice — a value that names no record may name it by the key it had in the former software
+			# //// (`data_import_link_keys`, see find_by_import_key): « 1408 » in the customer column of a list of
+			# //// vehicles is the customer imported with the number 1408. Upstream drops the value here.
+			# //// (16: the column looked the keys up once, see value_mapping.get_invalid_link_select_items.)
+			if df.fieldtype == "Link":
+				names = getattr(col, "import_key_names", None) or {}
+				return names.get(cstr(value).strip().lower(), value)
 			return value
 		if df.fieldtype == "Date":
 			value = self.get_date(value, col)
@@ -2332,6 +2442,43 @@ def df_as_json(df):
 
 def get_select_options(df):
 	return [d for d in (df.options or "").split("\n") if d]
+
+
+# //// Neoffice — added functions (no upstream equivalent): a Link column may name its record by an import key.
+def import_key_fields(doctype):
+	"""The fields of `doctype` that keep the key a record had in the software it was imported from.
+
+	Apps declare them in their hooks (`data_import_link_keys = ["import_id"]`); a field counts here only when
+	`doctype` has its column."""
+	fields = []
+	for fieldname in frappe.get_hooks("data_import_link_keys") or []:
+		if fieldname not in fields and frappe.db.has_column(doctype, fieldname):
+			fields.append(fieldname)
+	return fields
+
+
+def import_key_matches(doctype, values):
+	"""{value (lower case): name} for the values that name exactly one record of `doctype` by an import key."""
+	values = [cstr(v).strip() for v in values or [] if cstr(v).strip()]
+	found = {}
+	if not values:
+		return found
+	for fieldname in import_key_fields(doctype):
+		rows = frappe.get_all(doctype, filters={fieldname: ("in", values)}, fields=["name", fieldname])
+		by_key = {}
+		for row in rows:
+			by_key.setdefault(cstr(row.get(fieldname)).strip().lower(), set()).add(row.name)
+		for key, names in by_key.items():
+			# two records with the same former number: no guess, the value stays missing
+			if len(names) == 1 and key not in found:
+				found[key] = next(iter(names))
+	return found
+
+
+def find_by_import_key(doctype, value):
+	"""The one record of `doctype` whose import key is `value`, else None."""
+	key = cstr(value).strip()
+	return import_key_matches(doctype, [key]).get(key.lower()) if key else None
 
 
 def create_import_log(data_import, log_index, log_details):

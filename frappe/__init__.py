@@ -498,10 +498,18 @@ def is_whitelisted(method):
 		if method in whitelisted and is_guest and response.get("session_expired"):
 			raise SessionExpired
 
-		summary = _("You are not permitted to access this resource. Login to access")
-		detail = _("Function {0} is not whitelisted.").format(bold(f"{method.__module__}.{method.__name__}"))
-		msg = f"<p>{summary}</p><div>{detail}</div>"
-		throw(msg, PermissionError, title=_("Method Not Allowed"))
+		# //// Neoffice — a refused call also points the response at /login (403) and its message does not
+		# //// name the function; upstream adds « Login to access » and the function's dotted path.
+		local.response["type"] = "redirect"
+		local.response["location"] = "/login"
+		local.response["status_code"] = 403
+		throw(_("You are not permitted to access this resource."), PermissionError, title=_("Method Not Allowed"))
+
+		# //// if method not in whitelisted or (is_guest and method not in guest_methods):
+		# //// summary = _("You are not permitted to access this resource.")
+		# //// detail = _("Function {0} is not whitelisted.").format(bold(f"{method.__module__}.{method.__name__}"))
+		# //// msg = f"<details><summary>{summary}</summary>{detail}</details>"
+		# //// throw(msg, PermissionError, title=_("Method Not Allowed"))
 
 	if is_guest and method not in xss_safe_methods:
 		# strictly sanitize form_dict
@@ -829,6 +837,10 @@ def rename_doc(
 	force: bool = False,
 	merge: bool = False,
 	*,
+	# //// Neoffice — removed again: the ignore_permissions keyword 7d254db9dc had added. This is a
+	# //// whitelisted method; our code that must skip the user's permissions calls
+	# //// frappe.model.rename_doc.rename_doc, which is not (neoffice-maintenance#1758).
+	# //// The signature is upstream's again.
 	ignore_if_exists: bool = False,
 	show_alert: bool = True,
 	rebuild_search: bool = True,
@@ -847,6 +859,7 @@ def rename_doc(
 		new=new,
 		force=force,
 		merge=merge,
+		# //// Neoffice — removed again with the keyword above: the endpoint passes no ignore_permissions
 		ignore_if_exists=ignore_if_exists,
 		show_alert=show_alert,
 		rebuild_search=rebuild_search,
@@ -1639,6 +1652,52 @@ from frappe.concurrency_limiter import concurrent_limit
 # for backwards compatibility
 format = format_value
 delete_doc_if_exists = delete_doc
+
+# //// added function
+def neolog(title=None, message=None, reference_doctype=None, reference_name=None):
+	"""Neoffice debug trace.
+
+	Historically every call inserted an Error Log record (+ immediate commit), which
+	floods the Error Log doctype with debug noise (QR/OCR/supplier traces, etc.). By
+	default the trace now goes to the bench logger instead of the Error Log doctype.
+	Set ``neolog_to_error_log: 1`` in site_config to restore the legacy behaviour for a
+	focused debugging session.
+	"""
+	if not (conf or {}).get("neolog_to_error_log"):
+		try:
+			line = " | ".join(str(p) for p in (title, message) if p)
+			logger("neolog").info(line or "neolog")
+		except Exception:
+			pass
+		return
+
+	# Legacy path (flag enabled) — persist to Error Log.
+	# Parameter ALERT:
+	# the title and message may be swapped
+	# the better API for this is log_error(title, message), and used in many cases this way
+	# this hack tries to be smart about whats a title (single line ;-)) and fixes it
+
+	traceback = None
+	if message:
+		if "\n" in title:  # traceback sent as title
+			traceback, title = title, message
+		else:
+			traceback = message
+
+	title = title or "Error"
+	traceback = as_unicode(traceback or get_traceback(with_context=True))
+
+	neo_error_log = get_doc(
+		doctype="Error Log",
+		error=traceback,
+		method=title,
+		reference_doctype=reference_doctype,
+		reference_name=reference_name,
+	)
+	neo_error_log.insert(ignore_permissions=True)
+	db.commit()
+# ////
+
 
 frappe._optimizations.optimize_all()
 frappe._optimizations.register_fault_handler()

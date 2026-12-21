@@ -176,6 +176,34 @@ class TestTranslate(IntegrationTestCase):
 		t1.delete()
 		t2.delete()
 
+	# //// Neoffice — added test (no upstream equivalent): an HTML message is found under its catalog key,
+	# //// tags kept. Our fallback (44ed6b9835) did it until upstream's _() stopped stripping tags (674a67839a).
+	def test_html_message_falls_back_on_the_raw_catalog_key(self):
+		frappe.local.lang = "fr"
+		raw = "Creation of <b>{0}</b> successful"
+		stripped = "Creation of {0} successful"
+
+		# the catalog only has the entry with its tags: found through the fallback
+		with patch(
+			"frappe.translate.get_all_translations", return_value={raw: "Création de <b>{0}</b> réussie"}
+		):
+			self.assertEqual(_(raw), "Création de <b>{0}</b> réussie")
+
+		# the raw entry is the one used: the tags are no longer stripped before the lookup
+		catalog = {raw: "avec balises", stripped: "sans balises"}
+		with patch("frappe.translate.get_all_translations", return_value=catalog):
+			self.assertEqual(_(raw), "avec balises")
+
+		# the context is honoured on the raw key too
+		catalog = {raw: "sans contexte", f"{raw}:Test context": "avec contexte"}
+		with patch("frappe.translate.get_all_translations", return_value=catalog):
+			self.assertEqual(_(raw, context="Test context"), "avec contexte")
+			self.assertEqual(_(raw), "sans contexte")
+
+		# nothing in the catalog: the message comes back as it was written
+		with patch("frappe.translate.get_all_translations", return_value={}):
+			self.assertEqual(_(raw), raw)
+
 	def test_lazy_translations(self):
 		# _lazy_translations is defined at module scope and only evaluated when cast to str
 		translation = frappe.get_doc(
@@ -396,6 +424,20 @@ class TestTranslate(IntegrationTestCase):
 		self.assertEqual(
 			args, ("Multiline translation with format replacements and no context {0} {1}", None)
 		)
+
+	# //// Neoffice — added test: the country names of a language are those of THAT language, whatever the process
+	# //// that builds the cached dictionary speaks (a background job or an English request built "fr" with the
+	# //// English names, osiris 15.10).
+	def test_country_names_follow_the_language_asked_for_not_the_one_of_the_process(self):
+		previous = frappe.local.lang
+		frappe.cache.hdel(MERGED_TRANSLATION_KEY, "fr")
+		try:
+			frappe.local.lang = "en"
+			translations = frappe.translate.get_all_translations("fr")
+		finally:
+			frappe.local.lang = previous
+			frappe.cache.hdel(MERGED_TRANSLATION_KEY, "fr")
+		self.assertEqual(translations.get("Switzerland"), "Suisse")
 
 
 def verify_translation_files(app):

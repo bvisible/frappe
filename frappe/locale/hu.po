@@ -44800,3 +44800,6 @@ msgstr "{} nem található a PATH-ban! Ez szükséges a biztonsági mentéshez."
 msgid "← Back to upload files"
 msgstr "← Vissza a fájlok feltöltéséhez"
 
+#: frappe/model/delete_doc.py:253
+msgid "{0} {1}: Submitted Record cannot be deleted. {2}You must Cancel it first.{3}"
+msgstr ""

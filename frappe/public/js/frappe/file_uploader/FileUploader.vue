@@ -205,6 +205,12 @@
 					@toggle_optimize="file.optimize = !file.optimize"
 					@toggle_image_cropper="toggle_image_cropper(i)"
 				/>
+			<!-- //// Neoffice — added (bd41f1e7a5, 2025-02-26 "Update neov2"; the commit carries no rationale):
+			     //// a permanent notice under the file list explaining Private vs Public visibility, which
+			     //// upstream does not show. TO REVIEW before the upstream merge — the sentence is an msgid of its
+			     //// own and names the "Neoffice user system". -->
+			<div class="public-warning form-message blue"> {{ __("Change file visibility: Private => only visible by Neoffice user system. Public => visible by anyone (can be indexed by Google)") }}</div><!-- //// -->
+
 			</div>
 			<div
 				class="flex align-items-center justify-content-end"
@@ -330,6 +336,8 @@ let google_drive_settings = ref({
 	enabled: false,
 });
 let wrapper_ready = ref(false);
+//// Neoffice — the refusals with an action already shown in this upload (see the 417 branch).
+let shown_refusals = new Set();
 
 // created
 if (props.allow_take_photo) {
@@ -528,6 +536,7 @@ function set_loading_state(dialog, loading) {
 }
 function upload_files(dialog) {
 	let promise;
+	shown_refusals.clear(); //// Neoffice — a new upload shows its refusals again
 	set_loading_state(dialog, true);
 	if (show_file_browser.value) {
 		promise = upload_via_file_browser();
@@ -667,8 +676,35 @@ async function upload_file(file, i) {
 					file.error_message = response.server_messages.length
 						? response.server_messages.join("\n")
 						: __("File upload failed.");
-					show_upload_error(file);
-				} else {
+					//// Neoffice — a refusal that carries an action shows it: a full Neoffice Go's « Add storage »
+					//// (erpnext_quota, refuse_a_new_file_past_what_a_go_bought). Upstream keeps only the text of the
+					//// server's messages, in the file's row, and drops their primary_action, so whoever buys the
+					//// storage had no way to it. Shown as frappe.request shows a server message, over the uploader.
+					//// A refusal without an action is unchanged. To carry to Frappe 16 with this file. Once per
+					//// upload: files refused together say it once, not one sentence each (tester, 04.12).
+					response.actions.forEach((m) => {
+						if (shown_refusals.has(m.message)) return;
+						shown_refusals.add(m.message);
+						frappe.msgprint(m);
+					});
+					//// Neoffice — on 16 upstream also opens its own « Upload Failed » window for a file with no
+					//// row (library, web link): skipped when ours is shown, or the sentence is said twice.
+					if (!response.actions.length) show_upload_error(file);
+				}
+				//// Neoffice — added else-if (4c842a98fc, 2023-10-30 "First change v15", carried over by bd41f1e7a5;
+				//// neither commit gives a rationale): upstream sends HTTP 500 to the generic branch below, which
+				//// shows the bare status text. Ours surfaces the server's _error_message when the response body
+				//// parsed, and "File not supported." otherwise.
+				else if (xhr.status === 500) {
+					reject(); //// Neoffice — 16 settles each chunk's promise in every branch: ours too, or the upload hangs
+					file.failed = true;
+					if (typeof response !== 'undefined') {
+						file.error_message = response._error_message;
+					} else {
+						file.error_message = __('File not supported.');
+					}
+				}
+				else {
 					reject();
 					file.failed = true;
 					let detail =
@@ -753,6 +789,8 @@ function show_upload_error(file) {
 function parse_error_response(response_text) {
 	let error_message = "";
 	let server_messages = [];
+	//// Neoffice — the server's messages that carry an action, whole (shown by the 417 branch above).
+	let actions = [];
 
 	try {
 		let response = JSON.parse(response_text);
@@ -762,6 +800,7 @@ function parse_error_response(response_text) {
 			server_messages.push(
 				...JSON.parse(response._server_messages || "[]").map((m) => {
 					let parsed = JSON.parse(m);
+					if (parsed.primary_action) actions.push(parsed); //// Neoffice — see `actions` above
 					return parsed.message;
 				})
 			);
@@ -775,6 +814,7 @@ function parse_error_response(response_text) {
 	return {
 		error_message,
 		server_messages,
+		actions, //// Neoffice — see `actions` above
 	};
 }
 function capture_image() {
