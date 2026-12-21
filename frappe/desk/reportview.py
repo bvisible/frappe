@@ -1164,11 +1164,13 @@ _upstream_export_query = export_query
 @frappe.whitelist()
 def export_query(data=None, selected_items=None, file_format_type='Excel', title='Exported Data', 
                 start=0, page_length=20, filters=None, fields=None, doctype=None, order_by=None):
-    # //// Neoffice — a desk account only (#3291): the rows come from the caller and go into a file on the server.
-    _neo_desk_user_only()
-    # //// Neoffice — no rows sent: upstream's export reads the list's request from form_dict (see above).
+    # //// Neoffice — no rows sent: upstream's export reads the list's request from form_dict (see above). It comes before
+    # //// the guard below: upstream's asks the export right itself, and that is how a customer exports the tickets of the
+    # //// Helpdesk portal. The guard stood first and refused them all.
     if not data:
         return _upstream_export_query()
+    # //// Neoffice — a desk account only (#3291): the rows come from the caller and go into a file on the server.
+    _neo_desk_user_only()
     # Case 1: Data is explicitly provided (direct method call with data)
     if data:
         data = frappe.parse_json(data)
