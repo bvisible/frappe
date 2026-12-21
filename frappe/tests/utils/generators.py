@@ -62,6 +62,11 @@ def get_missing_records_doctypes(doctype, visited=None) -> list[str]:
 	# Mark as visited
 	visited.add(doctype)
 
+	# //// Neoffice — a link to a doctype of an app this site does not have (a gateway of payments, on the CI of an app that
+	# //// does not install it) asks no record: upstream stops every test class that reaches it on « DocType … not found ».
+	if not frappe.db.exists("DocType", doctype):
+		return []
+
 	_module, test_module = get_modules(doctype)
 	meta = frappe.get_meta(doctype)
 	link_fields = meta.get_link_fields()

@@ -202,8 +202,13 @@ class IntegrationTestPreparation:
 			test_module = frappe.get_module(f"{app}.tests")
 			if hasattr(test_module, "global_test_dependencies"):
 				logger.info(f"Creating global test record dependencies for {category} tests on {app} ...")
-				for doctype in test_module.global_test_dependencies:
-					logger.debug(f"Creating global test records for {doctype}")
-					make_test_records(doctype, commit=True)
+				# //// Neoffice — a record this site refuses is named, not fatal (tests/utils/generators.py, _load)
+				frappe.flags.test_records_upfront = True
+				try:
+					for doctype in test_module.global_test_dependencies:
+						logger.debug(f"Creating global test records for {doctype}")
+						make_test_records(doctype, commit=True)
+				finally:
+					frappe.flags.test_records_upfront = False
 		except ModuleNotFoundError:
 			pass

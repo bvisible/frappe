@@ -4,7 +4,8 @@ from unittest.mock import patch
 
 import frappe
 from frappe.commands import testing
-from frappe.tests.utils import FrappeTestCase
+from frappe.testing import environment
+from frappe.tests.utils import FrappeTestCase, generators
 
 
 class _Runner:
@@ -48,3 +49,28 @@ class TestRunTestsExitStatus(FrappeTestCase):
 
 	def test_a_green_run_exits_zero(self):
 		self.assertEqual(self._exit_status(green=True), 0)
+
+
+class TestTheRecordsMadeBeforeTheTests(FrappeTestCase):
+	"""An app is tested beside the apps it needs, not beside the whole fleet: what another app would have brought, or refuses,
+	stops no suite before its first test."""
+
+	def test_a_link_to_a_doctype_the_site_does_not_have_asks_no_record(self):
+		meta = frappe._dict(
+			get_link_fields=lambda: [frappe._dict(options="_No Such DocType 4181")], get_table_fields=list
+		)
+		with (
+			patch.object(generators, "get_modules", return_value=("Desk", None)),
+			patch.object(generators.frappe, "get_meta", return_value=meta),
+		):
+			self.assertEqual(generators.get_missing_records_doctypes("ToDo"), ["ToDo"])
+
+	def test_a_global_record_the_site_refuses_is_left_out(self):
+		seen = []
+		tests = frappe._dict(global_test_dependencies=["ToDo"])
+		with (
+			patch.object(frappe, "get_module", return_value=tests),
+			patch.object(environment, "make_test_records", lambda *a, **k: seen.append(frappe.flags.test_records_upfront)),
+		):
+			environment.IntegrationTestPreparation._create_global_test_record_dependencies("frappe", "integration")
+		self.assertEqual((seen, frappe.flags.test_records_upfront), ([True], False))
