@@ -637,8 +637,14 @@ class Meta(Document):
 				if field.fieldtype in ["Section Break", "Column Break"] and target_position in field_order:
 					# Find the next section or column break and set target_position to just one field before
 					for current_field in field_order[field_order.index(target_position) + 1 :]:
-						if self._fields[current_field].fieldtype == "Section Break" or (
-							self._fields[current_field].fieldtype == self._fields[original_target].fieldtype
+						# //// Neoffice — `"Tab Break"`: a section added after a field of the last section of a tab crossed into the
+						# //// next tab (upstream stops at a section only), with every field it holds. And the comparison of the
+						# //// types is for a column added after a column, what upstream wrote it for: added after a Link, a section
+						# //// stopped before the next Link and took the standard fields that follow it into itself.
+						if self._fields[current_field].fieldtype in ("Section Break", "Tab Break") or (
+							self._fields[current_field].fieldtype
+							== self._fields[original_target].fieldtype
+							== "Column Break"
 						):
 							# Break out to add this just after the last field
 							break

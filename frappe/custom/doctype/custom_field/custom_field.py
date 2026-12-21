@@ -312,6 +312,12 @@ def create_custom_field(doctype, df, ignore_validate=False, is_system_generated=
 	df = frappe._dict(df)
 	if not df.fieldname and df.label:
 		df.fieldname = frappe.scrub(df.label)
+	# //// Neoffice — added: a field Frappe itself ships is not added a second time. Several names our apps add on Frappe 15
+	# //// are standard fields in 16 (the bank's « Is Rule Evaluated », the placeholder of a web form…): upstream inserts the
+	# //// custom field anyway when the caller asks for no validation, the definition then holds the name twice, and any later
+	# //// change to that doctype is refused (« Fieldname … appears multiple times »).
+	if frappe.db.exists("DocField", {"parent": doctype, "fieldname": df.fieldname}):
+		return
 	if not frappe.db.get_value("Custom Field", {"dt": doctype, "fieldname": df.fieldname}):
 		custom_field = frappe.get_doc(
 			{
@@ -370,7 +376,9 @@ def create_custom_fields(custom_fields: dict, ignore_validate=False, update=True
 							df = df.copy()
 							df["owner"] = "Administrator"
 							custom_field = create_custom_field(doctype, df, ignore_validate=ignore_validate)
-							process_field_update(custom_field)
+							# //// Neoffice — the condition: none is made when Frappe ships that field (see there)
+							if custom_field:
+								process_field_update(custom_field)
 
 						except frappe.exceptions.DuplicateEntryError:
 							pass

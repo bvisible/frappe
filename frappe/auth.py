@@ -22,12 +22,21 @@ from frappe.twofactor import (
 	should_run_2fa,
 )
 from frappe.utils import cint, date_diff, datetime, get_datetime, today
+from frappe.utils.data import get_url_to_workspace  # //// Neoffice — see home_of_a_desk_account
 from frappe.utils.password import check_password, get_decrypted_password
 from frappe.website.utils import get_home_page, get_role_home_page, get_role_home_page_via_hooks
 
 SAFE_HTTP_METHODS = frozenset(("GET", "HEAD", "OPTIONS", "QUERY"))
 UNSAFE_HTTP_METHODS = frozenset(("POST", "PUT", "DELETE", "PATCH"))
 MAX_PASSWORD_SIZE = 512
+
+
+# //// Neoffice — added, for LoginManager.set_user_info: the workspace chosen on the account, the home page of a role (as in
+# //// upstream's get_home_page), then the application or the desk as Frappe 15 does. Never a page of the site.
+def home_of_a_desk_account():
+	if workspace := frappe.get_user().load_user_default_workspace():
+		return get_url_to_workspace(workspace["name"], workspace["public"])
+	return get_role_home_page() or get_role_home_page_via_hooks() or get_default_path() or "/desk"
 
 
 class HTTPRequest:
@@ -393,7 +402,10 @@ class LoginManager:
 					or frappe.get_user().load_user_default_workspace()
 				):
 					home_page = get_default_path()
-				frappe.local.response["home_page"] = home_page or get_home_page() or "/desk"
+				# //// Neoffice — upstream: `home_page or get_home_page() or "/desk"`. get_home_page() is the home page of
+				# //// the SITE as soon as one is set (Website Settings): every member of the staff without a default
+				# //// application signed in to the public site, where Frappe 15 opened the desk.
+				frappe.local.response["home_page"] = home_page or home_of_a_desk_account()
 
 		if not resume:
 			frappe.response["full_name"] = self.full_name

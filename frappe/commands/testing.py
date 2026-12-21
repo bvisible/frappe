@@ -245,6 +245,10 @@ def main(
 			apps = [app] if app else frappe.get_installed_apps()
 			discover_all_tests(apps, runner)
 
+		# //// Neoffice — read once here: a bench in developer mode keeps the hooks for the whole process. A test that replaces
+		# //// the list of installed apps, when it was the first to ask, left all the later ones without their documents' hooks.
+		frappe.get_doc_hooks()
+
 		results = []
 		global unittest_runner
 		for app, category, suite in runner.iterRun():

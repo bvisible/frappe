@@ -251,7 +251,11 @@ def init_request(request):
 	if lifted:
 		frappe.local.conf = frappe._dict(frappe.local.conf, maintenance_mode=0)
 	if frappe.local.conf.maintenance_mode:
-		if frappe.local.conf.get("allow_reads_during_maintenance", True):
+		# //// Neoffice — upstream: `.get("allow_reads_during_maintenance", True)`. Frappe 16 leaves a site in maintenance
+		# //// open for reading unless told otherwise, where Frappe 15 closed it. Our maintenance is an update: the tables
+		# //// change under the pages, nobody could save, and neither the maintenance page nor the notice of the desk came
+		# //// up, since both wait for this 503. A site that wants the reads still says so in its site_config.
+		if frappe.local.conf.allow_reads_during_maintenance:
 			setup_read_only_mode()
 		else:
 			raise frappe.SessionStopped("Session Stopped")

@@ -1442,6 +1442,74 @@ class TestDBQuery(IntegrationTestCase):
 		)
 		self.assertIn("IFNULL", frappe.get_all("User", {"last_active": ("<", "2022-01-01")}, run=0).get_sql())
 
+	# //// Neoffice — added test, see Engine._value_as_frappe_15_read_it
+	def test_a_filter_means_what_it_meant_on_frappe_15(self):
+		doctype = new_doctype(
+			fields=[
+				{"fieldname": "until", "fieldtype": "Datetime", "label": "Until"},
+				{"fieldname": "valid_till", "fieldtype": "Date", "label": "Valid till"},
+				{"fieldname": "opens", "fieldtype": "Time", "label": "Opens"},
+				{"fieldname": "words", "fieldtype": "Data", "label": "Words"},
+				{"fieldname": "rows", "fieldtype": "Int", "label": "Rows"},
+			],
+		).insert()
+		self.addCleanup(doctype.delete, force=True)
+
+		def row(**values):
+			return frappe.get_doc(doctype=doctype.name, **values).insert().name
+
+		full = row(until="2026-12-26", valid_till="2026-12-26", opens="10:00:00", words="b", rows=5)
+		emptied = row(words="")
+		empty = row()
+		frappe.db.set_value(doctype.name, empty, "words", None)
+
+		def found(*condition):
+			return set(frappe.get_all(doctype.name, filters=[list(condition)], pluck="name"))
+
+		# what falls on the bound of a day or of an hour
+		for bound in ("2026-12-26", "2026-12-26 00:00:00", datetime.datetime(2026, 12, 26)):
+			self.assertIn(full, found("until", "<=", bound), bound)
+			self.assertNotIn(full, found("until", "!=", bound), bound)
+			self.assertNotIn(full, found("until", "<", bound), bound)
+			self.assertNotIn(full, found("until", ">", bound), bound)
+		self.assertEqual(found("until", "=", datetime.date(2026, 12, 26)), {full})
+		self.assertEqual(found("valid_till", ">=", "2026-12-26 10:00:00"), {full})
+		self.assertEqual(found("valid_till", "=", "2026-12-26 10:00:00"), {full})
+		self.assertNotIn(full, found("valid_till", "<", "2026-12-26 10:00:00"))
+		self.assertEqual(found("valid_till", "between", ["2026-12-26 08:00:00", "2026-12-26 18:00:00"]), {full})
+		self.assertEqual(found("opens", ">", datetime.timedelta(hours=9)), {full})
+		self.assertEqual(found("opens", ">=", "9:00"), {full})
+		self.assertIn(full, found("opens", "<=", "10:00"))
+		self.assertNotIn(full, found("opens", "<", datetime.time(10)))
+
+		# nothing in it
+		self.assertEqual(found("words", "=", None), {empty, emptied})
+		self.assertEqual(found("words", "!=", None), {full})
+		self.assertEqual(found("rows", "=", None), {empty, emptied})
+		self.assertEqual(found("until", "=", ""), {empty, emptied})
+		self.assertEqual(found("until", "!=", ""), {full})
+		for field in ("until", "valid_till", "opens", "words"):
+			self.assertEqual(found(field, "in", ["", None]), {empty, emptied}, field)
+			self.assertEqual(found(field, "not in", ["", None]), {full}, field)
+		self.assertEqual(found("_assign", "=", ""), {full, empty, emptied})
+		self.assertEqual(found("_assign", "!=", None), set())
+
+		# a number asked of a text, and a list with nobody in it
+		self.assertEqual(found("words", "=", 0), set())
+		self.assertEqual(found("name", "in", [0]), set())
+		self.assertEqual(found("name", "not in", [full, None]), {empty, emptied})
+		self.assertEqual(found("rows", "not in", [5, None]), {empty, emptied})
+		self.assertEqual(found("words", "in", "a, b"), {full})
+
+		# a list of nothing asked of a direct read finds nothing, not the rows without a value
+		for nothing in ([], [""], ()):
+			self.assertEqual(frappe.db.count(doctype.name, {"words": ["in", nothing]}), 1, nothing)  # emptied, not empty
+			self.assertIsNone(frappe.db.exists(doctype.name, {"opens": ["in", nothing]}))
+		frappe.db.set_value(doctype.name, {"words": ["in", []]}, "rows", 7)
+		self.assertEqual(found("rows", "=", 7), {emptied})
+		frappe.db.delete(doctype.name, {"words": ["in", []]})
+		self.assertEqual(set(frappe.get_all(doctype.name, pluck="name")), {full, empty})
+
 	def test_ambiguous_linked_tables(self):
 		from frappe.desk.reportview import get
 

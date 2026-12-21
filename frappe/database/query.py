@@ -2,6 +2,7 @@ import datetime
 import json
 import re
 import warnings
+from decimal import Decimal  # //// Neoffice — read by the filters below, as Frappe 15 read a number
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -172,6 +173,9 @@ if TYPE_CHECKING:
 TAB_PATTERN = re.compile("^tab")
 WORDS_PATTERN = re.compile(r"\w+")
 COMMA_PATTERN = re.compile(r",\s*(?![^()]*\))")
+
+# //// Neoffice — added: what a day or an hour written as text begins with
+DAY_OR_HOUR_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}|^\d{1,2}:\d{2}")
 
 # Pattern for validating simple field names (alphanumeric + underscore)
 SIMPLE_FIELD_PATTERN = re.compile(r"^\w+$")
@@ -694,6 +698,17 @@ class Engine:
 					)
 				return Criterion.any(criteria) if member_operator == "=" else Criterion.all(criteria)
 
+		# //// Neoffice — a filter of get_list or get_all keeps the meaning it had on Frappe 15, which every app was written
+		# //// for (see _value_as_frappe_15_read_it). First, nobody: « _assign = '' » found nothing here, and « _assign != None »
+		# //// found the documents given to nobody instead of the others.
+		if self.db_query_compat:
+			if field in ("_assign", "_liked_by") and _operator in ("=", "!=") and (_value is None or _value == ""):
+				_operator, _value = "is", "not set" if _operator == "=" else "set"
+			elif isinstance(_field, Field):
+				_value = self._value_as_frappe_15_read_it(
+					_value, _operator.casefold(), filter_doctype, filter_field_name
+				)
+
 		# _assign and _liked_by store a JSON array of user ids, so `=`/`!=` never match a
 		# single member; treat them as `like`/`not like` against the serialized value.
 		if isinstance(field, str) and field in ("_assign", "_liked_by") and _operator in ("=", "!="):
@@ -731,6 +746,18 @@ class Engine:
 		if not _value and isinstance(_value, list | tuple | set):
 			_value = ("",)
 
+		# //// Neoffice — added: « in [] » and « in [""] » ask a direct read (get_value, exists, count, set_value, delete) for
+		# //// nothing, and it found nothing on Frappe 15. Upstream's func_in adds « OR IS NULL » to a list that holds '': the
+		# //// slip of a purchase without a chassis showed the last car that has none, and set_value or delete took every row
+		# //// left without a value. get_list and get_all did so on Frappe 15 already, and keep it.
+		if (
+			not self.db_query_compat
+			and _operator.casefold() == "in"
+			and isinstance(_value, list | tuple | set)
+			and all(v == "" for v in _value)
+		):
+			return _field.isin(("",))
+
 		# db_query compatibility: handle None values for 'in' and 'not in' operators
 		# In db_query, None values are converted to empty tuples for these operators
 		if self.db_query_compat and _value is None and _operator.casefold() in ("in", "not in"):
@@ -762,6 +789,9 @@ class Engine:
 				if hierarchy in ("not ancestors of", "not descendants of")
 				else OPERATOR_MAP["in"]
 			)
+			# //// Neoffice — the condition: nobody is under a leaf, the same in a direct read (see above)
+			if not nodes and not self.db_query_compat and operator_fn is OPERATOR_MAP["in"]:
+				return _field.isin(("",))
 			return operator_fn(_field, nodes or ("",))
 
 		if _operator.casefold() == "is" and isinstance(_field, Field):
@@ -792,6 +822,15 @@ class Engine:
 
 				return operator_fn(comparison_field, ValueWrapper(fallback_value))
 			else:
+				# //// Neoffice — the condition: « field = None » is « nothing in it » in get_list and get_all. A text emptied on a
+				# //// form is stored as '', a number as 0, and neither is NULL: upstream left them out (and only here, for
+				# //// « field != None » does leave them out as Frappe 15 did).
+				if self.db_query_compat and operator_fn == builtin_operator.eq:
+					empty = {"''": "", "0": 0}.get(
+						self._get_ifnull_fallback(doctype or self.doctype, filter_field_name)
+					)
+					if empty is not None:
+						return _field.isnull() | comparison_field.eq(empty)
 				return _field.isnull()
 		else:
 			target_doctype = doctype or self.doctype
@@ -820,15 +859,74 @@ class Engine:
 
 				comparison_field = functions.IfNull(comparison_field, ValueWrapper(fallback_value))
 
-				if (
-					_operator.casefold() == "not in"
-					and isinstance(_value, list | tuple | set)
-					and None in _value
-				):
-					_value = tuple(fallback_value if v is None else v for v in _value)
+				# //// Neoffice — "in" too, and '' as None: « a date in ['', None] » (the usual way to ask for what has no end)
+				# //// compared '0001-01-01' to '' and to NULL, and found nothing. Upstream: only None, only for "not in".
+				if _operator.casefold() in ("in", "not in") and isinstance(_value, list | tuple | set):
+					_value = tuple(fallback_value if v is None or v == "" else v for v in _value)
 
 			criterion = operator_fn(comparison_field, _value)
 			return EscapedLikeCriterion(criterion) if escape_like else criterion
+
+	# //// Neoffice — added method. Upstream hands the value of a filter to MariaDB as it was typed, where Frappe 15 wrote it the
+	# //// way the column is written. MariaDB compares IFNULL(<column>, '<text>') as text and a text to a number as numbers, so:
+	# ////  - a Datetime: « <= 2026-12-26 » left out what falls on that day at midnight (the end of a task, which was a Date
+	# ////    until ERPNext 15; an event of a whole day), and « <= 2026-12-26 10:00:00 » left out that very hour;
+	# ////  - a Date: « >= 2026-12-26 10:00:00 » (now) left out that day: what is valid until today was over; a period
+	# ////    given with its hours left out its first day;
+	# ////  - a Time: « 10:00:00 » came before « 9:00:00 », which is how Python writes the time the database gives back;
+	# ////  - a text or a link: « = 0 » (or False) found every row that does not begin with a number;
+	# ////  - a list: « name not in [x, None] » found nothing at all, NULL being in it; « in "a, b" » lost b to its space.
+	def _value_as_frappe_15_read_it(self, value: Any, operator: str, doctype: str, fieldname: str) -> Any:
+		in_a_list = operator in ("in", "not in")
+		if in_a_list and isinstance(value, str):
+			value = [v.strip() for v in value.split(",")]
+		if in_a_list:
+			if not isinstance(value, list | tuple | set | frozenset):
+				return value
+		elif operator == "between":
+			if not isinstance(value, list | tuple):
+				return value
+		elif operator not in ("=", "!=", "<", "<=", ">", ">=") or not isinstance(
+			value, str | int | float | Decimal | datetime.date | datetime.time | datetime.timedelta
+		):
+			return value
+
+		# the definition of a doctype is itself read through here
+		if doctype in CORE_DOCTYPES:
+			return value
+
+		from frappe.model.meta import get_default_df
+
+		try:
+			df = frappe.get_meta(doctype).get_field(fieldname) or get_default_df(fieldname)
+		except frappe.DoesNotExistError:
+			return value
+
+		fieldtype = df.fieldtype if df else None
+		is_text = (frappe.db.type_map.get(fieldtype) or ("",))[0] in ("varchar", "text", "longtext", "json")
+		if in_a_list:
+			never_null = fieldname == "name" or fieldtype in ("Check", "Float", "Int", "Currency", "Percent")
+			if never_null and operator == "not in":
+				value = [v for v in value if v is not None]
+			if is_text:
+				value = [str(v) if isinstance(v, int | float | Decimal) else v for v in value]
+			return value
+
+		if operator == "between":
+			return [frappe.db.format_date(v) if v else v for v in value] if fieldtype == "Date" else value
+		if isinstance(value, int | float | Decimal):
+			return str(value) if is_text else value
+		if value == "":
+			return None if fieldtype == "Datetime" and operator in ("=", "!=") else value
+		if fieldtype in ("Date", "Datetime", "Time"):
+			if isinstance(value, str) and not DAY_OR_HOUR_PATTERN.match(value):
+				return value
+			if fieldtype == "Date":
+				return frappe.db.format_date(value)
+			if fieldtype == "Datetime":
+				return frappe.db.format_datetime(value)
+			return frappe.utils.get_time(value).strftime("%H:%M:%S.%f")
+		return value
 
 	def _parse_nested_filters(self, nested_list: list | tuple) -> "Criterion | None":
 		"""Parses a nested filter list like [cond1, 'and', cond2, 'or', cond3, ...] into a pypika Criterion."""

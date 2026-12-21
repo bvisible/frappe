@@ -200,6 +200,41 @@ class TestCustomField(IntegrationTestCase):
 
 		self.assertEqual(field_names, ["tab1", "field1", "field2", "custom_tab", "tab2"])
 
+	# //// Neoffice — added test, see Meta.sort_fields
+	def test_a_custom_section_stays_in_its_tab_and_takes_no_standard_field(self):
+		frappe.get_doc(
+			{
+				"doctype": "DocType",
+				"name": "Test Custom Section In Its Tab",
+				"custom": 1,
+				"module": "Core",
+				"fields": [
+					{"fieldname": "tab1", "fieldtype": "Tab Break", "label": "Tab 1"},
+					{"fieldname": "field1", "fieldtype": "Data", "label": "Field 1"},
+					{"fieldname": "field2", "fieldtype": "Int", "label": "Field 2"},
+					{"fieldname": "field3", "fieldtype": "Data", "label": "Field 3"},
+					{"fieldname": "tab2", "fieldtype": "Tab Break", "label": "Tab 2"},
+					{"fieldname": "field4", "fieldtype": "Data", "label": "Field 4"},
+					{"fieldname": "section2", "fieldtype": "Section Break", "label": "Section 2"},
+				],
+			}
+		).insert()
+		create_custom_fields(
+			{
+				"Test Custom Section In Its Tab": [
+					{"fieldname": "own_section", "fieldtype": "Section Break", "insert_after": "field1"},
+					{"fieldname": "own_field", "fieldtype": "Data", "insert_after": "own_section"},
+				]
+			}
+		)
+
+		fields = [field.fieldname for field in frappe.get_meta("Test Custom Section In Its Tab", cached=False).fields]
+
+		self.assertEqual(
+			fields,
+			["tab1", "field1", "field2", "field3", "own_section", "own_field", "tab2", "field4", "section2"],
+		)
+
 	def test_custom_field_renaming(self):
 		def gen_fieldname():
 			return "test_" + frappe.generate_hash()

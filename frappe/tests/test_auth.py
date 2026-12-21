@@ -268,7 +268,11 @@ class TestAuth(IntegrationTestCase):
 
 		# only frappe is installed in CI, and the apps screen leaves it out
 		with patch("frappe.apps.get_apps", return_value=[{"name": "test_app", "route": "/desk/test-app"}]):
-			self.assertEqual(home_page_after_login(), "desk")
+			# //// Neoffice — upstream expects "desk": ours opens the only application the person has, as on Frappe 15
+			self.assertEqual(home_page_after_login(), "/desk/test-app")
+			# //// Neoffice — added: the home page of the site is not where staff start (auth.home_of_a_desk_account)
+			frappe.db.set_single_value("Website Settings", "home_page", "about")
+			self.assertEqual(home_page_after_login(), "/desk/test-app")
 
 			self.set_system_settings("default_app", "frappe")
 			self.assertEqual(home_page_after_login(), app_home)
