@@ -81,7 +81,10 @@ class ParallelTestRunner:
 		self.total_test_weight = sum(self.get_test_weight(test) for test in self.test_file_list)
 
 	def run_tests(self):
-		self.test_result = TestResult(stream=sys.stderr, descriptions=True, verbosity=2)
+		# //// Neoffice — was stream=sys.stderr, which has no writeln: a failing subTest died on « no attribute 'writeln' » and its own
+		# //// error was never shown. Same line as upstream's develop; goes away with the merge that brings it.
+		stream = unittest.runner._WritelnDecorator(sys.stderr)
+		self.test_result = TestResult(stream=stream, descriptions=True, verbosity=2)
 
 		for test_file_info in self.test_file_list:
 			self.run_tests_for_file(test_file_info)
