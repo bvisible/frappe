@@ -844,7 +844,12 @@ def sendmail(
 	# Use the default outgoing Email Account (NeoMail)
 	if default_outgoing is None:
 		default_outgoing = db.get_value("Email Account", {"default_outgoing": 1}, "email_id")
-		if sender != default_outgoing:
+		# //// Neoffice — only an address can be answered to. An account named without one (a statement of accounts
+		# //// sent by the scheduler passes "Administrator") made EMail.validate raise, and the mail was dropped
+		# //// although its document said it had been sent.
+		from frappe.utils import validate_email_address as _neo_validate_sender
+
+		if sender != default_outgoing and _neo_validate_sender(sender):
 			reply_to = sender
 		else:
 			reply_to = None
@@ -890,10 +895,13 @@ def sendmail(
 	if bcc is None:
 		bcc = []
 
-	# //// added if
-	for recipient in recipients:
-		if 'administrator@neoffice.net' in recipient:
-			recipients.remove(recipient)
+	# //// Neoffice — the platform's own address receives no mail of a site, and an empty recipient is left out: an
+	# //// employee without an address arrives here as None, and the test on it stopped the whole run that was sending
+	# //// (the weekly reminders of hrms, after 325 mails). A new list: removing from the one being read skips the next.
+	if not isinstance(recipients, str):
+		recipients = [
+			recipient for recipient in recipients if recipient and "administrator@neoffice.net" not in recipient
+		]
 	# ////
 
 	text_content = None

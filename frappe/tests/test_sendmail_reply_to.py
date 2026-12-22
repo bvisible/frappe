@@ -73,6 +73,34 @@ class TestSendmailKeepsTheCallersReplyTo(unittest.TestCase):
 		mail = self.headers(reply_to="not an address")
 		self.assertEqual(parseaddr(mail["Reply-To"])[1], parseaddr(mail["From"])[1])
 
+	def test_a_mail_of_an_account_without_an_address_is_still_queued(self):
+		"""The scheduler sends as "Administrator" (process_statement_of_accounts passes the session user as sender):
+		that is no address to answer to, and it made the queue refuse the mail."""
+		mail = self.headers(sender="Administrator")
+		self.assertEqual(parseaddr(mail["Reply-To"])[1], parseaddr(mail["From"])[1])
+
+	def test_a_person_without_an_address_does_not_stop_the_mail_of_the_others(self):
+		"""An employee without an address is a recipient that is None (the reminders of hrms)."""
+		queued = frappe.sendmail(
+			recipients=[None, RECIPIENT, ""], subject="_NEOFFICE recipients", content="Hello", delayed=True
+		)
+		self.assertEqual([row.recipient for row in queued.recipients], [RECIPIENT])
+
+	def test_a_mail_for_nobody_is_not_sent_and_raises_nothing(self):
+		self.assertFalse(
+			frappe.sendmail(recipients=[None], subject="_NEOFFICE nobody", content="Hello", delayed=True)
+		)
+
+	def test_the_address_of_the_platform_is_left_out_each_time_it_is_given(self):
+		platform = "administrator@neoffice.net"
+		queued = frappe.sendmail(
+			recipients=[platform, platform, RECIPIENT],
+			subject="_NEOFFICE platform",
+			content="Hello",
+			delayed=True,
+		)
+		self.assertEqual([row.recipient for row in queued.recipients], [RECIPIENT])
+
 	def test_a_helpdesk_reply_still_goes_back_to_the_ticket_mailbox(self):
 		"""A ticket is answered through its own mailbox, which is fetched; an agent's personal
 		address as Reply-To would take the customer's reply out of the ticket for good."""
