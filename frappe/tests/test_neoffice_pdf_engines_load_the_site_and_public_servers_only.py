@@ -14,6 +14,7 @@ from pypdf import PdfReader
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
+from frappe.utils import pdf_network_guard
 from frappe.utils.pdf import get_pdf
 
 SECRET = "INSIDE3827SECRET"
@@ -176,6 +177,36 @@ class TestPdfEnginesLoadTheSiteAndPublicServersOnly(FrappeTestCase):
 
 		self.assertIn(OWN, text)
 		self.assertEqual(_Inside.hits, ["/own"])
+
+	def test_the_engine_closes_first_when_the_server_closes_after_its_answer(self):
+		"""wkhtmltopdf never ends when the server's close reaches it together with the end of the answer."""
+		for engine_closes in (True, False):
+			with self.subTest(engine_closes=engine_closes):
+				engine, client = socket.socketpair()
+				server, upstream = socket.socketpair()
+				relay = threading.Thread(target=self.relay_and_close, args=(client, upstream), daemon=True)
+				relay.start()
+				server.sendall(b"the whole answer")
+				server.close()
+
+				engine.settimeout(10)
+				self.assertEqual(engine.recv(1024), b"the whole answer")
+				time.sleep(0.05)  # the engine reads what it received, then closes
+				engine.setblocking(False)
+				with self.assertRaises(BlockingIOError):
+					engine.recv(1024)  # b"" here: the proxy closed under the engine
+				if engine_closes:
+					engine.close()
+				relay.join(timeout=10)
+				self.assertFalse(relay.is_alive(), "an engine that does not close holds the tunnel")
+				engine.close()
+
+	@staticmethod
+	def relay_and_close(client, upstream):
+		"""What the proxy does with a tunnel: relay, then close both ends."""
+		pdf_network_guard._relay(client, upstream)
+		client.close()
+		upstream.close()
 
 	def test_an_address_of_the_server_itself_is_not_public(self):
 		"""A public address on the server's own interface reaches the server itself, past its firewall."""

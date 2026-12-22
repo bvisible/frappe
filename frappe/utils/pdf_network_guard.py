@@ -36,6 +36,7 @@ from frappe.utils.public_request import is_public_address
 
 CONNECT_TIMEOUT = 5  # seconds to reach a server; past that the resource is missing and the render goes on
 IDLE_TIMEOUT = 60  # a tunnel with no traffic for a minute is closed
+CLOSE_GRACE = 0.3  # seconds the engine has to close first, once the server has closed after its answer
 _ALLOWED, _REFUSED, _UNREACHABLE, _NOT_SUPPORTED = 0, 2, 5, 7  # SOCKS5 replies (RFC 1928)
 
 
@@ -220,5 +221,20 @@ def _relay(client, upstream):
 			for key, _mask in events:
 				data = key.fileobj.recv(65536)
 				if not data:
+					if key.fileobj is upstream:
+						_let_the_engine_close_first(client)
 					return
 				key.data.sendall(data)
+
+
+def _let_the_engine_close_first(client):
+	"""Wait a moment for the engine to read the answer and close, when the server closed right after sending it.
+
+	wkhtmltopdf behind a SOCKS proxy never ends when the close reaches it together with the end of an answer: the
+	print then held its worker without limit (10 renders of 12, and none without the proxy). A server that keeps its
+	connections open, as the site's nginx does, never showed it.
+	"""
+	client.settimeout(CLOSE_GRACE)
+	with contextlib.suppress(TimeoutError):
+		while client.recv(65536):
+			pass
