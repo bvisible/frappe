@@ -120,6 +120,13 @@ class DatabaseQuery:
 
 		self.fields = fields
 
+		# //// Neoffice — `ignore_ddl` says that the table may be missing, and the answer is then an empty list, as on Frappe 15.
+		# Upstream's version-16 asks first whether the doctype is virtual, which reads its meta and raises DoesNotExistError for
+		# a doctype the site does not have: its own guard for a missing table, further down, was never reached. A reader
+		# written for a site that may not have an app (the wiki, in our memory index) died there. To drop when upstream does.
+		if ignore_ddl and not frappe.db.exists("DocType", self.doctype):
+			return []
+
 		# Handle virtual doctypes before any other processing
 		if is_virtual_doctype(self.doctype):
 			if not ignore_permissions:
