@@ -853,6 +853,37 @@ class TestChromePdfStreamChunks(IntegrationTestCase):
 		with self.assertRaises(RuntimeError):
 			self._read(page)
 
+	# //// Neoffice — added test: the first PDF of a machine, right after its Chromium was downloaded.
+	def test_a_chromium_just_downloaded_can_be_run_whatever_its_folder_is_called(self):
+		"""The archives do not name their folder and their program the same way, and a zip keeps no right to execute."""
+		import os
+		import tempfile
+		import zipfile
+		from unittest import mock
+
+		from frappe.utils.print_utils import find_or_download_chromium_executable
+
+		for folder, program in (
+			("chrome-headless-shell-linux64", "chrome-headless-shell"),
+			("chrome-linux", "headless_shell"),
+		):
+			archive = io.BytesIO()
+			with zipfile.ZipFile(archive, "w") as content:
+				content.writestr(f"{folder}/{program}", b"#!/bin/sh\n")
+			answer = mock.MagicMock(headers={}, iter_content=lambda chunk_size: [archive.getvalue()])
+			answer.__enter__.return_value = answer
+			with (
+				self.subTest(folder=folder),
+				tempfile.TemporaryDirectory() as bench,
+				mock.patch("frappe.utils.get_bench_path", return_value=bench),
+				mock.patch("frappe.get_common_site_config", return_value=frappe._dict()),
+				mock.patch("platform.system", return_value="Linux"),
+				mock.patch("requests.get", return_value=answer),
+			):
+				executable = find_or_download_chromium_executable()
+				self.assertEqual(executable, os.path.join(bench, "chromium", "chrome-linux", "headless_shell"))
+				self.assertTrue(os.access(executable, os.X_OK))
+
 
 # //// Neoffice — added test for the loopback DevTools socket, which no longer offers permessage-deflate (cdp_connection.py).
 class TestChromePdfSocketCompression(IntegrationTestCase):
