@@ -193,6 +193,11 @@ class File(Document):
 				# //// File.insert with text content. Not an image -> same
 				# //// fallback as an unreadable one.
 				self.file_name = base_name
+			except OSError:
+				# //// Neoffice — a picture cut short (an upload or a mail attachment that lost its end): PIL knows it for
+				# //// a PNG, then raises « Truncated File Read », and the person got a server error for a file upstream
+				# //// stores as it came. Same fallback.
+				self.file_name = base_name
 		# ////
 
 		if self.is_remote_file:

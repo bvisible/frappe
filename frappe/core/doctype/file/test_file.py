@@ -2472,6 +2472,17 @@ class TestNeofficeFileNames(IntegrationTestCase):
 		self.assertFalse(doc.file_name.startswith("."), doc.file_name)
 		self.assertOnDisk(doc)
 
+	# //// Neoffice — added test: our cleaning of the name opens the picture, which upstream does not do.
+	def test_a_picture_cut_short_is_stored_as_it_came(self):
+		"""An attachment that lost its end: the reader of pictures raises « Truncated File Read », not « no picture »."""
+		content = _png_bytes()[:20]
+		doc = frappe.get_doc(
+			{"doctype": "File", "file_name": f"cut-{frappe.generate_hash(length=6)}.png", "content": content}
+		).insert(ignore_permissions=True)
+		self.assertOnDisk(doc)
+		with open(doc.get_full_path(), "rb") as f:
+			self.assertEqual(f.read(), content)
+
 
 # //// Neoffice — added tests (no upstream equivalent): the `file_content_transformers` hook and the EXIF strip's
 # //// new leniency in File.save_file (#1526).
