@@ -98,7 +98,7 @@ class TestAWorkerIsReadyBeforeItsFirstJob(FrappeTestCase):
 			patch.object(background_jobs, "prepare_worker", lambda queues: did.append(queues)),
 			patch.object(background_jobs.frappe, "init_site", contextlib.nullcontext),
 			patch.object(background_jobs, "_start_sentry"),
-			patch.object(background_jobs, "_freeze_gc"),
+			patch.object(background_jobs, "_freeze_gc", create=True),  # version-16 has none
 			patch.object(background_jobs, "set_niceness"),
 			patch.object(background_jobs, "get_queue_list", lambda queues, **kwargs: queues),
 		):
