@@ -22,6 +22,34 @@ let io = new Server(server, {
 // namespaces get validated during authentication.
 const realtime = io.of(/^\/.*$/);
 
+// //// Neoffice — `cleanupEmptyChildNamespaces` (above) closes a namespace once no CONNECTED socket is left in it, and
+// //// forgets the sockets our `authenticate` middleware is still asking the site about. When another connection was refused
+// //// or the last page left at that moment, the person being signed in was connected to a namespace the server no longer
+// //// publishes to: the page said « connected » and received nothing until it was loaded again. And when that page closed,
+// //// the cleanup took away, by its name, the namespace of everybody else. Here a namespace is closed when no socket is
+// //// left in it, connected or being signed in, and only once. Remove when socket.io counts the pending sockets itself
+// //// (4.8.4 does not); test: frappe/tests/js/realtime_namespaces.test.js.
+io.on("new_namespace", (namespace) => {
+	const remove_and_close = namespace._remove;
+	const remove = Object.getPrototypeOf(namespace)._remove;
+	if (!remove || !namespace._preConnectSockets) {
+		console.warn(
+			"realtime: socket.io has changed, its own cleanup of empty namespaces is used"
+		);
+		return;
+	}
+	let closed = false;
+	namespace._remove = (socket) => {
+		remove.call(namespace, socket);
+		// after the current turn: a socket that is just arriving is counted by then
+		setImmediate(() => {
+			if (closed || namespace.sockets.size || namespace._preConnectSockets.size) return;
+			closed = true;
+			remove_and_close.call(namespace, socket);
+		});
+	};
+});
+
 // load and register middlewares
 const authenticate = require("./middlewares/authenticate");
 realtime.use(authenticate);
