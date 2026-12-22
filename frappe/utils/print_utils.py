@@ -285,9 +285,12 @@ def download_chromium():
 					os.rename(executable_shell, os.path.join(renamed_dir, "headless_shell"))
 				else:
 					raise RuntimeError("Failed to rename executable. Expected chrome-headless-shell.")
-			# Make the `headless_shell` executable
-			exec_path = os.path.join(renamed_dir, executable_path[1])
-			make_chromium_executable(exec_path)
+
+		# Make the `headless_shell` executable
+		# //// Neoffice — whatever the folder of the archive was called. Upstream does it only for a folder it renames:
+		# //// the build for Linux on ARM already has the right name, and the first PDF of the machine failed with
+		# //// "Chromium not executable at …".
+		make_chromium_executable(os.path.join(chromium_dir, *executable_path))
 
 		click.echo(f"Chromium is ready to use at: {chromium_dir}")
 	except requests.Timeout:
