@@ -19,7 +19,9 @@ from rq.defaults import DEFAULT_WORKER_TTL  # //// Neoffice — the worker witho
 from rq.exceptions import DeserializationError, NoSuchJobError
 from rq.job import Job, JobStatus
 from rq.logutils import setup_loghandlers
-from rq.timeouts import JobTimeoutException  # //// Neoffice — the worker without fork (see WorkerNoFork)
+
+# //// Neoffice — both: the worker without fork (see WorkerNoFork) and what it loads first (see prepare_worker)
+from rq.timeouts import JobTimeoutException, UnixSignalDeathPenalty
 
 # //// Neoffice — StopRequested and WorkerStatus: the worker without fork (see WorkerNoFork)
 from rq.worker import DequeueStrategy, StopRequested, WorkerStatus
@@ -375,6 +377,46 @@ def no_fork_wanted() -> bool:
 # //// Neoffice — end of the worker without fork
 
 
+# //// Neoffice — added: what a worker loads before it takes its first job. A worker without fork (WorkerNoFork) keeps what
+# //// its jobs import, so the first job after a restart pays for all of it: the first message to Nora waited 16.8 s and
+# //// 34.4 s before her model was called, the next ones 2 s (22.12.2026). An app says, for a queue of its own, what to
+# //// call once when the worker of that queue starts: in its hooks.py, `worker_started = {"<queue>": ["<dotted path>"]}`.
+# //// The queues every app shares (short, default, long) are never prepared: nothing there waits for a person. Upstream
+# //// has no such hook (start_worker_pool imports a fixed list of Frappe's own modules). To keep at v16.
+SHARED_QUEUES = ("short", "default", "long")
+PREPARE_SECONDS = 60  # a job may already be waiting: what is not loaded by then is left to it
+
+
+def prepare_worker(queues: list[str] | None) -> None:
+	"""Call what the apps of each site named for `queues` (hook `worker_started`), as the site, before the worker listens.
+	Whatever goes wrong is printed in the worker's log and leaves the worker as it was: it always starts."""
+	own = [queue for queue in queues or () if queue not in SHARED_QUEUES]
+	if not own:
+		return
+	try:
+		with UnixSignalDeathPenalty(PREPARE_SECONDS, JobTimeoutException):
+			for site in frappe.utils.get_sites():
+				_prepare_for_site(site, own)
+	except JobTimeoutException:
+		print(f"worker_started: stopped after {PREPARE_SECONDS} s, the worker listens", flush=True)
+
+
+def _prepare_for_site(site: str, queues: list[str]) -> None:
+	named = "its hooks"
+	try:
+		frappe.init(site=site, force=True)
+		frappe.connect()
+		hooks = frappe.get_hooks("worker_started", default={})
+		for named in [method for queue in queues for method in hooks.get(queue, ())]:
+			frappe.get_attr(named)()
+	except JobTimeoutException:
+		raise
+	except Exception:
+		print(f"worker_started: {named} failed on {site}\n{frappe.get_traceback()}", flush=True)
+	finally:
+		frappe.destroy()
+
+
 def start_worker(
 	queue: str | None = None,
 	quiet: bool = False,
@@ -408,6 +450,10 @@ def start_worker(
 	logging_level = "INFO"
 	if quiet:
 		logging_level = "WARNING"
+
+	# //// Neoffice — what the first job would wait for (see prepare_worker); a forked job keeps nothing of the last one
+	if no_fork:
+		prepare_worker(queue)
 
 	# //// Neoffice — the worker without fork when the bench asks for it (see WorkerNoFork); upstream: Worker
 	worker = (WorkerNoFork if no_fork else Worker)(queues, connection=redis_connection)
