@@ -659,3 +659,16 @@ def application_with_statics():
 	application = StaticDataMiddleware(application, {"/files": str(os.path.abspath(_sites_path))})
 
 	return application
+
+
+# //// Neoffice — upstream loads its own modules before gunicorn forks (`preload_modules`, above), so that the workers share them.
+# //// The code of our applications was left out: each worker loaded it again for itself, 225 MB once it had served the screens of
+# //// a day (measured on Frappe 16, 23.12.2026), and the first click in each worker paid for it. The theme loads what the hooks of
+# //// the applications name; it does so only for a gunicorn of two workers or more, and never raises. At the end of this module,
+# //// because some of ours import `frappe.app`.
+try:
+	from neoffice_theme.web_preload import load_before_the_workers
+except ImportError:
+	pass
+else:
+	load_before_the_workers()
