@@ -1776,9 +1776,10 @@ class Engine:
 			- apply (if_owner constraints OR user permissions), AND
 			- apply permission query conditions
 
-			If if_owner / user permission / permission query constraints are applied,
+			If if_owner / user permission constraints are applied,
 			final condition = (existing conditions) OR (share condtion)
 			(rationale: shared documents trump all other restrictions)
+			//// Neoffice — upstream says the same of permission query constraints: not here, see get_permission_conditions
 
 			Else, all documents are accessible based on role permissions.
 
@@ -1856,6 +1857,14 @@ class Engine:
 		elif user_perm_conditions := self.get_user_permission_conditions(doctype, table):
 			conditions.extend(user_perm_conditions)
 
+		# //// Neoffice — a share opens what an owner rule or a user permission closes, as on Frappe 15
+		# //// (db_query.build_match_conditions, `_fetch_shared_documents`), never what an app's own
+		# //// permission_query_conditions hook hides. Upstream lets a share lift the hook too: an account without the
+		# //// app's role then listed the names of documents shared with everyone, which opening refuses it (the workbooks
+		# //// of Insights shared with the organisation). Every app that hides rows by a hook wrote it for Frappe 15's rule.
+		# //// Keep at every merge while upstream ORs the shares with the hook.
+		shares_apply = bool(conditions)
+
 		conditions.extend(self.get_permission_query_conditions(doctype, table))
 
 		if not conditions:
@@ -1865,7 +1874,8 @@ class Engine:
 		where_condition = Criterion.all(conditions)
 
 		# since some conditions apply, we need to consider shared docs as well
-		shared_docs = frappe.share.get_shared(doctype, self.user)
+		# //// Neoffice — only where the person's own rights narrowed the list (`shares_apply`, above)
+		shared_docs = frappe.share.get_shared(doctype, self.user) if shares_apply else []
 		if shared_docs:
 			# shared docs trump all other restrictions
 			where_condition |= table.name.isin(shared_docs)
