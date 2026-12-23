@@ -1771,6 +1771,7 @@ class Engine:
 
 		If no role permissions with read/select exist:
 			- apply only share permissions
+			//// Neoffice — AND permission query conditions, as on Frappe 15 (see get_permission_conditions)
 
 		If role permissions with read/select exist:
 			- apply (if_owner constraints OR user permissions), AND
@@ -1846,7 +1847,10 @@ class Engine:
 				# no permissions at all
 				self._raise_permission_error(doctype=doctype)
 
-			return table.name.isin(shared_docs)
+			# //// Neoffice — and the app's permission_query_conditions hook, as on Frappe 15: upstream leaves it out for an
+			# //// account whose roles read nothing of the doctype, and lists the names the app hides (see below).
+			shares = [table.name.isin(shared_docs)]
+			return Criterion.all(shares + self.get_permission_query_conditions(doctype, table))
 
 		# build conditions from: if_owner constraint OR user permissions
 		conditions = []

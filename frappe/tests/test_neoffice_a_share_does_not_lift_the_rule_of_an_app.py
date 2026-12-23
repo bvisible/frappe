@@ -4,7 +4,8 @@
 
 Frappe 15 adds the shared documents to a list only where an owner rule or a user permission narrowed it. Frappe 16 adds them
 wherever any condition applies, an app's hook included: an account without the app's role then lists the name of a document
-that opening refuses it. Played on Note, which every desk account may read, with a hook given for the test.
+that opening refuses it. Played on Note, which every desk account may read, and on Role Profile, which this one may not, with a
+hook given for the test.
 """
 
 from unittest.mock import patch
@@ -46,27 +47,35 @@ class TestAShareDoesNotLiftTheRuleOfAnApp(IntegrationTestCase):
 		title = f"{title} {frappe.generate_hash(length=8)}"
 		return frappe.get_doc({"doctype": "Note", "title": title, "public": 1}).insert().name
 
-	def listed(self, hook):
-		"""The names of the two notes the reader's list gives, Note being under `hook` and no other."""
+	def listed(self, hook, doctype="Note", names=None):
+		"""The names, of the two notes or of `names`, the reader's list gives, the doctype being under `hook` and no other."""
 		real = frappe.get_hooks
 
 		def hooks(*args, **kwargs):
 			got = real(*args, **kwargs)
 			if (args[0] if args else kwargs.get("hook")) == "permission_query_conditions":
-				got = {**(got or {}), "Note": [hook]}
+				got = {**(got or {}), doctype: [hook]}
 			return got
 
 		frappe.set_user(READER)
 		try:
 			with patch("frappe.get_hooks", side_effect=hooks):
-				return set(
-					frappe.get_list("Note", filters={"name": ["in", [self.note, self.other]]}, pluck="name")
-				)
+				names = names or [self.note, self.other]
+				return set(frappe.get_list(doctype, filters={"name": ["in", names]}, pluck="name"))
 		finally:
 			frappe.set_user("Administrator")
 
 	def test_a_document_an_app_hides_stays_hidden_shared_or_not(self):
 		self.assertEqual(self.listed(HIDE_ALL), set())
+
+	def test_an_account_whose_roles_read_nothing_of_the_doctype_gets_no_more(self):
+		"""Such an account lists what is shared with it alone: the app's rule holds there too."""
+		profile = frappe.get_doc(
+			{"doctype": "Role Profile", "role_profile": f"Shared {frappe.generate_hash(length=8)}"}
+		).insert()
+		frappe.share.add_docshare("Role Profile", profile.name, everyone=1, read=1)
+		self.assertEqual(self.listed(HIDE_NONE, "Role Profile", [profile.name]), {profile.name})
+		self.assertEqual(self.listed(HIDE_ALL, "Role Profile", [profile.name]), set())
 
 	def test_without_a_rule_both_are_listed(self):
 		self.assertEqual(self.listed(HIDE_NONE), {self.note, self.other})
