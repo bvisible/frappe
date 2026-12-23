@@ -42,3 +42,11 @@ class TestAChildRowNamesItsParentExactly(FrappeTestCase):
 	def test_another_case_or_a_trailing_space_is_refused(self):
 		self.assertFalse(self._allowed(self.note.name.upper()))
 		self.assertFalse(self._allowed(self.note.name + " "))
+
+	def test_a_parent_doctype_written_in_another_case_is_answered(self):
+		"""The caller writes `parenttype`: « contact » names no table, and the row was granted whatever its parent's name."""
+		row = self._row(self.note.name)
+		row.parenttype = "contact"
+		self.assertTrue(frappe.has_permission("Contact Email", "write", doc=row, user=USER))
+		row.parent = self.note.name.upper()
+		self.assertFalse(frappe.has_permission("Contact Email", "write", doc=row, user=USER))
