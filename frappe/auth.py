@@ -939,9 +939,13 @@ def validate_oauth(authorization_header):
 	uri = parsed_url.scheme + "://" + parsed_url.netloc + parsed_url.path + "?" + urlencode(access_token)
 	http_method = req.method
 	headers = req.headers
-	body = req.get_data()
-	if req.content_type and "multipart/form-data" in req.content_type:
-		body = None
+	# //// Neoffice — the body is never read here. Upstream v15 and v16 read it whole and hand it to oauthlib, which
+	# //// decodes it as UTF-8: a file sent as it is (a Drive chunk from Neodesk) died on a UnicodeDecodeError, HTTP 500,
+	# //// before its handler ran, while a plain text file went through. It also held in memory the body of a streaming
+	# //// path, which has no size cap. The token comes from the header, never from the body. Upstream develop skips it on
+	# //// a streaming path only, by the request's path, and Suite has renamed that path before this runs: keep ours
+	# //// until upstream reads no body at all here.
+	body = None
 
 	try:
 		required_scopes = frappe.db.get_value("OAuth Bearer Token", token, "scopes").split(
