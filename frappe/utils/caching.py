@@ -1,12 +1,15 @@
 # Copyright (c) 2022, Frappe Technologies Pvt. Ltd. and Contributors
 # License: MIT. Check LICENSE
 
+import pickle  # //// Neoffice — redis_cache reads a None again, below
 import time
 from collections import defaultdict
 from collections.abc import Callable
 from contextlib import suppress
 from functools import wraps
 from types import NoneType
+
+import redis  # //// Neoffice — the same
 
 import frappe
 
@@ -194,8 +197,13 @@ def redis_cache(ttl: int | None = 3600, user: str | bool | None = None, shared: 
 
 			# Edge Case: None can mean two things: cache miss or the result itself is `None`
 			# RedisWrapper doesn't give us any way to handle this cleanly.
-			if frappe.cache.exists(func_call_key, user=user, shared=shared):
-				return frappe.cache.get_value(func_call_key, user=user, shared=shared, use_local_cache=False)
+			# //// Neoffice — upstream asks `exists`, then `get_value(…, use_local_cache=False)` (f4667abc5d). A key that
+			# //// another process stores after the first read and drops after `exists` still gives None instead of the
+			# //// value. One read answers both questions: the pickle of a cached None, or nothing, which is a miss.
+			with suppress(redis.exceptions.ConnectionError):
+				stored = frappe.cache.get(frappe.cache.make_key(func_call_key, user, shared))
+				if stored is not None:
+					return pickle.loads(stored)
 
 			val = func(*args, **kwargs)
 			ttl = getattr(func, "ttl", 3600)
