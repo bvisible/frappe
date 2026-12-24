@@ -1,5 +1,6 @@
-from google.oauth2.credentials import Credentials
-from googleapiclient.discovery import build
+# //// Neoffice — Google's client library is loaded by the functions that use it, not with this module: the hooks of every
+# contact and appointment load it, so the first one written by a process waited 1 to 5 seconds for a library that serves only
+# an account linked to Google. The shape is Frappe 16's own, line for line: take upstream's text at the merge.
 from requests import get, post
 
 import frappe
@@ -143,6 +144,9 @@ class GoogleOAuth:
 
 	def get_google_service_object(self, access_token: str, refresh_token: str):
 		"""Returns google service object"""
+		# //// Neoffice — loaded here (see the top of this file)
+		from google.oauth2.credentials import Credentials
+		from googleapiclient.discovery import build
 
 		credentials_dict = {
 			"token": access_token,

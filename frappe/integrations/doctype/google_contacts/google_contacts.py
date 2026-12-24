@@ -4,8 +4,9 @@
 
 from urllib.parse import quote
 
-from googleapiclient.errors import HttpError
-
+# //// Neoffice — Google's client library is loaded by the functions that use it, not with this module: the hooks of every
+# contact and appointment load it, so the first one written by a process waited 1 to 5 seconds for a library that serves only
+# an account linked to Google. The shape is Frappe 16's own, line for line: take upstream's text at the merge.
 import frappe
 from frappe import _
 from frappe.integrations.google_oauth import GoogleOAuth
@@ -107,6 +108,9 @@ def sync_contacts_from_google_contacts(g_contact):
 	Syncs Contacts from Google Contacts.
 	https://developers.google.com/people/api/rest/v1/people.connections/list
 	"""
+	# //// Neoffice — loaded here (see the top of this file)
+	from googleapiclient.errors import HttpError
+
 	google_contacts, account = get_google_contacts_object(g_contact)
 
 	if not account.pull_from_google_contacts:
@@ -203,6 +207,9 @@ def insert_contacts_to_google_contacts(doc, method=None):
 	Syncs Contacts from Google Contacts.
 	https://developers.google.com/people/api/rest/v1/people/createContact
 	"""
+	# //// Neoffice — loaded here (see the top of this file)
+	from googleapiclient.errors import HttpError
+
 	if (
 		not frappe.db.exists("Google Contacts", {"name": doc.google_contacts})
 		or doc.pulled_from_google_contacts
@@ -242,6 +249,9 @@ def update_contacts_to_google_contacts(doc, method=None):
 	Syncs Contacts from Google Contacts.
 	https://developers.google.com/people/api/rest/v1/people/updateContact
 	"""
+	# //// Neoffice — loaded here (see the top of this file)
+	from googleapiclient.errors import HttpError
+
 	# Workaround to avoid triggering updation when Event is being inserted since
 	# creation and modified are same when inserting doc
 	if (
