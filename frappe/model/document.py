@@ -4075,7 +4075,12 @@ def get_cached_doc(*args: Any, **kwargs: Any) -> "Document":
 
 
 def _set_document_in_cache(key: str, doc: "Document") -> None:
-	frappe.cache.set_value(key, doc, expires_in_sec=3600)
+	# //// Neoffice — upstream writes the document for every process, whatever the age of the transaction that read it: a
+	# //// request begun before a save put the old document back after the save had emptied the cache, and the site was
+	# //// served the old setting until the next save. See frappe/utils/document_cache.py.
+	from frappe.utils.document_cache import share_document
+
+	share_document(key, doc, expires_in_sec=3600)
 
 
 def can_cache_doc(args) -> str | None:
@@ -4102,13 +4107,20 @@ def get_document_cache_key(doctype: str, name: str):
 def clear_document_cache(doctype: str, name: str | None = None) -> None:
 	frappe.db.value_cache.pop(doctype, None)
 
-	def clear_in_redis():
+	# //// Neoffice — the clearing leaves its moment behind, see _set_document_in_cache
+	from frappe.utils.document_cache import mark_cleared, remove_document
+
+	def clear_in_redis(being_changed=False):
 		if name is not None:
-			frappe.cache.delete_value(get_document_cache_key(doctype, name))
+			# //// Neoffice — upstream: `cache.delete_value(…)`, which leaves no mark
+			remove_document(get_document_cache_key(doctype, name), being_changed)
 		else:
+			# //// Neoffice — the mark first, then the keys
+			mark_cleared(get_document_cache_key(doctype, ""), being_changed)
 			frappe.cache.delete_keys(get_document_cache_key(doctype, ""))
 
-	clear_in_redis()
+	# //// Neoffice — not committed yet: this transaction does not share the document it is changing either
+	clear_in_redis(being_changed=True)
 	if hasattr(frappe.db, "after_commit"):
 		frappe.db.after_commit.add(clear_in_redis)
 		frappe.db.after_rollback.add(clear_in_redis)

@@ -645,7 +645,23 @@ class ClientCache:
 		if not name:
 			name = doctype  # singles
 		key = frappe.get_document_cache_key(doctype, name)
-		return self.get_value(key, generator=lambda: frappe.get_doc(doctype, name))
+		# //// Neoffice — upstream: `return self.get_value(key, generator=lambda: frappe.get_doc(doctype, name))`, which
+		# //// writes what the transaction loaded for every process, however old it is (frappe/utils/document_cache.py).
+		# //// A document that may not be shared stays with the transaction (`value_cache`, emptied when it ends).
+		from frappe.utils.document_cache import share_document
+
+		if (doc := self.get_value(key)) is not None:
+			return doc
+
+		own_documents = frappe.db.value_cache[doctype]["own_documents"]
+		if (doc := own_documents.get(name)) is None:
+			doc = frappe.get_doc(doctype, name)
+			# with the connection Redis tracks: it does not tell this process of the changes it makes itself
+			if share_document(key, doc, cache=self.redis):
+				self.get_value(key)  # read back: Redis tells of the next change only for a key that was read
+			else:
+				own_documents[name] = doc
+		return doc
 
 	def ensure_max_size(self):
 		if len(self.cache) >= self.maxsize:
