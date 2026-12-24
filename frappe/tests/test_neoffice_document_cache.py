@@ -171,6 +171,28 @@ class TestDocumentCacheAcrossWorkers(FrappeTestCase):
 
 		self.assertEqual(self.seen_by_a_new_request("ToDo", self.todo, "description"), "old")
 
+	def test_a_doctype_cleared_as_a_whole_is_read_again_by_the_request_that_changes_it(self):
+		"""A Single may clear itself by its doctype alone: what the request kept for itself goes with the rest."""
+		writer = self.worker()
+		self.begin_reading(writer)
+		with self.acting(writer):
+			frappe.db.set_single_value(SINGLE, FIELD, "first")
+			self.assertEqual(frappe.get_cached_doc(SINGLE).get(FIELD), "first")
+
+			frappe.db.sql(
+				"update `tabSingles` set value='second' where doctype=%s and field=%s", (SINGLE, FIELD)
+			)
+			frappe.clear_document_cache(SINGLE)
+			self.assertEqual(frappe.get_cached_doc(SINGLE).get(FIELD), "second")
+
+			frappe.db.sql(
+				"update `tabSingles` set value='third' where doctype=%s and field=%s", (SINGLE, FIELD)
+			)
+			frappe.clear_cache(doctype=SINGLE)
+			self.assertEqual(frappe.get_cached_doc(SINGLE).get(FIELD), "third")
+
+		self.assertEqual(self.seen_by_a_new_request(SINGLE, SINGLE, FIELD), "old")
+
 	def test_the_early_request_reads_the_document_once(self):
 		early, merchant = self.worker(), self.worker()
 		self.begin_reading(early)
@@ -211,7 +233,11 @@ class TestDocumentCacheAcrossWorkers(FrappeTestCase):
 
 		self.assertFalse(self.in_redis("ToDo", self.todo))
 
-	@skipUnless(hasattr(frappe, "client_cache"), "Frappe 16 only: the documents kept by the process")
+	# `get_doc` and not the object alone: an app may lend Frappe 15 a `client_cache` of its own
+	@skipUnless(
+		hasattr(getattr(frappe, "client_cache", None), "get_doc"),
+		"Frappe 16 only: the documents kept by the process",
+	)
 	def test_the_documents_kept_by_the_process_follow_the_same_rule(self):
 		early, merchant = self.worker(), self.worker()
 		self.begin_reading(early)

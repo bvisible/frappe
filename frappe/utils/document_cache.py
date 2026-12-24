@@ -65,7 +65,16 @@ def mark_cleared(prefix: str, being_changed: bool = False) -> None:
 	:param being_changed: The current transaction is changing them, and has not committed. It does not share them either:
 	        nobody else may see them yet, and nobody would remove them if its process were killed.
 	"""
+	_forget_own(prefix)
 	_mark_and_remove(being_changed, _mark(prefix))
+
+
+def _forget_own(prefix: str) -> None:
+	"""Remove what this request kept for itself: `delete_keys`, which the caller runs next, finds the keys in Redis, and
+	a document that was not shared is not there. The request went on with the document as it was before its own save."""
+	begins = frappe.cache.make_key(prefix)
+	for key in [key for key in frappe.local.cache if isinstance(key, bytes) and key.startswith(begins)]:
+		del frappe.local.cache[key]
 
 
 def remove_document(key: str, being_changed: bool = False) -> None:
