@@ -517,7 +517,9 @@ def handle_exception(e):
 		).render()
 
 	elif http_status_code == 429:
-		response = frappe.rate_limiter.respond()
+		# //// Neoffice — `respond()` alone answers None unless the site-wide limiter refused the request, and a request
+		# //// without a response is « Internal Server Error »: every other 429 gets a page (frappe/rate_limiter.py)
+		response = frappe.rate_limiter.respond() or frappe.rate_limiter.too_many_requests_page()
 
 	else:
 		response = ErrorPage(

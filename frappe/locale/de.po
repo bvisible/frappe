@@ -44973,3 +44973,7 @@ msgstr "Es ist kein Speicherplatz mehr frei, um diese Datei zu speichern. Lösch
 #: frappe/core/doctype/file/storage_full.py
 msgid "Storage full"
 msgstr "Speicher voll"
+
+#: frappe/rate_limiter.py
+msgid "Too many requests were made in a short time, by you or by someone on the same network. Please try again {0}."
+msgstr "Zu viele Anfragen in kurzer Zeit, von Ihnen oder jemandem im selben Netzwerk. Bitte versuchen Sie es {0} erneut."

@@ -50219,3 +50219,7 @@ msgstr "{0}.{1} : {2} est hors de la plage de {3} (ligne {4})"
 #, python-brace-format
 msgid "{0}: {1} values {2} and {3} are equal under MariaDB's case- and accent-insensitive collation"
 msgstr "{0} : les valeurs {2} et {3} de {1} sont égales avec le classement MariaDB insensible à la casse et aux accents"
+
+#: frappe/rate_limiter.py
+msgid "Too many requests were made in a short time, by you or by someone on the same network. Please try again {0}."
+msgstr "Trop de demandes en peu de temps, par vous ou par quelqu'un sur le même réseau. Réessayez {0}."
