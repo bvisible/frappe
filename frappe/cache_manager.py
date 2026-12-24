@@ -167,7 +167,11 @@ def _clear_doctype_cache_from_redis(doctype: str | None = None):
 		# clear all
 		for name in doctype_cache_keys:
 			frappe.cache.delete_value(name)
-		frappe.cache.delete_keys("document_cache::")
+		# //// Neoffice — see frappe._set_document_in_cache
+		from frappe.utils.document_cache import ALL_DOCUMENTS, mark_cleared
+
+		mark_cleared(ALL_DOCUMENTS)
+		frappe.cache.delete_keys(ALL_DOCUMENTS)
 
 
 def clear_controller_cache(doctype=None):

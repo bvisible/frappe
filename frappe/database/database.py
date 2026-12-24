@@ -91,6 +91,9 @@ class Database:
 
 		self.transaction_writes = 0
 		self.auto_commit_on_many_writes = 0
+		# //// Neoffice — never later than the state of the database this transaction reads: what it loads is shared with
+		# //// the other processes only if no save came after (frappe/utils/document_cache.py)
+		self.transaction_started_at = None
 
 		self.value_cache = {}
 		self.logger = frappe.logger("database")
@@ -109,6 +112,7 @@ class Database:
 
 	def connect(self):
 		"""Connects to a database as set in `site_config.json`."""
+		self.transaction_started_at = time()  # //// Neoffice — see __init__
 		self._conn: MariadbConnection | PostgresConnection = self.get_connection()
 		self._cursor: MariadbCursor | PostgresCursor = self._conn.cursor()
 
@@ -1182,6 +1186,7 @@ class Database:
 	def begin(self, *, read_only=False):
 		read_only = read_only or frappe.flags.read_only
 		mode = "READ ONLY" if read_only else ""
+		self.transaction_started_at = time()  # //// Neoffice — see __init__
 		self.sql(f"START TRANSACTION {mode}")
 
 	def commit(self):

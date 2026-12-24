@@ -1,0 +1,140 @@
+# Copyright (c) 2026, Neoservice and contributors
+# License: MIT. See LICENSE
+# //// Neoffice — added file (no upstream equivalent, develop of 2026-12-24 included): what a process may write in the
+# //// document cache that every process reads. Upstream writes there whatever it has just loaded. A request begun before a
+# //// save still reads the database as it was (REPEATABLE READ); when it asked for the document after the save had emptied
+# //// the cache, it put the old one back, and the whole site was served the old setting until the next save or clear-cache
+# //// (4 saves out of 8 on a loaded instance). To remove if upstream comes to refuse such a write itself.
+"""Which documents a transaction may share with the other processes of the site.
+
+Removing a document from the cache leaves a mark in Redis: the moment from which a transaction must have begun to see the
+document as it is now. A transaction that began before keeps what it loaded for itself: it may be a state of the database
+that is gone. The mark is read and the document written in one step inside Redis, so that a save that lands between the two
+is never missed.
+
+Reading a cached document does not come through here, and costs what it always did.
+"""
+
+import hashlib
+import pickle
+import time
+
+import redis
+
+import frappe
+
+ALL_DOCUMENTS = "document_cache::"
+
+# A transaction older than this shares nothing: the mark it should have met may be gone. It is the time a request or a job
+# of the default queue has, so only the long jobs are concerned, and they keep what they read for themselves.
+SHARED_WITHIN = 300
+MARK_LIFETIME = SHARED_WITHIN + 30
+
+# The mark keeps the latest moment: two saves may leave theirs in the other order.
+MARK_AND_REMOVE = """
+local marked_at = redis.call('GET', KEYS[1])
+if not marked_at or tonumber(marked_at) < tonumber(ARGV[1]) then
+	redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
+end
+if KEYS[2] then
+	redis.call('DEL', KEYS[2])
+end
+"""
+
+SHARE_UNLESS_CLEARED = """
+for _, cleared_at in ipairs(redis.call('MGET', KEYS[2], KEYS[3], KEYS[4])) do
+	if cleared_at and tonumber(cleared_at) > tonumber(ARGV[2]) then
+		return 0
+	end
+end
+if ARGV[3] == '' then
+	redis.call('SET', KEYS[1], ARGV[1])
+else
+	redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[3])
+end
+return 1
+"""
+
+
+def mark_cleared(prefix: str, being_changed: bool = False) -> None:
+	"""Say that the documents whose cache key begins with `prefix` are being removed from the cache.
+
+	To call BEFORE removing them: what an early transaction wrote before the mark is then removed, and what it would write
+	after is refused.
+
+	:param being_changed: The current transaction is changing them, and has not committed. It does not share them either:
+	        nobody else may see them yet, and nobody would remove them if its process were killed.
+	"""
+	_mark_and_remove(being_changed, _mark(prefix))
+
+
+def remove_document(key: str, being_changed: bool = False) -> None:
+	"""Remove one document from the cache and leave its mark, in one step. See `mark_cleared`."""
+	redis_key = frappe.cache.make_key(key)
+	frappe.local.cache.pop(redis_key, None)
+	_mark_and_remove(being_changed, _mark(key), redis_key)
+
+
+def _mark_and_remove(being_changed: bool, *keys: bytes) -> None:
+	# Whatever is committed was committed before the current transaction began (a commit begins the next one): a
+	# transaction as young as this one sees it.
+	moment = time.time() if being_changed else _transaction_start()
+	try:
+		frappe.cache.eval(MARK_AND_REMOVE, len(keys), *keys, repr(moment), MARK_LIFETIME)
+	except redis.exceptions.ConnectionError:
+		pass
+
+
+def share_document(key: str, doc, expires_in_sec: int | None = None, cache=None) -> bool:
+	"""Write `doc` in the cache every process reads, or keep it for this request if it may be out of date.
+
+	:param cache: The Redis client to write with, `frappe.cache` if not given.
+
+	Return True if it was shared.
+	"""
+	cache = frappe.cache if cache is None else cache
+	local_key = cache.make_key(key)
+	shared = _write_unless_cleared(cache, key, local_key, doc, expires_in_sec)
+
+	# an expiring value is not kept in frappe.local, see RedisWrapper.set_value
+	if shared and expires_in_sec:
+		frappe.local.cache.pop(local_key, None)
+	else:
+		frappe.local.cache[local_key] = doc
+
+	return shared
+
+
+def _write_unless_cleared(cache, key: str, redis_key: bytes, doc, expires_in_sec: int | None) -> bool:
+	started_at = _transaction_start()
+	if time.time() - started_at > SHARED_WITHIN:
+		return False
+
+	doctype_prefix = key[: key.index("::", len(ALL_DOCUMENTS)) + 2]
+	try:
+		return bool(
+			cache.eval(
+				SHARE_UNLESS_CLEARED,
+				4,
+				redis_key,
+				_mark(key),
+				_mark(doctype_prefix),
+				_mark(ALL_DOCUMENTS),
+				pickle.dumps(doc, protocol=pickle.HIGHEST_PROTOCOL),
+				repr(started_at),
+				expires_in_sec or "",
+			)
+		)
+	except redis.exceptions.ConnectionError:
+		return False
+
+
+def _transaction_start() -> float:
+	# None: no connection was opened, so nothing was read from the database
+	return getattr(getattr(frappe.local, "db", None), "transaction_started_at", None) or time.time()
+
+
+def _mark(prefix: str) -> bytes:
+	# hashed, so that no wildcard on a doctype's name (`*Item*`, clear_doctype_cache) removes a mark with the documents
+	digest = hashlib.sha1(prefix.encode(), usedforsecurity=False).hexdigest()
+	return frappe.cache.make_key(f"documents_cleared_at::{digest}")

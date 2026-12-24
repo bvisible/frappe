@@ -1229,6 +1229,11 @@ def clear_cache(user: str | None = None, doctype: str | None = None):
 	elif user:
 		frappe.cache_manager.clear_user_cache(user)
 	else:  # everything
+		# //// Neoffice — see _set_document_in_cache: the documents removed here must not come back from a request begun
+		# //// before. The marks themselves are among the `persistent_cache_keys`.
+		from frappe.utils.document_cache import ALL_DOCUMENTS, mark_cleared
+
+		mark_cleared(ALL_DOCUMENTS)
 		# Delete ALL keys associated with this site.
 		keys_to_delete = set(frappe.cache.get_keys(""))
 		for key in frappe.get_hooks("persistent_cache_keys"):
@@ -1439,7 +1444,12 @@ def get_cached_doc(*args, **kwargs) -> "Document":
 
 
 def _set_document_in_cache(key: str, doc: "Document") -> None:
-	cache.set_value(key, doc)
+	# //// Neoffice — upstream writes the document for every process, whatever the age of the transaction that read it: a
+	# //// request begun before a save put the old document back after the save had emptied the cache, and the site was
+	# //// served the old setting until the next save. See frappe/utils/document_cache.py.
+	from frappe.utils.document_cache import share_document
+
+	share_document(key, doc)
 
 
 def can_cache_doc(args) -> str | None:
@@ -1464,13 +1474,20 @@ def get_document_cache_key(doctype: str, name: str):
 
 
 def clear_document_cache(doctype: str, name: str | None = None) -> None:
-	def clear_in_redis():
+	# //// Neoffice — the clearing leaves its moment behind, see _set_document_in_cache
+	from frappe.utils.document_cache import mark_cleared, remove_document
+
+	def clear_in_redis(being_changed=False):
 		if name is not None:
-			cache.delete_value(get_document_cache_key(doctype, name))
+			# //// Neoffice — upstream: `cache.delete_value(…)`, which leaves no mark
+			remove_document(get_document_cache_key(doctype, name), being_changed)
 		else:
+			# //// Neoffice — the mark first, then the keys
+			mark_cleared(get_document_cache_key(doctype, ""), being_changed)
 			cache.delete_keys(get_document_cache_key(doctype, ""))
 
-	clear_in_redis()
+	# //// Neoffice — not committed yet: this transaction does not share the document it is changing either
+	clear_in_redis(being_changed=True)
 	if hasattr(db, "after_commit"):
 		db.after_commit.add(clear_in_redis)
 		db.after_rollback.add(clear_in_redis)
