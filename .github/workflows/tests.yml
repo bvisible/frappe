@@ -122,7 +122,9 @@ jobs:
                   continue
               rows = src.splitlines()
               # frappe/test_runner.py matches the glob and is the RUNNER, not a suite.
-              if not re.search(r"^class [A-Za-z_]*\(.*TestCase", src, re.M):
+              # //// Neoffice — \w, digits included: [A-Za-z_] skipped a file whose classes all carry one, and the five
+              # //// classes of storage/tests/test_s3_driver.py (TestS3…) were never picked, without a word.
+              if not re.search(r"^class \w*\(.*TestCase", src, re.M):
                   continue
               diff = subprocess.run(
                   ["git", "diff", "-U0", f"{BASE}...HEAD", "--", f],
@@ -413,7 +415,7 @@ jobs:
             # and the database's threads, and two TIMEOUTs in a row stop the run.
             timeouts_in_a_row=0
             while read -r f; do
-              grep -qE '^class [A-Za-z_]*\(.*TestCase' "apps/frappe/$f" || continue
+              grep -qE '^class [A-Za-z0-9_]*\(.*TestCase' "apps/frappe/$f" || continue
               mod="${f%.py}"; mod="${mod//\//.}"; dir="${f%/*}"; doctype=""
               # --doctype imports test_<doctype>.py and nothing else: it ran test_data_import three
               # times in place of test_importer and test_exporter, and died on Data Export, whose
