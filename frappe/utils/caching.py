@@ -3,11 +3,14 @@
 
 import datetime
 import json
+import pickle  # //// Neoffice — redis_cache reads a None again, below
 from collections import defaultdict
 from collections.abc import Callable
+from contextlib import suppress  # //// Neoffice — the same
 from functools import wraps
 
 import pytz
+import redis  # //// Neoffice — the same
 
 import frappe
 
@@ -154,7 +157,18 @@ def redis_cache(ttl: int | None = 3600, user: str | bool | None = None, shared: 
 		def redis_cache_wrapper(*args, **kwargs):
 			func_call_key = func_key + "::" + str(__generate_request_cache_key(args, kwargs))
 			if frappe.cache.exists(func_call_key, user=user, shared=shared):
-				return frappe.cache.get_value(func_call_key, user=user, shared=shared)
+				# //// Neoffice — upstream: `return frappe.cache.get_value(…)`. Another process may drop the key right
+				# //// after `exists` (clear_cache, the end of its ttl): the caller then got None instead of the value,
+				# //// and any page of a website answered 500 (get_dynamic_web_pages). A None is read once more, as
+				# //// Redis holds it: the pickle of a cached None, or nothing, which is a miss. Upstream 16 (f4667abc5d)
+				# //// reads before `exists`, from the request's own copy first: an expired key would be served here.
+				cached_val = frappe.cache.get_value(func_call_key, user=user, shared=shared)
+				if cached_val is not None:
+					return cached_val
+				with suppress(redis.exceptions.ConnectionError):
+					stored = frappe.cache.get(frappe.cache.make_key(func_call_key, user, shared))
+					if stored is not None:
+						return pickle.loads(stored)
 			val = func(*args, **kwargs)
 			ttl = getattr(func, "ttl", 3600)
 			frappe.cache.set_value(func_call_key, val, expires_in_sec=ttl, user=user, shared=shared)

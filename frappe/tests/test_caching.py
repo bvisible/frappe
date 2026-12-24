@@ -1,5 +1,7 @@
 import time
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch  # //// Neoffice — `patch` and `redis`: our tests of redis_cache
+
+import redis
 
 import frappe
 from frappe.tests.test_api import FrappeAPITestCase
@@ -211,6 +213,58 @@ class TestRedisCache(FrappeAPITestCase):
 		with self.set_user("Mathematician"):
 			self.assertEqual(calculate_area(1), PI)
 			self.assertEqual(function_call_count, 2)
+
+	# //// Neoffice — added test: a key that another process drops between `exists` and the read is a miss
+	def test_a_key_dropped_after_exists_is_computed_again(self):
+		function_call_count = 0
+
+		@redis_cache(ttl=CACHE_TTL)
+		def calculate_area(radius: float) -> float:
+			nonlocal function_call_count
+			function_call_count += 1
+			return 3.14 * radius**2
+
+		self.addCleanup(calculate_area.clear_cache)
+		self.assertEqual(calculate_area(10), 314)
+		self.assertEqual(function_call_count, 1)
+
+		# what the race leaves: `exists` has seen the key, the read finds nothing
+		calculate_area.clear_cache()
+		with patch.object(frappe.cache, "exists", return_value=1):
+			self.assertEqual(calculate_area(10), 314)
+		self.assertEqual(function_call_count, 2)
+
+		# the miss is not remembered by the request: the value just stored is served
+		self.assertEqual(calculate_area(10), 314)
+		self.assertEqual(function_call_count, 2)
+
+	# //// Neoffice — added test: the same when it is Redis that goes away in between
+	def test_redis_lost_after_exists_is_computed_again(self):
+		@redis_cache(ttl=CACHE_TTL)
+		def calculate_area(radius: float) -> float:
+			return 3.14 * radius**2
+
+		self.addCleanup(calculate_area.clear_cache)
+		with (
+			patch.object(frappe.cache, "exists", return_value=1),
+			patch.object(frappe.cache, "get", side_effect=redis.exceptions.ConnectionError),
+		):
+			self.assertEqual(calculate_area(10), 314)
+
+	# //// Neoffice — added test: a function that answers None is still cached, for the site and for one user
+	def test_a_cached_none_is_not_computed_again(self):
+		for user in (None, True):
+			with self.subTest(user=user):
+				function_call_count = 0
+
+				@redis_cache(ttl=CACHE_TTL, user=user)
+				def find_nothing(radius: float) -> None:
+					nonlocal function_call_count
+					function_call_count += 1
+
+				for _ in range(3):
+					self.assertIsNone(find_nothing(10))
+				self.assertEqual(function_call_count, 1)
 
 
 class TestDocumentCache(FrappeAPITestCase):
