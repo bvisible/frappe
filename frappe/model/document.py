@@ -169,16 +169,26 @@ def import_controller(doctype):
 	return _update_computed_ct_props(class_, doctype)
 
 
+# //// Neoffice — added class: the property _update_computed_ct_props puts on a controller, told from the one the class had.
+# Upstream marks the class once (`_computed_ct_props_updated`). A controller class is shared by all the sites a process serves:
+# a site whose database was still on the previous schema (closed, its migrate running) marked `User` with nothing wrapped, and
+# /desk then answered 500 at every other site of that process, until it was replaced ('dict' object has no attribute 'as_dict':
+# User.active_sessions, a computed table born in 16; 24.12.2026). Each field is now looked at by itself, for each site.
+class _ComputedTable(property):
+	pass
+
+
 def _update_computed_ct_props(class_, doctype):
-	if doctype in DOCTYPES_FOR_DOCTYPE or getattr(class_, "_computed_ct_props_updated", False):
+	# //// Neoffice — upstream also returns here for a class another site marked
+	if doctype in DOCTYPES_FOR_DOCTYPE:
 		return class_
 
 	meta = frappe.get_meta(doctype)
 	for df in meta.get_table_fields(include_computed=True):
-		if df.is_virtual:
+		# //// Neoffice — upstream: `if df.is_virtual`, then the mark on the class, see _ComputedTable above.
+		if df.is_virtual and not isinstance(getattr(class_, df.fieldname, None), _ComputedTable):
 			_update_computed_ct_prop(class_, df)
 
-	class_._computed_ct_props_updated = True
 	return class_
 
 
@@ -202,7 +212,7 @@ def _update_computed_ct_prop(class_, df):
 		self.set(fieldname, value)
 		return self.__dict__[fieldname]
 
-	setattr(class_, fieldname, property(computed_ct_prop))
+	setattr(class_, fieldname, _ComputedTable(computed_ct_prop))  # //// Neoffice — was a plain property
 
 
 def _get_extended_class(base_class, doctype):

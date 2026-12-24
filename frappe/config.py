@@ -30,6 +30,7 @@ def get_site_config(
 			os.path.join(sites_path, "common_site_config.json"),
 			site_path and os.path.join(site_path, "site_config.json"),
 		)
+		_forget_controllers_of_a_rewritten_site(stamp)  # //// Neoffice — see below
 		return _cached_get_site_config(sites_path, site_path, stamp).copy()
 	else:
 		return _get_site_config(sites_path, site_path)
@@ -180,6 +181,23 @@ def _stamp_of(*paths: str | None) -> tuple:
 			stat = None
 		stamp.append(stat and (stat.st_mtime_ns, stat.st_size, stat.st_ino))
 	return tuple(stamp)
+
+
+# //// Neoffice — added function: a process that served a site while it was closed (its page of maintenance asks for the
+# controller of User) keeps what it learnt of its doctypes, read in a database whose migrate had not run. On a server where
+# only one site migrates, the others' processes are not restarted. The maintenance is lifted by writing the configuration:
+# the controllers of the site are asked again from there on. Upstream restarts the bench after every migrate.
+_stamp_served: dict[str, tuple] = {}
+
+
+def _forget_controllers_of_a_rewritten_site(stamp: tuple) -> None:
+	site = getattr(frappe.local, "site", None)
+	if not site or _stamp_served.get(site) == stamp:
+		return
+	if site in _stamp_served:
+		frappe.controllers.pop(site, None)
+		frappe.lazy_controllers.pop(site, None)
+	_stamp_served[site] = stamp
 
 
 def _site_config_as_stamped(sites_path: str, site_path: str | None, stamp: tuple) -> _dict[str, Any]:
