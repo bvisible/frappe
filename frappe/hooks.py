@@ -708,6 +708,9 @@ persistent_cache_keys = [
 	"monitor-transactions",
 	"rate-limit-counter-*",
 	"rl:*",
+	# //// Neoffice — the moments at which documents left the cache (frappe/utils/document_cache.py): they live 330 s, and
+	# //// a clear_cache that removed them would let a request begun before a save put the old document back.
+	"documents_cleared_at::*",
 	# //// Neoffice — frappe.passwordless keeps its live codes, link tokens, mailbox proofs and the counters
 	# //// that limit them under this prefix (neoffice-maintenance#2192). Without it every `bench clear-cache` (each
 	# //// update, deploy and migrate runs one) deleted them: a person who had just been mailed a code was told it

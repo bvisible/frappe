@@ -123,6 +123,9 @@ class Database:
 
 		self.transaction_writes = 0
 		self.auto_commit_on_many_writes = 0
+		# //// Neoffice — never later than the state of the database this transaction reads: what it loads is shared with
+		# //// the other processes only if no save came after (frappe/utils/document_cache.py)
+		self.transaction_started_at = None
 
 		self.value_cache = recursive_defaultdict()
 		self.logger = frappe.logger("database")
@@ -148,6 +151,7 @@ class Database:
 
 	def connect(self):
 		"""Connects to a database as set in `site_config.json`."""
+		self.transaction_started_at = time()  # //// Neoffice — see __init__
 		self._conn: MySQLdbConnection | MariadbConnection | PostgresConnection | SQLiteConnection = (
 			self.get_connection()
 		)
@@ -1188,6 +1192,7 @@ class Database:
 	def begin(self, *, read_only=False):
 		read_only = read_only or frappe.flags.read_only or self.in_read_only_transaction
 		mode = "READ ONLY" if read_only else ""
+		self.transaction_started_at = time()  # //// Neoffice — see __init__
 		self.sql(f"START TRANSACTION {mode}")
 
 	@contextmanager
@@ -1251,6 +1256,8 @@ class Database:
 		undo it, so raising here would only destroy the response of a request whose database
 		work is already finished.
 		"""
+		# //// Neoffice — see __init__: a chained transaction, and SQLite's, begin without `begin()` above
+		self.transaction_started_at = time()
 		while len(callbacks):
 			try:
 				# the failing callback is already off the queue, so this resumes at the next one
