@@ -25,7 +25,12 @@ def get_site_config(
 	site_path = site_path or getattr(frappe.local, "site_path", None)
 
 	if cached:
-		return _cached_get_site_config(sites_path, site_path).copy()
+		# //// Neoffice — the stamp of the two files, see _stamp_of below.
+		stamp = _stamp_of(
+			os.path.join(sites_path, "common_site_config.json"),
+			site_path and os.path.join(site_path, "site_config.json"),
+		)
+		return _cached_get_site_config(sites_path, site_path, stamp).copy()
 	else:
 		return _get_site_config(sites_path, site_path)
 
@@ -111,7 +116,9 @@ def get_common_site_config(sites_path: str | None = None, cached=False) -> _dict
 	"""
 	sites_path = sites_path or getattr(frappe.local, "sites_path", ".")
 	if cached:
-		return _cached_get_common_site_config(sites_path).copy()
+		# //// Neoffice — the stamp of the file, see _stamp_of below.
+		stamp = _stamp_of(os.path.join(sites_path, "common_site_config.json"))
+		return _cached_get_common_site_config(sites_path, stamp).copy()
 	else:
 		return _get_common_site_config(sites_path)
 
@@ -158,10 +165,36 @@ def _read_config_json(path: str, label: str) -> dict[str, Any]:
 		raise
 
 
+# //// Neoffice — added functions: a configuration that was written is read again by the very next request.
+# Upstream keeps it 60 s in each process of gunicorn and forgets it only in the process that wrote it, so what another
+# process writes (the bench command) is learnt at a different second by each. A site just opened answered 200 from one
+# process and 503 from the next: on a shared server its climb to Frappe 16 was judged failed and undone (24.12.2026). A
+# site just closed (maintenance_mode) still took writes for up to 60 s, while its database was being saved. What tells
+# the two files apart from what was read (time, size, inode) is now a part of the key: one stat for each file and request.
+def _stamp_of(*paths: str | None) -> tuple:
+	stamp = []
+	for path in paths:
+		try:
+			stat = os.stat(path) if path else None
+		except OSError:
+			stat = None
+		stamp.append(stat and (stat.st_mtime_ns, stat.st_size, stat.st_ino))
+	return tuple(stamp)
+
+
+def _site_config_as_stamped(sites_path: str, site_path: str | None, stamp: tuple) -> _dict[str, Any]:
+	return _get_site_config(sites_path, site_path)
+
+
+def _common_site_config_as_stamped(sites_path: str, stamp: tuple) -> _dict[str, Any]:
+	return _get_common_site_config(sites_path)
+
+
 # These variants cache the values in *memory* for repeat access, use it in web requests or anywhere
 # else it helps to avoid recurring accesses in *long-lived* processes.
-_cached_get_site_config = site_cache(ttl=60, maxsize=16)(_get_site_config)
-_cached_get_common_site_config = site_cache(ttl=60, maxsize=16)(_get_common_site_config)
+# //// Neoffice — upstream caches the two readers themselves, without the stamp.
+_cached_get_site_config = site_cache(ttl=60, maxsize=16)(_site_config_as_stamped)
+_cached_get_common_site_config = site_cache(ttl=60, maxsize=16)(_common_site_config_as_stamped)
 
 
 def clear_site_config_cache():
