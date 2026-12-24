@@ -29082,7 +29082,7 @@ msgstr "Troppi documenti"
 
 #: frappe/rate_limiter.py:102
 msgid "Too Many Requests"
-msgstr ""
+msgstr "Troppe richieste"
 
 #: frappe/database/database.py:446
 msgid "Too many changes to database in single action."
@@ -35582,3 +35582,7 @@ msgstr "Non c'è più spazio per salvare questo file. Elimini i file che non ser
 #: frappe/core/doctype/file/storage_full.py
 msgid "Storage full"
 msgstr "Spazio di archiviazione pieno"
+
+#: frappe/rate_limiter.py
+msgid "Too many requests were made in a short time, by you or by someone on the same network. Please try again {0}."
+msgstr "Troppe richieste in poco tempo, da Lei o da qualcuno sulla stessa rete. Riprovi {0}."

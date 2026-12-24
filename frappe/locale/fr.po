@@ -37460,3 +37460,7 @@ msgstr "Il n'y a plus de place pour enregistrer ce fichier. Supprimez les fichie
 #: frappe/core/doctype/file/storage_full.py
 msgid "Storage full"
 msgstr "Espace de stockage plein"
+
+#: frappe/rate_limiter.py
+msgid "Too many requests were made in a short time, by you or by someone on the same network. Please try again {0}."
+msgstr "Trop de demandes en peu de temps, par vous ou par quelqu'un sur le même réseau. Réessayez {0}."

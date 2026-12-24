@@ -3,6 +3,9 @@
 
 import time
 from collections.abc import Callable
+
+# //// Neoffice — for `wait_in_words` below
+from datetime import timedelta
 from functools import wraps
 
 import pytz
@@ -28,6 +31,53 @@ def update():
 def respond():
 	if hasattr(frappe.local, "rate_limiter"):
 		return frappe.local.rate_limiter.respond()
+
+
+# //// Neoffice — added (`too_many_requests_page`, `seconds_to_wait`, `wait_in_words`). `respond()` above only speaks for
+# //// the site-wide limiter (`rate_limit` in the site config). A method past the limit of its own `@rate_limit`, or an app
+# //// that raises TooManyRequestsError, got None from it: `handle_exception` answered nothing and the browser read
+# //// « Internal Server Error » (500, « 'NoneType' object is not callable ») where the person only had to wait. Upstream
+# //// answers a page since develop edf814e4e1, « Please try again later. », and has not taken it to 15 nor 16; ours also
+# //// says when. Same text on version-15 and version-16. When upstream's page reaches the branch we merge, keep ours in
+# //// its place as long as theirs does not say when.
+def too_many_requests_page() -> Response:
+	"""The page a person reads past a limit: what happened, and when to come back."""
+	from frappe.website.serve import get_response
+
+	if wait := seconds_to_wait():
+		message = _(
+			"Too many requests were made in a short time, by you or by someone on the same network. Please try again {0}."
+		).format(wait_in_words(wait))
+	else:
+		message = _("Too many requests. Please try again later.")
+
+	frappe.respond_as_web_page(_("Too Many Requests"), message, http_status_code=429, indicator_color="red")
+	response = get_response("message", http_status_code=429)
+	if wait:
+		response.headers["Retry-After"] = str(wait)
+	return response
+
+
+def seconds_to_wait() -> int:
+	"""How long the limit that refused this request still lasts, 0 when who refused it did not say. Frappe 16 says it in the
+	Retry-After of `frappe.local.response_headers`, which Frappe 15 does not have: there `rate_limit` leaves it beside."""
+	headers = getattr(frappe.local, "response_headers", None) or {}
+	return cint(headers.get("Retry-After")) or cint(getattr(frappe.local, "retry_after", 0))
+
+
+def wait_in_words(seconds: int) -> str:
+	"""« in 43 minutes » in the reader's language. Rounded up: a page that says 43 must not refuse again at 43."""
+	from babel import UnknownLocaleError
+	from babel.dates import format_timedelta
+
+	# the unit babel says it in: hours from two hours on, days from two days on
+	unit = next((unit for unit in (24 * 60 * 60, 60 * 60) if seconds >= 2 * unit), 60)
+	delta = timedelta(seconds=-(-seconds // unit) * unit)
+	words = {"granularity": "minute", "threshold": 2, "add_direction": True}
+	try:
+		return format_timedelta(delta, locale=(frappe.local.lang or "en").replace("-", "_"), **words)
+	except (UnknownLocaleError, ValueError):
+		return format_timedelta(delta, locale="en", **words)
 
 
 class RateLimiter:
@@ -157,6 +207,8 @@ def rate_limit(
 			frappe.cache.set(cache_key, 0, ex=seconds, nx=True)  # nosemgrep: frappe-cache-breaks-multitenancy
 			value = frappe.cache.incrby(cache_key, 1)
 			if value > _limit:
+				# //// Neoffice — for the page (see `too_many_requests_page`); Frappe 16 puts it in `response_headers`
+				frappe.local.retry_after = max(frappe.cache.ttl(cache_key), 1)
 				frappe.throw(
 					_("You hit the rate limit because of too many requests. Please try after sometime."),
 					frappe.RateLimitExceededError,
