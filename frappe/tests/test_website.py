@@ -143,7 +143,12 @@ class TestWebsite(FrappeTestCase):
 		self.assertNotIn("<symbol", html, "320 kB of sprites printed inline in every page")
 		self.assertIn("frappe/icons/timeless/icons.svg", html)
 		self.assertIn('id="all-symbols"', html)
-		self.assertRegex(html, r'"\?v=[^"]+"', "the build names the address: a new build, a new sprite")
+		# //// Neoffice — 15 writes the build in the address; 16 writes it in window._version_number, which the address reads
+		self.assertRegex(
+			html,
+			r'"\?v=[^"]+"|window\._version_number = "[^"]+"(?s:.*)icons\.svg\?v=\$\{window\._version_number\}',
+			"the build names the address: a new build, a new sprite",
+		)
 
 	def test_login(self):
 		set_request(method="GET", path="/login")

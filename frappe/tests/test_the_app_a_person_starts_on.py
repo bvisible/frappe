@@ -19,18 +19,16 @@ MENU = [{"name": "selling", "route": "/app/selling"}, {"name": "accounting", "ro
 
 class TestTheAppAPersonStartsOn(FrappeTestCase):
 	def starts_on(self, default_app, screen, installed=("frappe", "crm"), in_the_menu=False, hidden=()):
-		real_hooks, real_value, real_exists = frappe.get_hooks, frappe.db.get_value, frappe.db.exists
-		real_table = frappe.db.table_exists
+		real_hooks, real_exists, real_table = frappe.get_hooks, frappe.db.exists, frappe.db.table_exists
+		# Written on the account, not patched: 15 reads it in the database, 16 in the cached document
+		user = frappe.session.user
+		frappe.db.set_value("User", user, "default_app", default_app)
+		self.addCleanup(frappe.db.set_value, "User", user, "default_app", None)
 
 		def hooks(hook=None, *args, **kwargs):
 			if hook == "add_to_apps_screen":
 				return screen
 			return real_hooks(hook, *args, **kwargs)
-
-		def value(*args, **kwargs):
-			if args[:1] == ("User",) and args[2:3] == ("default_app",):
-				return default_app
-			return real_value(*args, **kwargs)
 
 		def exists(*args, **kwargs):
 			if args[:1] == ("App Customization",):
@@ -45,7 +43,6 @@ class TestTheAppAPersonStartsOn(FrappeTestCase):
 			modules["neoffice_theme"] = ModuleType("neoffice_theme")
 		with (
 			patch.object(frappe, "get_hooks", side_effect=hooks),
-			patch.object(frappe.db, "get_value", side_effect=value),
 			patch.object(frappe.db, "exists", side_effect=exists),
 			patch.object(frappe.db, "table_exists", side_effect=table),
 			patch.object(frappe, "get_installed_apps", return_value=list(installed)),
