@@ -99,12 +99,19 @@ def send_user_permissions(bootinfo):
 	bootinfo.user["user_permissions"] = get_user_permissions()
 
 
+# //// Neoffice — the reason on the `def` line is ours (check of the web methods), and the comparison below. To remove with
+# //// Frappe 16, where the web only reaches `get_current_user_permissions`.
 @frappe.whitelist()
-def get_user_permissions(user: str | None = None):
+def get_user_permissions(user: str | None = None):  # permission-check: ok over the web, the caller's own only
 	"""Get all users permissions for the user as a dict of doctype"""
 	# if this is called from client-side,
 	# user can access only his/her user permissions
-	if frappe.request and frappe.local.form_dict.cmd == "get_user_permissions":
+	# //// Neoffice — upstream: `if frappe.request and frappe.local.form_dict.cmd == "get_user_permissions":`. The method is
+	# //// called by its whole path, and /api/v2 sends no command.
+	if frappe.request and "get_user_permissions" in (
+		(frappe.local.form_dict.cmd or "").rpartition(".")[2],
+		(frappe.request.path or "").rstrip("/").replace("/", ".").rpartition(".")[2],
+	):
 		user = frappe.session.user
 
 	if not user:
