@@ -23,6 +23,7 @@ from frappe.model.document import Document
 from frappe.query_builder import DocType, Table
 from frappe.rate_limiter import rate_limit
 from frappe.sessions import clear_sessions
+from frappe.twofactor import should_run_2fa  # //// Neoffice — read by update_password below
 from frappe.utils import (
 	cint,
 	escape_html,
@@ -1023,6 +1024,15 @@ def update_password(
 
 	user_doc.validate_reset_password()
 
+	# //// Neoffice — Frappe 15 signed the person in below whatever brought them here: the link of a forgotten password went
+	# //// past the code of the two-factor authentication. As Frappe 16 does (upstream eba8e9f38a, never carried to 15), the
+	# //// link is used up first, then a person who has a second factor goes by the login page. Drop with the move to 16.
+	frappe.db.set_value("User", user, "last_password_reset_date", today())
+	frappe.db.set_value("User", user, "reset_password_key", "")
+
+	if key and should_run_2fa(user):
+		return "/login"
+
 	# get redirect url from cache
 	redirect_to = frappe.cache.hget("redirect_after_login", user)
 	if redirect_to:
@@ -1031,9 +1041,7 @@ def update_password(
 
 	frappe.local.login_manager.login_as(user)
 
-	frappe.db.set_value("User", user, "last_password_reset_date", today())
-	frappe.db.set_value("User", user, "reset_password_key", "")
-
+	# //// Neoffice — upstream wrote last_password_reset_date and reset_password_key here: moved above, see there
 	if user_doc.user_type == "System User":
 		return get_default_path() or "/app"
 	else:

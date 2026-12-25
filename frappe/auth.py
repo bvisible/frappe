@@ -293,6 +293,15 @@ class LoginManager:
 		user, pwd = get_cached_user_pass()
 		self.authenticate(user=user, pwd=pwd)
 		frappe.clear_cache(user=self.user)
+
+		# //// Neoffice — the code first, the expired password next: upstream's 15 answered with the link that changes the
+		# //// password before it asked for the code. The order is that of Frappe 16 (upstream eba8e9f38a, never carried to
+		# //// 15), which mails the link; it still opens on the screen here. Drop with the move to 16.
+		if should_run_2fa(self.user):
+			authenticate_for_2factor(self.user)
+			if not confirm_otp_token(self):
+				return False
+
 		if self.force_user_to_reset_password():
 			doc = frappe.get_doc("User", self.user)
 			frappe.local.response["redirect_to"] = doc._reset_password(
@@ -301,10 +310,7 @@ class LoginManager:
 			frappe.local.response["message"] = "Password Reset"
 			return False
 
-		if should_run_2fa(self.user):
-			authenticate_for_2factor(self.user)
-			if not confirm_otp_token(self):
-				return False
+		# //// Neoffice — upstream asked for the code here: moved above, see there
 		frappe.form_dict.pop("pwd", None)
 		self.post_login()
 
