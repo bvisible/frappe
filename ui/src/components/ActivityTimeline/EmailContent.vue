@@ -1,8 +1,9 @@
 <template>
+	<!-- //// Neoffice — the frame's name through __(), upstream has it in English -->
 	<iframe
 		ref="iframeRef"
 		:srcdoc="htmlContent"
-		title="Email content"
+		:title="__('Email content')"
 		sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
 		referrerpolicy="no-referrer"
 		class="prose-f email-fade block h-10 w-full"
@@ -13,6 +14,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { applyCssToIframe, bottomFade, stripEmailColors, useDataTheme } from "./utils";
+//// Neoffice — for the name of the frame
+import { translate as __ } from "../../utils/translate";
 
 const props = defineProps<{
 	content: string;

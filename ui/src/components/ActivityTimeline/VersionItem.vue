@@ -12,9 +12,15 @@
 			>
 				<span class="text-ink-gray-5">
 					<span class="font-medium text-ink-gray-8">{{ authorName }}</span>
-					made
-					<span class="font-medium text-ink-gray-8"> {{ changes.length }} changes </span>
-					<span v-if="sessionSpan">over {{ sessionSpan }}</span>
+					<!-- //// Neoffice — upstream glues "made", "N changes" and "over …" in English; the sentence is
+					     translated whole and the count found back in it, as LogItem does for its names -->
+					{{ " " }}
+					<span
+						v-for="(part, i) in summary"
+						:key="i"
+						:class="part.bold && 'font-medium text-ink-gray-8'"
+						>{{ part.text }}</span
+					>
 				</span>
 				<LucideChevronUp v-if="expanded" class="size-3.5" />
 				<LucideChevronDown v-else class="size-3.5" />
@@ -39,11 +45,12 @@
 								change.prefix
 							}}</span>
 							<ValueChange :from="change.from" :to="change.to">
+								<!-- //// Neoffice — the button's name through __() -->
 								<button
 									v-if="hasHistory(change)"
 									type="button"
 									class="text-ink-gray-5 hover:text-ink-gray-7"
-									aria-label="Show field history"
+									:aria-label="__('Show field history')"
 									:aria-expanded="isOpen(change.name)"
 									@click="toggle(change.name)"
 								>
@@ -102,6 +109,9 @@ import ValueChange from "./ValueChange.vue";
 import { timeValue } from "./grouping";
 import TimeAgo from "./TimeAgo.vue";
 import type { FieldChange, VersionChange, VersionItemProps } from "./types";
+//// Neoffice — the summary of a folded session is translated, its count kept in bold
+import { splitBold } from "./utils";
+import { translate as __ } from "../../utils/translate";
 
 const props = defineProps<VersionItemProps>();
 
@@ -127,9 +137,19 @@ const sessionSpan = computed(() => {
 	const span = Math.max(...times) - Math.min(...times);
 	if (span < 60_000) return "";
 	const minutes = Math.round(span / 60_000);
-	if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"}`;
+	//// Neoffice — whole strings through __(): upstream adds an English "s"
+	if (minutes < 60) return minutes === 1 ? __("1 minute") : __("{0} minutes", [minutes]);
 	const hours = Math.round(minutes / 60);
-	return `${hours} hour${hours === 1 ? "" : "s"}`;
+	return hours === 1 ? __("1 hour") : __("{0} hours", [hours]);
+});
+
+//// Neoffice — "made 4 changes over 3 minutes", cut around its count (see the template)
+const summary = computed(() => {
+	const count = __("{0} changes", [changes.value.length]);
+	const span = sessionSpan.value;
+	return splitBold(span ? __("made {0} over {1}", [count, span]) : __("made {0}", [count]), [
+		count,
+	]);
 });
 
 // per-change history panels, keyed by change.name

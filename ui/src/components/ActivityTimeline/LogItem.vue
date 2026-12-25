@@ -13,8 +13,11 @@
 					<span class="font-medium text-ink-gray-8">{{
 						activity?.author?.fullname
 					}}</span>
+					<!-- //// Neoffice — the verb through __(); the spaces around it stay out of the string -->
 					<span>{{
-						activity.data.action === "removed" ? " removed attachment " : " attached "
+						activity.data.action === "removed"
+							? ` ${__("removed attachment")} `
+							: ` ${__("attached")} `
 					}}</span>
 					<!-- no whitespace between lock and name (condensed away), so they never split lines -->
 					<a
@@ -47,6 +50,8 @@ import LucideLock from "~icons/lucide/lock";
 import TimeAgo from "./TimeAgo.vue";
 import type { LogActivity, LogItemProps } from "./types";
 import { splitBold } from "./utils";
+//// Neoffice — the verb of an attachment row is translated
+import { translate as __ } from "../../utils/translate";
 
 defineProps<LogItemProps>();
 

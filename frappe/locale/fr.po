@@ -37549,3 +37549,64 @@ msgstr "Vos autorisations utilisateur exigent le champ {0} dans cet enregistreme
 #, python-brace-format
 msgid "{0} is not a valid IP address or network in CIDR notation, such as {1} or {2}"
 msgstr "{0} n'est pas une adresse IP ni un réseau valide en notation CIDR, comme {1} ou {2}"
+
+#: ui/src/components/Composer/ComposerEditor.vue
+#, python-brace-format
+msgid "\"{0}\" was skipped — file type not allowed."
+msgstr "« {0} » a été ignoré : ce type de fichier n'est pas autorisé."
+
+#: ui/src/components/ActivityTimeline/LogItem.vue
+msgid "attached"
+msgstr "a joint"
+
+#: ui/src/components/Composer/ComposerEditor.vue
+#, python-brace-format
+msgid "Attachment limit reached ({0})."
+msgstr "Limite de pièces jointes atteinte ({0})."
+
+#: ui/src/components/Composer/toolbar/ListGroupButton.vue
+msgid "Bulleted list"
+msgstr "Liste à puces"
+
+#: ui/src/components/Composer/EmailComposer/RecipientSelect.vue
+msgid "Couldn't load recipients."
+msgstr "Impossible de charger les destinataires."
+
+#: ui/src/components/ActivityTimeline/AttachmentChip.vue
+#, python-brace-format
+msgid "Couldn't load this file: {0}"
+msgstr "Impossible de charger ce fichier : {0}"
+
+#: ui/src/components/ActivityTimeline/EmailContent.vue
+msgid "Email content"
+msgstr "Contenu de l'e-mail"
+
+#: ui/src/components/Composer/ComposerEditor.vue
+msgid "Failed to upload the attachment."
+msgstr "Impossible de téléverser la pièce jointe."
+
+#: ui/src/components/ActivityTimeline/VersionItem.vue
+#, python-brace-format
+msgid "made {0}"
+msgstr "a fait {0}"
+
+#: ui/src/components/ActivityTimeline/VersionItem.vue
+#, python-brace-format
+msgid "made {0} over {1}"
+msgstr "a fait {0} en {1}"
+
+#: ui/src/components/ActivityTimeline/ActivityTimeline.vue
+msgid "No activity yet"
+msgstr "Aucune activité pour le moment"
+
+#: ui/src/components/ActivityTimeline/LogItem.vue
+msgid "removed attachment"
+msgstr "a retiré la pièce jointe"
+
+#: ui/src/components/ActivityTimeline/VersionItem.vue
+msgid "Show field history"
+msgstr "Afficher l'historique du champ"
+
+#: ui/src/components/ActivityTimeline/pagination.ts
+msgid "Show previous activity"
+msgstr "Afficher l'activité précédente"

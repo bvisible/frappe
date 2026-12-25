@@ -1,25 +1,29 @@
 <template>
 	<div class="px-3">
-		<Row v-if="showFrom" label="From" :items-center="true">
+		<!-- //// Neoffice — upstream writes the names of these rows in English (From, Subject, To, CC, BCC);
+		     each goes through __(), here and below -->
+		<Row v-if="showFrom" :label="__('From')" :items-center="true">
 			<Select
 				v-model="from"
 				:options="senderOptions"
 				variant="ghost"
 				class="from-select -ml-1 min-w-0"
-				aria-label="From"
+				:aria-label="__('From')"
 			/>
 		</Row>
 
-		<Row v-if="showSubject" label="Subject" :items-center="true">
+		<!-- //// Neoffice — the row's name through __() -->
+		<Row v-if="showSubject" :label="__('Subject')" :items-center="true">
 			<input
 				v-model="subject"
 				type="text"
-				aria-label="Subject"
+				:aria-label="__('Subject')"
 				class="flex-1 border-0 bg-transparent p-0 text-base text-ink-gray-8 focus:ring-0"
 			/>
 		</Row>
 
-		<Row v-if="showTo" label="To">
+		<!-- //// Neoffice — the row's name through __() -->
+		<Row v-if="showTo" :label="__('To')">
 			<RecipientSelect
 				v-model="to"
 				class="flex-1"
@@ -28,18 +32,20 @@
 				@move="(recipient) => moveRecipient('to', recipient)"
 			/>
 			<div v-if="showCc || showBcc" class="flex shrink-0 items-center gap-1">
+				<!-- //// Neoffice — the two buttons' names through __() -->
 				<Button
 					v-if="showCc"
 					variant="ghost"
-					label="CC"
+					:label="__('CC')"
 					:class="openCc ? '!bg-surface-gray-4' : '!text-ink-gray-5'"
 					size="xs"
 					@click="toggleCc"
 				/>
+				<!-- //// Neoffice — the button's name through __() -->
 				<Button
 					v-if="showBcc"
 					variant="ghost"
-					label="BCC"
+					:label="__('BCC')"
 					:class="openBcc ? '!bg-surface-gray-4' : '!text-ink-gray-5'"
 					size="xs"
 					@click="toggleBcc"
@@ -55,7 +61,8 @@
 		>
 			<div v-if="showCc && openCc" class="grid grid-rows-[1fr]">
 				<div class="min-h-0">
-					<Row label="CC">
+					<!-- //// Neoffice — the row's name through __() -->
+					<Row :label="__('CC')">
 						<RecipientSelect
 							v-model="cc"
 							class="flex-1"
@@ -75,7 +82,8 @@
 		>
 			<div v-if="showBcc && openBcc" class="grid grid-rows-[1fr]">
 				<div class="min-h-0">
-					<Row label="BCC">
+					<!-- //// Neoffice — the row's name through __() -->
+					<Row :label="__('BCC')">
 						<RecipientSelect
 							v-model="bcc"
 							class="flex-1"
@@ -97,6 +105,8 @@ import { Button, Select } from "frappe-ui";
 import RecipientSelect from "./RecipientSelect.vue";
 import Row from "./HeaderRow.vue";
 import type { Recipient, RecipientSearch } from "../types";
+//// Neoffice — the names of the rows are translated, with the helper RecipientSelect.vue uses
+import { translate as __ } from "../../../utils/translate";
 
 // Private to EmailComposer, which always passes every flag; required props
 // keep the defaults in one place (EmailComposerProps).
