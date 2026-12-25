@@ -7,6 +7,7 @@
 # //// Nothing is committed: `commit_but_the_rows` takes the rows back, then does what a commit does next. What is judged is
 # //// what Redis holds afterwards for a process that has read nothing yet: the next request reads the database, or that.
 from contextlib import contextmanager
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import frappe
@@ -153,6 +154,11 @@ class TestWhoseUserPermissionsAreAnswered(FrappeTestCase):
 	def test_so_does_the_second_version_of_the_api(self):
 		self.assertEqual(self.asked(f"/api/v2/method/{self.METHOD}"), {})
 		self.assertEqual(self.asked("/api/v2/method/User Permission/get_user_permissions/"), {})
+
+	def test_a_request_that_says_no_path_is_read_all_the_same(self):
+		"""A test of an app stands in for the request with the one attribute its code reads (POS Next, a photo's `files`)."""
+		with patch.object(frappe.local, "request", SimpleNamespace(files={}), create=True):
+			self.assertEqual(get_user_permissions(ACCOUNT)["Role"][0].doc, ROLE)
 
 	def test_another_method_of_the_server_reads_whom_it_names(self):
 		other = "frappe.desk.reportview.get"
