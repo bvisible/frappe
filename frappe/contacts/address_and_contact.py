@@ -17,7 +17,9 @@ def load_address_and_contact(doc, key=None) -> None:
 
 
 def has_permission(doc, ptype, user):
-	links = get_permitted_and_not_permitted_links(doc.doctype)
+	# //// Neoffice — the user asked about goes to both reads below. Upstream drops it, so frappe.has_permission("Contact",
+	# //// user=X) was answered with the rights of the session's user. Remove when upstream passes it.
+	links = get_permitted_and_not_permitted_links(doc.doctype, user)
 	if not links.get("not_permitted_links"):
 		# optimization: don't determine permissions based on link fields
 		return True
@@ -29,7 +31,7 @@ def has_permission(doc, ptype, user):
 		name = doc.get(df.fieldname)
 		names.append(name)
 
-		if name and frappe.has_permission(doctype, ptype, doc=name):
+		if name and frappe.has_permission(doctype, ptype, doc=name, user=user):  # //// Neoffice — see above
 			return True
 
 	if not any(names):
@@ -37,16 +39,17 @@ def has_permission(doc, ptype, user):
 	return False
 
 
+# //// Neoffice — the conditions of a list are the ones of the user asked about too, see has_permission.
 def get_permission_query_conditions_for_contact(user):
-	return get_permission_query_conditions("Contact")
+	return get_permission_query_conditions("Contact", user)
 
 
 def get_permission_query_conditions_for_address(user):
-	return get_permission_query_conditions("Address")
+	return get_permission_query_conditions("Address", user)  # //// Neoffice — see has_permission
 
 
-def get_permission_query_conditions(doctype):
-	links = get_permitted_and_not_permitted_links(doctype)
+def get_permission_query_conditions(doctype, user=None):  # //// Neoffice — see has_permission
+	links = get_permitted_and_not_permitted_links(doctype, user)
 
 	if not links.get("not_permitted_links"):
 		# when everything is permitted, don't add additional condition
@@ -68,7 +71,7 @@ def get_permission_query_conditions(doctype):
 		return "( " + " or ".join(conditions) + " )"
 
 
-def get_permitted_and_not_permitted_links(doctype):
+def get_permitted_and_not_permitted_links(doctype, user=None):  # //// Neoffice — see has_permission
 	permitted_links = []
 	not_permitted_links = []
 
@@ -87,7 +90,8 @@ def get_permitted_and_not_permitted_links(doctype):
 		return {"permitted_links": permitted_links, "not_permitted_links": not_permitted_links}
 
 	# //// Neoffice — read here, after the Link fields were kept (see above); the loop walks them, not every Link field.
-	allowed_doctypes = frappe.permissions.get_doctypes_with_read()
+	# //// Of `user`, the session's when none is given (see has_permission).
+	allowed_doctypes = frappe.permissions.get_doctypes_with_read(user)
 
 	for df in link_fields:
 		if df.options in allowed_doctypes:
