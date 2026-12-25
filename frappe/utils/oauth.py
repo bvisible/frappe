@@ -226,6 +226,8 @@ def get_info_via_oauth(provider: str, code: str, decoder: Callable | None = None
 			emails = session.get("/user/emails", params=api_endpoint_args).json()
 			email_dict = next(filter(lambda x: x.get("primary"), emails))
 			info["email"] = email_dict.get("email")
+			# //// Neoffice — upstream drops what GitHub says of this address; update_oauth_user reads it.
+			info["email_verified"] = email_dict.get("verified")
 
 	if not (info.get("email_verified") or get_email(info)):
 		frappe.throw(_("Email not verified with {0}").format(provider.title()))
@@ -330,9 +332,58 @@ def get_user_record(user: str, data: dict, provider: str) -> "User":
 	return user
 
 
+# //// Neoffice — added: what a provider says of the address is read (neoffice-maintenance#2192); upstream does not keep it.
+def email_said_unverified(data: dict) -> bool:
+	"""Whether the provider says it did not verify the address: `email_verified` (OpenID Connect, GitHub above),
+	`verified_email` (Google's userinfo v2), `xms_edov` (Microsoft, where the application asks for it), as a boolean or as text.
+	A provider that sends no such claim is taken as before."""
+	said = [
+		data[claim]
+		for claim in ("email_verified", "verified_email", "xms_edov")
+		if data.get(claim) is not None
+	]
+	return any(str(value).strip().lower() not in ("true", "1") for value in said)
+
+
+def is_linked_to_provider(user: str, data: dict, provider: str) -> bool:
+	"""Whether `user` was already linked to this very account of the provider. The address is no such id: where the key reads it as
+	one, only what the provider says of the address counts."""
+	match provider:
+		case "facebook" | "google" | "github":
+			userid = data.get("id")
+		case "frappe" | "office_365":
+			userid = data.get("sub")
+		case "salesforce":
+			userid = "/".join((data.get("sub") or "").split("/")[-2:])
+		case _:
+			id_property = frappe.db.get_value("Social Login Key", provider, "user_id_property") or "sub"
+			userid = None if id_property == "email" else data.get(id_property)
+	return bool(
+		userid
+		and frappe.db.exists(
+			"User Social Login",
+			{"parenttype": "User", "parent": user, "provider": provider, "userid": str(userid)},
+		)
+	)
+
+
+# //// Neoffice — end of the unverified address
+
+
 def update_oauth_user(user: str, data: dict, provider: str):
 	if isinstance(data.get("location"), dict):
 		data["location"] = data["location"].get("name")
+
+	# //// Neoffice — see email_said_unverified. Before the account is looked for, so that the answer is the same whether it
+	# //// exists or not.
+	if email_said_unverified(data) and not is_linked_to_provider(user, data, provider):
+		frappe.respond_as_web_page(
+			_("Not Allowed"),
+			_("Email not verified with {0}").format(provider.title()),
+			success=False,
+			http_status_code=403,
+		)
+		return False
 
 	user: User = get_user_record(user, data, provider)
 	update_user_record = user.is_new()
@@ -365,7 +416,10 @@ def update_oauth_user(user: str, data: dict, provider: str):
 		user.flags.ignore_permissions = True
 		user.flags.no_welcome_mail = True
 
-		if default_role := frappe.db.get_single_value("Portal Settings", "default_role"):
+		# //// Neoffice — an external provider opens website accounts only: upstream gives this role whatever it opens. A person of
+		# //// the company is given their roles in the desk (neoffice-maintenance#2192).
+		default_role = frappe.db.get_single_value("Portal Settings", "default_role")
+		if default_role and not frappe.db.get_value("Role", default_role, "desk_access"):
 			user.add_roles(default_role)
 
 		user.save()

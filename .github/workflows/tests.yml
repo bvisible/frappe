@@ -329,7 +329,9 @@ jobs:
           # upstream's CI runs workers, and here each such test died on a 60 s wait
           # (neoffice-maintenance#392). The cases mode keeps its bare site.
           if [ "${{ steps.modules.outputs.mode }}" = "full" ]; then
-            nohup bench worker --queue default,short,long > /tmp/worker.log 2>&1 &
+            # //// Neoffice — started again each time it ends, as supervisor does: a worker without fork ends with a job
+            # //// stopped by hand or over its time (background_jobs.WorkerNoFork, neoffice-maintenance#3599).
+            nohup sh -c 'while :; do bench worker --queue default,short,long; sleep 1; done' > /tmp/worker.log 2>&1 &
           fi
           for i in $(seq 1 60); do
             if curl -sf -o /dev/null http://test_site:8000/api/method/ping; then echo "site served after ${i}s"; exit 0; fi
