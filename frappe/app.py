@@ -215,18 +215,33 @@ def application(request: Request):
 		return e
 
 	except Exception as e:
-		response = handle_exception(e)
+		# //// Neoffice — was `handle_exception(e)`: see answer_exception()
+		response = answer_exception(e, request)
 
 	else:
-		rollback = sync_database(rollback)
+		# //// Neoffice — the commit of a method that answered can be what finds the connection gone: the caller reads an
+		# //// error and never the method's answer, since nothing of it was kept. Any other failure leaves the request as
+		# //// upstream lets it (the connection is closed by after_response_wrapper).
+		try:
+			rollback = sync_database(rollback)
+		except Exception as e:
+			if not is_connection_lost():
+				raise
+			frappe.local.response.pop("message", None)
+			response = answer_exception(e, request)
 
 	finally:
 		# Important note:
 		# this function *must* always return a response, hence any exception thrown outside of
 		# try..catch block like this finally block needs to be handled appropriately.
 
-		if rollback and request.method in UNSAFE_HTTP_METHODS and frappe.db:
-			frappe.db.rollback()
+		# //// Neoffice — the rollback is guarded, as the hooks below already are: on a connection that is gone it raised
+		# //// over the response, and the visitor read a bare « Internal Server Error »
+		try:
+			if rollback and request.method in UNSAFE_HTTP_METHODS and frappe.db:
+				frappe.db.rollback()
+		except Exception:
+			frappe.logger().error(f"Failed to roll back {request.method} {request.path}", exc_info=True)
 
 		try:
 			run_after_request_hooks(request, response)
@@ -238,6 +253,36 @@ def application(request: Request):
 		process_response(response)
 
 	return response
+
+
+def is_connection_lost() -> bool:
+	"""Whether the driver has given up the connection of this request (killed or timed out by the server, network cut)."""
+	# //// Neoffice — added with answer_exception(). pymysql drops its socket when a query finds the server gone, and
+	# //// `open` says so; a driver without `open` (psycopg2 has `closed`) is left to upstream's behaviour.
+	connection = getattr(frappe.db, "_conn", None) if frappe.db else None
+	return connection is not None and not getattr(connection, "open", True)
+
+
+def answer_exception(e: Exception, request: Request) -> Response:
+	"""handle_exception(), on a connection that works: what failed is written before anything asks the database again."""
+	# //// Neoffice — added: upstream calls handle_exception() straight. It reads the database to answer (is a traceback
+	# //// allowed, the error page), so when the connection was the thing that failed it raised in its turn: the visitor
+	# //// read a bare « Internal Server Error », and no log said which request failed nor of what
+	# //// (neoffice-maintenance#3558). The log file comes first, with the request and the whole chain of exceptions, then
+	# //// a new connection, on which the request is answered and logged like any other. The lost transaction stays lost.
+	# //// Drop this when upstream answers a request whose connection died.
+	if not is_connection_lost():
+		try:
+			return handle_exception(e)
+		except Exception:
+			if not is_connection_lost():
+				raise
+
+	frappe.logger().error(
+		f"The database connection was lost during {request.method} {request.path}", exc_info=e
+	)
+	frappe.db.connect()  # the connection it replaces has no socket left to close
+	return handle_exception(e)
 
 
 def run_after_request_hooks(request, response):
