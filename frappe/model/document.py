@@ -306,14 +306,14 @@ class Document(_DocumentBase):
 				# //// (frappe/__init__.py), so every later message from unrelated code was swallowed too.
 				# //// One get_doc on a document that no longer exists (a stale link, a deleted row) made
 				# //// the rest of that request silent, which is exactly when a user needs to be told.
+				# //// The error carries that nothing was said (`unsaid`): see `frappe.clear_last_message`.
 				# //// add flags.mute_messages
 				muted = frappe.flags.mute_messages
 				frappe.flags.mute_messages = True
+				missing = frappe.DoesNotExistError(doctype=self.doctype)
+				missing.unsaid = True
 				try:
-					frappe.throw(
-						_("{0} {1} not found").format(_(self.doctype), self.name),
-						frappe.DoesNotExistError(doctype=self.doctype),
-					)
+					frappe.throw(_("{0} {1} not found").format(_(self.doctype), self.name), missing)
 				finally:
 					frappe.flags.mute_messages = muted
 

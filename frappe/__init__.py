@@ -610,6 +610,16 @@ def get_message_log() -> list[dict]:
 
 
 def clear_last_message():
+	import sys
+
+	# //// Neoffice — upstream says "not found" for a missing document, and whoever catches the error takes that message back
+	# //// here (`get_cached_value` and dozens more). Our `Document.load_from_db` says nothing: the last message was
+	# //// then somebody else's, and the user never read it. Once per error, a later call in the same handler takes its own back.
+	error = sys.exc_info()[1]
+	if getattr(error, "unsaid", False):
+		error.unsaid = False
+		return
+
 	if len(local.message_log) > 0:
 		local.message_log = local.message_log[:-1]
 

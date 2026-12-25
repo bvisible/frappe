@@ -46,6 +46,37 @@ class TestMuteMessagesIsRestored(unittest.TestCase):
 			"a message raised after a missing-document lookup was swallowed",
 		)
 
+	def read_messages(self):
+		return [message.message for message in frappe.get_message_log()]
+
+	def test_a_look_at_a_missing_document_leaves_the_message_of_somebody_else(self):
+		"""The lookup said nothing, and took back the last message all the same."""
+		frappe.msgprint("_NEOFFICE kept")
+
+		self.assertIsNone(frappe.get_cached_value("ToDo", "_NEOFFICE-does-not-exist", "status"))
+
+		self.assertEqual(self.read_messages(), ["_NEOFFICE kept"])
+
+	def test_whoever_catches_the_error_takes_back_only_what_was_said_since(self):
+		frappe.msgprint("_NEOFFICE kept")
+		try:
+			frappe.get_doc("ToDo", "_NEOFFICE-does-not-exist")
+		except frappe.DoesNotExistError:
+			frappe.clear_last_message()
+			frappe.msgprint("_NEOFFICE said while it is handled")
+			frappe.clear_last_message()
+
+		self.assertEqual(self.read_messages(), ["_NEOFFICE kept"])
+
+	def test_an_error_that_was_said_is_still_taken_back(self):
+		frappe.msgprint("_NEOFFICE kept")
+		try:
+			frappe.throw("_NEOFFICE said", frappe.DoesNotExistError)
+		except frappe.DoesNotExistError:
+			frappe.clear_last_message()
+
+		self.assertEqual(self.read_messages(), ["_NEOFFICE kept"])
+
 	def test_a_caller_that_had_muted_on_purpose_keeps_its_choice(self):
 		"""The flag is restored to what it was, not to False: a caller running inside its own
 		mute (bulk imports do) must not be un-muted by a lookup failure."""
