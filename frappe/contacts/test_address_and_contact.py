@@ -1,7 +1,8 @@
 # Copyright (c) 2026, Frappe Technologies Pvt. Ltd. and Contributors
 # License: MIT. See LICENSE
 
-# //// Neoffice — imports of our test at the end of this file.
+# //// Neoffice — imports of our tests at the end of this file.
+import unittest
 from unittest.mock import patch
 
 import frappe
@@ -150,8 +151,9 @@ ROLE_ONE, ROLE_BOTH = "Neo Test AAC Reads Customer", "Neo Test AAC Reads Both"
 USER_ONE, USER_BOTH = "neo-test-aac-one@yopmail.com", "neo-test-aac-both@yopmail.com"
 
 
-def upstream_links(doctype):
-	"""Upstream's get_permitted_and_not_permitted_links, word for word: the reference of the same answer."""
+def upstream_links(doctype, user=None):
+	"""Upstream's get_permitted_and_not_permitted_links, word for word: the reference of the same answer. It has no `user`
+	and reads the session's, who is the one asked about in every comparison here."""
 	permitted_links = []
 	not_permitted_links = []
 
@@ -311,3 +313,47 @@ class TestTheRightOfAContact(IntegrationTestCase):
 					frappe.delete_doc("Role", role, ignore_permissions=True, force=True)
 		frappe.db.commit()  # nosemgrep: tables and columns were committed by their DDL; their removal must be too
 		frappe.clear_cache()
+
+
+class TestTheRightIsTheOneOfTheUserAskedAbout(unittest.TestCase):
+	"""A Contact with one Link to a Customer. `reader` reads that Customer, `stranger` reads none; each is asked about under
+	the session of the other."""
+
+	def under(self, session_user):
+		link = frappe._dict(fieldname="customer", options=CUSTOMER)
+		meta = frappe._dict(get_link_fields=lambda: [link])
+
+		def readable(user=None):
+			return {"reader": [CUSTOMER], "stranger": []}[user or session_user]
+
+		def may_read(doctype, ptype="read", doc=None, user=None):
+			return doctype in readable(user)
+
+		for target, name, stand_in in (
+			(frappe, "get_meta", lambda doctype: meta),
+			(frappe, "has_permission", may_read),
+			(frappe.permissions, "get_doctypes_with_read", readable),
+		):
+			patcher = patch.object(target, name, stand_in)
+			patcher.start()
+			self.addCleanup(patcher.stop)
+
+	def test_a_contact_is_judged_by_the_rights_of_the_user_asked_about(self):
+		contact = frappe._dict(doctype="Contact", customer="CUST-1")
+		self.under("reader")
+		self.assertFalse(aac.has_permission(contact, "read", "stranger"))
+		self.assertTrue(aac.has_permission(contact, "read", "reader"))
+
+	def test_nor_is_a_right_lost_to_a_session_that_has_less(self):
+		contact = frappe._dict(doctype="Contact", customer="CUST-1")
+		self.under("stranger")
+		self.assertTrue(aac.has_permission(contact, "read", "reader"))
+
+	def test_a_list_is_filtered_for_the_user_asked_about(self):
+		self.under("reader")
+		for conditions in (
+			aac.get_permission_query_conditions_for_contact,
+			aac.get_permission_query_conditions_for_address,
+		):
+			self.assertEqual(conditions("reader"), "")
+			self.assertIn("=''", conditions("stranger"))
