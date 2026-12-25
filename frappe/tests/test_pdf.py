@@ -738,7 +738,7 @@ class TestChromePdfEventTimeouts(IntegrationTestCase):
 # //// browser is a fake that keeps the HTML it is handed.
 class TestChromePdfPrivateImages(IntegrationTestCase):
 	def test_a_private_image_reaches_the_chrome_page_inline(self):
-		from unittest.mock import patch
+		from unittest.mock import Mock, patch
 
 		handed = []
 
@@ -749,7 +749,11 @@ class TestChromePdfPrivateImages(IntegrationTestCase):
 		with (
 			make_test_image_file(private=True) as file,
 			patch("frappe.utils.pdf_generator.browser.Browser", Browser),
-			patch("frappe.utils.pdf_generator.chrome_pdf_generator.ChromePDFGenerator"),
+			# since 16.68 the generator is taken and given back for each PDF
+			patch(
+				"frappe.utils.pdf_generator.chrome_pdf_generator.ChromePDFGenerator.acquire",
+				return_value=(Mock(), None),
+			),
 			patch("frappe.utils.pdf_generator.pdf_merge.PDFTransformer"),
 		):
 			pdfgen.get_chrome_pdf(None, f'<div><img src="{file.file_url}"></div>', {}, None, "chrome")

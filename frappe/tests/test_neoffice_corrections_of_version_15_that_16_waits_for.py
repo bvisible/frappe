@@ -8,6 +8,7 @@ import frappe
 from frappe.auth import CookieManager, LoginManager
 from frappe.core.doctype.doctype.test_doctype import new_doctype
 from frappe.model import get_permitted_fields
+from frappe.sessions import hash_sid
 from frappe.templates.includes.likes.likes import get_likeable_doc
 from frappe.tests import IntegrationTestCase
 from frappe.tests.test_api import FrappeAPITestCase
@@ -105,8 +106,9 @@ class TestMarkAsSeen(FrappeAPITestCase):
 
 		def stored(sid):
 			frappe.db.rollback()  # see what the request committed
-			data = frappe.db.get_value("Sessions", {"sid": sid}, "sessiondata", order_by=None)
-			data = frappe._dict(frappe.parse_json(data) if data.startswith('{"') else frappe.safe_eval(data))
+			# 16 keeps a session as JSON, under the hash of its sid
+			data = frappe.db.get_value("Sessions", {"sid": hash_sid(sid)}, "sessiondata", order_by=None)
+			data = frappe._dict(frappe.parse_json(data))
 			data.pop("last_updated", None)
 			data.pop("lang", None)  # added on the first session update
 			return data
