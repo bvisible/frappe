@@ -82,7 +82,9 @@ def authorize(**kwargs):
 		)
 
 	success_url = "/api/method/frappe.integrations.oauth2.approve?" + encode_params(sanitize_kwargs(kwargs))
-	failure_url = frappe.form_dict["redirect_uri"] + "?error=access_denied"
+	# //// Neoffice — as upstream's version-16 reads it: a robot that calls the address without a redirect_uri got a 500 and an
+	# //// Error Log. A visitor is sent to the sign-in page; the validation below refuses the request of a signed-in person.
+	failure_url = frappe.form_dict.get("redirect_uri", "") + "?error=access_denied"
 
 	if frappe.session.user == "Guest":
 		# Force login, redirect to preauth again.

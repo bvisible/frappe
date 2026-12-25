@@ -1,6 +1,7 @@
 # Copyright (c) 2022, Frappe Technologies Pvt. Ltd. and Contributors
 # License: MIT. See LICENSE
 
+import inspect  # //// Neoffice — for missing_arguments()
 import os
 from mimetypes import guess_type
 from typing import TYPE_CHECKING
@@ -86,7 +87,28 @@ def execute_cmd(cmd, from_async=False):
 		is_whitelisted(method)
 		is_valid_http_method(method)
 
-	return frappe.call(method, **frappe.form_dict)
+	# //// Neoffice — upstream answers « Server Error » (500) and writes an Error Log when a visitor calls a public method
+	# //// without an argument it cannot do without. Robots follow such addresses from the pages all day (the wiki's page
+	# //// data, the newsletter form): the visitor is told what is missing and nothing is logged. A signed-in person's call
+	# //// keeps upstream's error: there it is a screen of ours that forgot the argument (neoffice-maintenance#4160, #4170).
+	try:
+		return frappe.call(method, **frappe.form_dict)
+	except TypeError:
+		if frappe.session.user != "Guest" or not (missing := missing_arguments(method, frappe.form_dict)):
+			raise
+	frappe.throw(_("Missing Value") + ": " + ", ".join(missing), frappe.MandatoryError)
+
+
+# //// Neoffice — added function (see execute_cmd)
+def missing_arguments(method, given) -> list[str]:
+	"""The arguments `method` cannot be called without and that `given` does not hold."""
+	return [
+		name
+		for name, parameter in inspect.signature(method).parameters.items()
+		if parameter.default is parameter.empty
+		and parameter.kind not in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD)
+		and name not in given
+	]
 
 
 def run_server_script(server_script):
