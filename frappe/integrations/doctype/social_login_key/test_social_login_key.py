@@ -9,7 +9,9 @@ from frappe.auth import CookieManager, LoginManager
 from frappe.integrations.doctype.social_login_key.social_login_key import BaseUrlNotSetError
 from frappe.tests.utils import FrappeTestCase, change_settings
 from frappe.utils import set_request
-from frappe.utils.oauth import consume_oauth_state, create_oauth_state, login_via_oauth2
+
+# //// Neoffice — login_oauth_user: see TestWhomAnExternalProviderSignsIn
+from frappe.utils.oauth import consume_oauth_state, create_oauth_state, login_oauth_user, login_via_oauth2
 
 TEST_GITHUB_USER = "githublogin@example.com"
 
@@ -150,6 +152,157 @@ class TestSocialLoginKey(FrappeTestCase):
 			login_via_oauth2("github", "iwriu", create_oauth_state(None))
 
 		self.assertEqual(frappe.session.user, TEST_GITHUB_USER)
+
+
+# //// Neoffice — added: whom an external provider signs in, and as what (neoffice-maintenance#2192)
+class TestWhomAnExternalProviderSignsIn(FrappeTestCase):
+	EMAIL = "provider.login@example.com"
+
+	def setUp(self) -> None:
+		super().setUp()
+		frappe.set_user("Administrator")
+		frappe.delete_doc("User", self.EMAIL, force=True)
+		github_social_login_setup()
+		frappe.set_user("Guest")
+
+	def existing_user(self, **values):
+		user = frappe.new_doc("User", email=self.EMAIL, first_name="Provider Login", **values)
+		user.flags.no_welcome_mail = True
+		return user.insert(ignore_permissions=True)
+
+	def sign_in(self, provider="keycloak", **said):
+		"""What the site answers to a person the provider says all this of: the user who is signed in."""
+		frappe.set_user("Guest")
+		for key in ("http_status_code", "location", "type"):
+			frappe.local.response.pop(key, None)
+		said = {"sub": "sub-1", "id": "sub-1", "email": self.EMAIL, "given_name": "Provider", **said}
+		login_oauth_user(said, provider=provider, state=create_oauth_state(None))
+		return frappe.session.user
+
+	def assert_refused(self):
+		self.assertEqual(frappe.session.user, "Guest")
+		self.assertEqual(frappe.local.response.get("http_status_code"), 403)
+		self.assertNotEqual(frappe.local.response.get("type"), "redirect")
+
+	def test_an_address_said_unverified_opens_no_account_and_links_none(self):
+		self.existing_user()
+		for said in (
+			{"email_verified": False},
+			{"email_verified": "false"},
+			{"email_verified": 0},
+			{"verified_email": False, "provider": "google"},
+			{"verified_email": False, "email_verified": True},
+			{"xms_edov": "0", "provider": "office_365"},
+		):
+			with self.subTest(said):
+				self.sign_in(**said)
+				self.assert_refused()
+				self.assertFalse(
+					frappe.db.exists(
+						"User Social Login", {"parent": self.EMAIL, "provider": ("!=", "frappe")}
+					)
+				)
+
+	def test_an_address_said_unverified_creates_no_account_and_is_answered_the_same(self):
+		self.existing_user()
+		self.sign_in(email_verified=False)
+		known = (frappe.local.message_title, frappe.local.message)
+		self.assert_refused()
+		frappe.delete_doc("User", self.EMAIL, force=True, ignore_permissions=True)
+		self.sign_in(email_verified=False)
+		self.assert_refused()
+		self.assertEqual((frappe.local.message_title, frappe.local.message), known)
+		self.assertFalse(frappe.db.exists("User", self.EMAIL))
+
+	def test_what_github_says_of_the_primary_address_is_read(self):
+		self.existing_user()
+		for verified, signed_in in ((False, "Guest"), (True, self.EMAIL)):
+			session = MagicMock()
+			session.get.side_effect = lambda url, *args, **kwargs: MagicMock(
+				json=MagicMock(
+					return_value={"login": "someone", "id": "77", "email": None}
+					if url == "user"
+					else [{"email": self.EMAIL, "primary": True, "verified": verified}]
+				)
+			)
+			frappe.set_user("Guest")
+			with patch.object(OAuth2Service, "get_auth_session", return_value=session):
+				login_via_oauth2("github", "code", create_oauth_state(None))
+			self.assertEqual(frappe.session.user, signed_in)
+
+	def test_a_provider_that_says_it_is_verified_or_says_nothing_signs_in_as_before(self):
+		self.existing_user()
+		for said in (
+			{"email_verified": True},
+			{"email_verified": "true"},
+			{"provider": "google", "verified_email": True},
+			{"email_verified": None},
+			# Microsoft: no word of it, and at times no `email` but the sign-in name
+			{"provider": "office_365"},
+			{"provider": "office_365", "email": None, "upn": self.EMAIL},
+			{"provider": "facebook"},
+		):
+			with self.subTest(said):
+				self.assertEqual(self.sign_in(**said), self.EMAIL)
+
+	def test_an_account_already_linked_to_that_very_id_is_still_opened(self):
+		"""A company's own server often never says « verified »: those who sign in with it today are not shut out."""
+		self.assertEqual(self.sign_in(sub="sub-7"), self.EMAIL)
+		self.assertEqual(self.sign_in(sub="sub-7", email_verified=False), self.EMAIL)
+		# someone else at the same provider, with that address
+		self.sign_in(sub="sub-8", email_verified=False)
+		self.assert_refused()
+		# the same id at another provider
+		self.sign_in(provider="fairlogin", sub="sub-7", email_verified=False)
+		self.assert_refused()
+
+	def test_the_id_is_the_one_the_key_reads_and_the_address_is_none(self):
+		def forget_the_key():
+			# a sign-in commits: the rollback of the class does not take the key away
+			frappe.db.delete("Social Login Key", {"name": "company-login"})
+			frappe.db.commit()
+
+		forget_the_key()
+		self.addCleanup(forget_the_key)
+		key = make_social_login_key(name="company-login", provider_name="Company Login")
+		key.user_id_property = "preferred_username"
+		key.db_insert()
+		# an account name that is written like an address is still an account name
+		said = {"provider": key.name, "preferred_username": self.EMAIL}
+		self.assertEqual(self.sign_in(**said), self.EMAIL)
+		self.assertEqual(self.sign_in(**said, email_verified=False), self.EMAIL)
+		self.sign_in(provider=key.name, preferred_username="someone-else", email_verified=False)
+		self.assert_refused()
+		# a key that reads the address as the id says nothing more than the address
+		key.db_set("user_id_property", "email")
+		self.assertEqual(self.sign_in(provider=key.name, email_verified=True), self.EMAIL)
+		self.sign_in(provider=key.name, email_verified=False)
+		self.assert_refused()
+
+	def test_an_external_provider_never_makes_a_staff_account(self):
+		frappe.set_user("Administrator")
+		desk_role = frappe.get_doc(
+			{"doctype": "Role", "role_name": f"Desk {frappe.generate_hash(length=6)}", "desk_access": 1}
+		).insert()
+		for role, given in ((desk_role.name, False), ("Customer", True)):
+			if not frappe.db.exists("Role", role):
+				frappe.get_doc({"doctype": "Role", "role_name": role, "desk_access": 0}).insert(
+					ignore_permissions=True
+				)
+			for already_there in (False, True):
+				with self.subTest(role=role, already_there=already_there):
+					frappe.set_user("Administrator")
+					frappe.delete_doc("User", self.EMAIL, force=True)
+					if already_there:
+						self.existing_user()
+					with change_settings("Portal Settings", default_role=role):
+						self.assertEqual(self.sign_in(email_verified=True), self.EMAIL)
+					user = frappe.get_doc("User", self.EMAIL)
+					self.assertEqual(user.user_type, "Website User")
+					self.assertEqual(role in [row.role for row in user.roles], given)
+
+
+# //// Neoffice — end
 
 
 def make_social_login_key(**kwargs):
