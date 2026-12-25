@@ -124,6 +124,93 @@ class TestDocumentCacheAcrossWorkers(FrappeTestCase):
 
 		self.assertEqual(self.seen_by_a_new_request("ToDo", self.todo, "description"), "new")
 
+	def test_a_page_begun_during_a_rename_does_not_put_the_old_name_back(self):
+		"""A rename changes by SQL the documents that name the renamed one, then empties the cache before it commits."""
+		note = frappe.get_doc(doctype="Note", title="note", content="x").insert(ignore_permissions=True).name
+		renamed = f"{note}-renamed"
+		frappe.db.set_value("ToDo", self.todo, {"reference_type": "Note", "reference_name": note})
+		frappe.db.commit()
+		self.addCleanup(frappe.db.commit)
+		for name in (note, renamed):
+			self.addCleanup(
+				frappe.delete_doc, "Note", name, force=True, ignore_permissions=True, ignore_missing=True
+			)
+
+		merchant, early = self.worker(), self.worker()
+		self.begin_reading(merchant)
+		self.begin_reading(early)
+
+		with self.acting(merchant):
+			frappe.rename_doc("Note", note, renamed, force=True, show_alert=False, rebuild_search=False)
+			frappe.db.commit()
+
+		with self.acting(early):
+			self.assertEqual(frappe.get_cached_value("ToDo", self.todo, "reference_name"), note)
+
+		self.assertEqual(self.seen_by_a_new_request("ToDo", self.todo, "reference_name"), renamed)
+
+	def change_by_sql(self, description):
+		frappe.db.sql("update `tabToDo` set description=%s where name=%s", (description, self.todo))
+
+	def test_everything_cleared_before_the_commit_is_cleared_again_after_it(self):
+		from frappe.cache_manager import clear_doctype_cache
+
+		for clear in (frappe.clear_cache, clear_doctype_cache):
+			with self.subTest(clear=clear.__name__):
+				self.change_by_sql("old")
+				frappe.db.commit()
+				frappe.clear_document_cache("ToDo", self.todo)
+				frappe.db.commit()
+
+				merchant, page, slow_page = self.worker(), self.worker(), self.worker()
+				for worker in (merchant, page, slow_page):
+					self.begin_reading(worker)
+
+				with self.acting(merchant):
+					self.change_by_sql("new")
+					clear()
+				with self.acting(
+					page
+				):  # not committed: the document it shares is the right one, until the commit
+					self.assertEqual(frappe.get_cached_value("ToDo", self.todo, "description"), "old")
+				with self.acting(merchant):
+					frappe.db.commit()
+				self.assertEqual(self.seen_by_a_new_request("ToDo", self.todo, "description"), "new")
+
+				frappe.cache.delete_value(frappe.get_document_cache_key("ToDo", self.todo))
+				with self.acting(slow_page):
+					self.assertEqual(frappe.get_cached_value("ToDo", self.todo, "description"), "old")
+				self.assertEqual(self.seen_by_a_new_request("ToDo", self.todo, "description"), "new")
+
+	def test_a_change_rolled_back_after_clear_cache_is_served_to_nobody(self):
+		writer = self.worker()
+		self.begin_reading(writer)
+		with self.acting(writer):
+			self.change_by_sql("never committed")
+			frappe.clear_cache()
+			self.assertEqual(frappe.get_cached_value("ToDo", self.todo, "description"), "never committed")
+			frappe.db.rollback()
+
+		self.assertEqual(self.seen_by_a_new_request("ToDo", self.todo, "description"), "old")
+
+	def test_a_transaction_that_clears_everything_many_times_does_it_once_more_when_it_ends(self):
+		writer = self.worker()
+		with self.acting(writer):
+			frappe.clear_cache()
+			waiting = [*frappe.db.after_commit._functions], [*frappe.db.after_rollback._functions]
+			frappe.clear_cache()
+			self.assertEqual(
+				([*frappe.db.after_commit._functions], [*frappe.db.after_rollback._functions]), waiting
+			)
+
+	def test_a_document_just_loaded_is_kept_by_the_request(self):
+		reader = self.worker()
+		frappe.cache.delete_value(frappe.get_document_cache_key("ToDo", self.todo))
+		with self.acting(reader):
+			frappe.get_cached_doc("ToDo", self.todo)
+			with self.assertRedisCallCounts(0):
+				frappe.get_cached_doc("ToDo", self.todo)
+
 	def test_a_form_opened_by_an_early_request_does_not_replace_the_new_document(self):
 		from frappe.desk.form.load import getdoc
 
@@ -254,3 +341,20 @@ class TestDocumentCacheAcrossWorkers(FrappeTestCase):
 		self.assertEqual(self.seen_by_a_new_request(SINGLE, SINGLE, FIELD), "new")
 		with self.acting(self.worker()):
 			self.assertEqual(frappe.client_cache.get_doc(SINGLE).get(FIELD), "new")
+
+	@skipUnless(
+		hasattr(getattr(frappe, "client_cache", None), "get_doc"),
+		"Frappe 16 only: the documents kept by the process",
+	)
+	def test_everything_cleared_is_read_again_by_the_request_that_changes_it(self):
+		writer = self.worker()
+		self.begin_reading(writer)
+		with self.acting(writer):
+			frappe.db.set_single_value(SINGLE, FIELD, "first")
+			self.assertEqual(frappe.client_cache.get_doc(SINGLE).get(FIELD), "first")
+
+			frappe.db.sql(
+				"update `tabSingles` set value='second' where doctype=%s and field=%s", (SINGLE, FIELD)
+			)
+			frappe.clear_cache()
+			self.assertEqual(frappe.client_cache.get_doc(SINGLE).get(FIELD), "second")

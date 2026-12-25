@@ -1231,9 +1231,9 @@ def clear_cache(user: str | None = None, doctype: str | None = None):
 	else:  # everything
 		# //// Neoffice — see _set_document_in_cache: the documents removed here must not come back from a request begun
 		# //// before. The marks themselves are among the `persistent_cache_keys`.
-		from frappe.utils.document_cache import ALL_DOCUMENTS, mark_cleared
+		from frappe.utils.document_cache import mark_all_cleared
 
-		mark_cleared(ALL_DOCUMENTS)
+		mark_all_cleared()
 		# Delete ALL keys associated with this site.
 		keys_to_delete = set(frappe.cache.get_keys(""))
 		for key in frappe.get_hooks("persistent_cache_keys"):
