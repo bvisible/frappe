@@ -554,6 +554,16 @@ class Session:
 		# database persistence is secondary, don't update it too often
 		updated_in_db = False
 		if (force or (time_diff is None) or (time_diff > threshold)) and not frappe.flags.read_only:
+			# //// Neoffice — upstream updates the row without looking whether it is still there, then writes the
+			# //// session in the cache: a request that ends after its session was closed put it back, and the sign-out
+			# //// was undone (neoffice-maintenance#3902). Without its row, a session is not kept. The row is locked
+			# //// until the commit, so a sign-out that comes meanwhile clears the cache after us. To drop when
+			# //// upstream's update stops writing a session whose row is gone (still so in develop, December 2026).
+			if self.sid != "Guest" and not self._neoffice_row_is_there():
+				frappe.cache.hdel("session", self.sid)
+				frappe.cache.hdel("last_db_session_update", self.sid)
+				return False
+
 			self.data.data.last_updated = now
 			self.data.data.lang = str(frappe.lang)
 			# update sessions table
@@ -566,13 +576,21 @@ class Session:
 
 			frappe.db.set_value("User", frappe.session.user, "last_active", now, update_modified=False)
 
+			# //// Neoffice — the cache is written before the commit, not after as upstream does: the lock above (#3902)
+			frappe.cache.hset("last_db_session_update", self.sid, now)
+			frappe.cache.hset("session", self.sid, self.data)
 			frappe.db.commit()
 			updated_in_db = True
 
-			frappe.cache.hset("last_db_session_update", self.sid, now)
-			frappe.cache.hset("session", self.sid, self.data)
-
 		return updated_in_db
+
+	# //// Neoffice — added method (no upstream equivalent), for update (#3902).
+	def _neoffice_row_is_there(self) -> bool:
+		"""Whether this session still has its row, held until the commit."""
+		sessions = frappe.qb.DocType("Sessions")
+		return bool(
+			frappe.qb.from_(sessions).select(sessions.sid).where(sessions.sid == self.sid).for_update().run()
+		)
 
 	def set_impersonated(self, original_user):
 		self.data.data.impersonated_by = original_user
