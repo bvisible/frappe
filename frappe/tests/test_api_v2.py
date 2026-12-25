@@ -282,8 +282,9 @@ class TestApiV2CreateFieldLevelRead(FrappeAPITestCase):
 		frappe.db.commit()  # nosemgrep
 		frappe.client_cache.delete_value("webhooks")
 		self.sent = []
+		# //// Neoffice — as in test_api.py: our webhooks go through public_session() (neoffice-maintenance#3809)
 		send = patch(
-			"frappe.integrations.doctype.webhook.webhook.requests.request",
+			"requests.sessions.Session.request",
 			side_effect=lambda **kwargs: self.sent.append(json.loads(kwargs["data"])) or MagicMock(),
 		)
 		send.start()
@@ -813,6 +814,11 @@ class TestReadOnlyMode(FrappeAPITestCase):
 	def setUpClass(cls):
 		super().setUpClass()
 		cls.addClassCleanup(update_site_config, "maintenance_mode", 0)
+		# //// Neoffice — added: our Frappe 16 closes a site in maintenance to the reads too, unless it says otherwise (see
+		# //// init_request in app.py). Without this line the class failed on its first write, the runner died on it before
+		# //// the clean-up, and the site stayed in maintenance for every module after this one.
+		cls.addClassCleanup(update_site_config, "allow_reads_during_maintenance", "None")
+		update_site_config("allow_reads_during_maintenance", 1)
 		update_site_config("maintenance_mode", 1)
 
 	def test_reads_v2(self):

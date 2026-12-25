@@ -409,8 +409,10 @@ class TestWriteResponsesFieldLevelRead(FrappeAPITestCase):
 		frappe.db.commit()  # nosemgrep
 		frappe.client_cache.delete_value("webhooks")
 		self.sent = []
+		# //// Neoffice — upstream patches `requests.request`. Our webhooks go through public_session(), which calls a public
+		# //// address only (neoffice-maintenance#3809): nothing was caught and each of these tests failed on an empty list.
 		send = patch(
-			"frappe.integrations.doctype.webhook.webhook.requests.request",
+			"requests.sessions.Session.request",
 			side_effect=lambda **kwargs: self.sent.append(json.loads(kwargs["data"])) or MagicMock(),
 		)
 		send.start()
@@ -743,6 +745,11 @@ class TestReadOnlyMode(FrappeAPITestCase):
 	def setUpClass(cls):
 		super().setUpClass()
 		cls.addClassCleanup(update_site_config, "maintenance_mode", 0)
+		# //// Neoffice — added: our Frappe 16 closes a site in maintenance to the reads too, unless it says otherwise (see
+		# //// init_request in app.py). Without this line the class failed on its first write, the runner died on it before
+		# //// the clean-up, and the site stayed in maintenance for every module after this one.
+		cls.addClassCleanup(update_site_config, "allow_reads_during_maintenance", "None")
+		update_site_config("allow_reads_during_maintenance", 1)
 		# XXX: this has potential to crumble rest of the test suite.
 		update_site_config("maintenance_mode", 1)
 
