@@ -110,7 +110,7 @@ def get_user_permissions(user: str | None = None):  # permission-check: ok over 
 	# //// called by its whole path, and /api/v2 sends no command.
 	if frappe.request and "get_user_permissions" in (
 		(frappe.local.form_dict.cmd or "").rpartition(".")[2],
-		(frappe.request.path or "").rstrip("/").replace("/", ".").rpartition(".")[2],
+		(getattr(frappe.request, "path", "") or "").rstrip("/").replace("/", ".").rpartition(".")[2],
 	):
 		user = frappe.session.user
 
