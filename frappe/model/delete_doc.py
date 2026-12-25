@@ -11,7 +11,7 @@ from frappe import _, get_module_path
 from frappe.desk.doctype.tag.tag import delete_tags_for_document
 from frappe.model.docstatus import DocStatus
 from frappe.model.dynamic_links import get_dynamic_link_map
-from frappe.model.naming import revert_series_if_last
+from frappe.model.naming import is_autoincremented, revert_series_if_last  # //// Neoffice — #4302
 from frappe.model.utils import is_virtual_doctype
 from frappe.query_builder import DocType
 from frappe.utils.data import get_link_to_form
@@ -64,6 +64,10 @@ def delete_doc(
 
 			doc.delete()
 			continue
+
+		# //// Neoffice — the right and the deletion speak of the same record (neoffice-maintenance#4302). To drop once
+		# //// upstream names it the same way.
+		name = as_record_name(doctype, name)
 
 		# already deleted..?
 		if not frappe.db.exists(doctype, name):
@@ -128,6 +132,8 @@ def delete_doc(
 					exc=frappe.QueryTimeoutError,
 				)
 			doc = frappe.get_doc(doctype, name)
+			# //// Neoffice — what follows works by the name of the record read above (neoffice-maintenance#4302).
+			name = doc.name
 
 			# //// Neoffice — expose the reload context on the doc. delete_doc()
 			# //// runs after_delete even when for_reload=True (the delete+insert
@@ -200,6 +206,16 @@ def delete_doc(
 					insert_feed(doc)
 				except ImportError:
 					pass
+
+
+# //// Neoffice — added function (no upstream equivalent), neoffice-maintenance#4302.
+def as_record_name(doctype: str, name) -> str | int:
+	"""The name of a record as its type writes it: text, or a number where the type numbers its records."""
+	if isinstance(name, str):
+		return name
+	if isinstance(name, int) and is_autoincremented(doctype):
+		return name
+	return str(name)
 
 
 def add_to_deleted_document(doc):
