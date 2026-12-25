@@ -12,6 +12,11 @@ import urllib
 
 import frappe
 from frappe.core.doctype.file.utils import find_file_by_url
+
+# //// Neoffice — for read_blob_for_url below (frappe.storage backport)
+from frappe.storage.blob import served_type
+from frappe.storage.driver import get_driver
+from frappe.storage.serve import find_readable_blob
 from frappe.utils.pdf import get_host_url
 
 """
@@ -52,9 +57,34 @@ def is_dynamic_route(clean_path: str) -> bool:
 	return segments[0] in DYNAMIC_ROUTE_ROOTS and ".." not in segments
 
 
+# //// Neoffice — added, as in Frappe develop (frappe/utils/chromium/page.py): the part of the frappe.storage backport the
+# //// PDF renderer needs. 16 reads the disk only: an image whose bytes are in a blob, which the site does serve, was
+# //// refused and missing from the PDF. Drop with the backport, when the fleet runs Frappe 17.
+def read_blob_for_url(clean_path: str, fid: str | None = None) -> tuple[str, str] | None:
+	"""Return the base64 body and Content-Type of a ``files/`` or
+	``private/files/`` path whose bytes live in a blob the session user can
+	read, else None."""
+	if not clean_path.startswith(("files/", "private/files/")):
+		return None
+	if not (found := find_readable_blob("/" + clean_path, fid)):
+		return None
+	blob, filename = found
+	try:
+		with get_driver(blob.driver).read(blob.key, is_private=bool(blob.is_private)) as stream:
+			content = base64.b64encode(stream.read()).decode()
+	except FileNotFoundError:
+		return None
+	except Exception:
+		# any driver error (an S3 timeout) must fail only this request: raising
+		# here would stop the CDP message reader and with it the whole PDF
+		frappe.log_error(title="PDF Generator could not read a stored file")
+		return None
+	return content, served_type(filename, blob.mime_type)[0]
+
+
 def read_local_resource(url: str) -> tuple[str, str | None] | None:
 	"""Return the base64 body and Content-Type of a site URL the session user may
-	read from disk, else None."""
+	read from disk or blob storage, else None."""
 	import os
 
 	if "\0" in urllib.parse.unquote(url):
@@ -94,6 +124,9 @@ def read_local_resource(url: str) -> tuple[str, str | None] | None:
 	if is_safe and os.path.isfile(final_system_path):
 		if content := frappe.read_file(final_system_path, as_base64=True):
 			return content, "image/svg+xml" if clean_path.endswith(".svg") else None
+	# //// Neoffice — not on disk: a blob on another driver, or a file relocated into a blob (read_blob_for_url)
+	elif stored := read_blob_for_url(clean_path, query_params.get("fid", [None])[0]):
+		return stored
 	elif clean_path:
 		frappe.log_error(
 			title="Attempted Unauthorized File Access in PDF Generator",

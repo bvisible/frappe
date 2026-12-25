@@ -152,7 +152,8 @@ class TestANotification(FrappeTestCase):
 
 	def test_upstreams_answer_is_the_fallback(self):
 		note = frappe.get_doc({"doctype": "Note", "title": "x", "name": "x"})
-		self.assertEqual(self.notification().get_print(note)["lang"], "en")
+		# //// Neoffice — 16: without a print format upstream names no language (15 says "en"): the one in force is used
+		self.assertIsNone(self.notification().get_print(note)["lang"])
 		note.language = "fr"
 		self.assertEqual(self.notification(print_format="Standard").get_print(note)["lang"], "fr")
 

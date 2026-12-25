@@ -569,6 +569,7 @@ class FrappeWorkerNoFork(FrappeWorker):
 	def __init__(self, *args, **kwargs):
 		super().__init__(*args, **kwargs)
 		self.push_exc_handler(self.no_fork_exception_handler)
+		self.stop_after_job = False  # //// Neoffice — see no_fork_exception_handler
 
 	def work(self, *args, **kwargs):
 		kwargs["max_jobs"] = RQ_MAX_JOBS + random.randint(0, RQ_MAX_JOBS_JITTER)
@@ -579,12 +580,18 @@ class FrappeWorkerNoFork(FrappeWorker):
 		self.prepare_execution(job)
 		self.perform_job(job, queue)
 		self.set_state(WorkerStatus.IDLE)
+		if self.stop_after_job:  # //// Neoffice — see no_fork_exception_handler
+			raise StopRequested
 
 	def no_fork_exception_handler(self, job, exc_type, exc_value, traceback):
 		if isinstance(exc_value, JobTimeoutException):
 			# This is done to avoid polluting global state from partial executions.
 			# More such cases MIGHT surface and this is where they should be handled.
-			raise StopRequested
+			# //// Neoffice — upstream raises StopRequested here. RQ 2 calls this handler BEFORE it writes the failure
+			# //// (RQ 1.15 did it after): the job over its time stayed « started », with no error and no result, and a
+			# //// job of the same id was refused as already running until its registry expired. The worker stops all the
+			# //// same, once the failure is written (execute_job). Drop when upstream's worker does it.
+			self.stop_after_job = True
 
 	def get_heartbeat_ttl(self, job: "Job") -> int:
 		if job.timeout == -1:

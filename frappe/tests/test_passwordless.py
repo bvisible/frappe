@@ -837,8 +837,9 @@ class TestPasswordless(FrappeTestCase):
 			patch("frappe.get_system_settings", side_effect=lambda f: 1),
 			patch("frappe.passwordless.request_code", return_value={"ok": True}) as request,
 		):
-			send_login_link("someone@example.com")
-		request.assert_called_once_with("someone@example.com")
+			# //// Neoffice — 16: the page also says where to go after signing in
+			send_login_link("someone@example.com", "/orders")
+		request.assert_called_once_with("someone@example.com", "/orders")
 
 	# ----------------------------------------------------------------------------------- the mobile app
 
