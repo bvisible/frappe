@@ -607,6 +607,16 @@ jobs:
           echo "--- results ---"; cat /tmp/results
           ! grep -q '^FAIL ' /tmp/results
 
+      # //// Neoffice — every JavaScript test of this fork (frappe/tests/js), whatever the cases said: only the one that
+      # //// test_realtime_namespaces.py plays ran here, and a change of the desk could break the others with nothing red
+      # //// (neoffice-maintenance#3117). In the bench: its frappe has the packages they load, under the folder's name they
+      # //// ask for. The deadline is the step's: a test that keeps a server open never ends by itself.
+      - name: JavaScript tests (frappe/tests/js)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        working-directory: /home/runner/frappe-bench/apps/frappe
+        run: node --test frappe/tests/js/*.test.js
+
       # //// Neoffice — a run of chosen cases says nothing about the branch: it neither opens nor closes its issue.
       - name: Report to the fleet tracker (via the hub)
         if: always() && !inputs.only_cases

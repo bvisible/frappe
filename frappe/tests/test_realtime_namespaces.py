@@ -1,7 +1,7 @@
 # //// Neoffice — added file (no upstream equivalent)
-"""Plays the Node tests of the realtime server (frappe/tests/js/realtime_namespaces.test.js): no other job of our CI runs
-the JavaScript tests of this fork. They start the real server with a stand-in for redis and for the site, thus this module
-needs Node and the packages of the app, and no site."""
+"""Plays the Node tests of the realtime server (frappe/tests/js/realtime_namespaces.test.js) with the Python suite, on a
+bench too; the CI plays every JavaScript test of the fork by itself (.github/workflows/tests.yml). They start the real server
+with a stand-in for redis and for the site, thus this module needs Node and the packages of the app, and no site."""
 
 import os
 import shutil
