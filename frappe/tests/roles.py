@@ -33,12 +33,13 @@ from unittest.mock import patch
 
 import frappe
 import frappe.permissions
+from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
 ADMINISTRATOR = "Administrator"
 FORBIDDEN_ROLE = "System Manager"
-USER_IDENTITY_FIELD = (
-	"user_identity"  # set by neoffice_theme: the client's own administrator is "admin", one per site
-)
+# Who an account is to the company: the client's own administrator is "admin", one per site. No app lays the field: an instance
+# gets it from the hub's configuration (its Custom Field Config, applied by neoffice_custom_fields).
+USER_IDENTITY_FIELD = "user_identity"
 # Tried first by prove_red: what a broken right costs most when it is one of these.
 BUSINESS_DOCTYPES = (
 	"Payment Request",
@@ -185,9 +186,35 @@ def _tie_to_customer(email: str, customer: str) -> None:
 
 def _take_identity(email: str, identity: str) -> None:
 	"""One account per site holds it: it moves to this one, in the test's transaction."""
+	give_the_site_the_desk_identities()
+	frappe.db.set_value("User", {USER_IDENTITY_FIELD: identity}, USER_IDENTITY_FIELD, None)
+	frappe.db.set_value("User", email, USER_IDENTITY_FIELD, identity)
+
+
+def give_the_site_the_desk_identities() -> None:
+	"""The field of an account's identity, with the hub's definition, on a site that has none (neoffice-maintenance#3993).
+
+	A site made by install-app alone, a CI's, never met the hub: the client's administrator was played there without being
+	it, in silence, and code that reads the column died on « Unknown column ». Nothing happens where the field is there.
+	A column added commits what the test wrote before it: the CI of the apps lays it once, before the first test."""
 	if frappe.get_meta("User").get_field(USER_IDENTITY_FIELD):
-		frappe.db.set_value("User", {USER_IDENTITY_FIELD: identity}, USER_IDENTITY_FIELD, None)
-		frappe.db.set_value("User", email, USER_IDENTITY_FIELD, identity)
+		return
+	create_custom_fields(
+		{
+			"User": [
+				{
+					"fieldname": USER_IDENTITY_FIELD,
+					"label": "User Identity",
+					"insert_after": "winbiz_address_number",
+					"fieldtype": "Data",
+					"hidden": 1,
+					"read_only": 1,
+					"print_hide": 1,
+					"translatable": 0,
+				}
+			]
+		}
+	)
 
 
 @contextmanager
