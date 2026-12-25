@@ -72,13 +72,19 @@ class Commits:
 		self.asked = Counter()  # who asked -> how many times
 		self.refused = []
 		self._class = type(db)
+		# A test that replaced `db.sql` with pytest's monkeypatch leaves the method it found on the connection itself, where it
+		# would hide ours: every commit would be a real one
+		if getattr(vars(db).get("sql"), "__func__", None) is self._class.sql:
+			del db.sql
 		# MariaDB crashes when a line of a full-text table is deleted twice around a savepoint, unless the transaction wrote in
-		# such a table before its first savepoint (neoffice-maintenance#3784). This writes, and leaves no line.
+		# such a table before its first savepoint (neoffice-maintenance#3784). This writes, and leaves no line. The line bears the
+		# number of the connection: with one name for all, a second suite on the same site waited for the first one to end.
+		line = f"{LAST_COMMIT}_{db.sql('select connection_id()')[0][0]}"
 		db.sql(
 			"insert into `__global_search` (`doctype`, `name`, `content`) values ('DocType', %s, 'held')",
-			LAST_COMMIT,
+			line,
 		)
-		db.sql("delete from `__global_search` where `doctype` = 'DocType' and `name` = %s", LAST_COMMIT)
+		db.sql("delete from `__global_search` where `doctype` = 'DocType' and `name` = %s", line)
 		db.sql(f"savepoint {LAST_COMMIT}")
 		db.transaction_writes = 0
 		db.__class__ = type(self._class.__name__, (_Held, self._class), {"_commits": self})
@@ -111,6 +117,8 @@ class _Held:
 	_commits: Commits
 
 	def sql(self, query, *args, **kwargs):
+		if not isinstance(self, _Held):  # released, and this method left on the connection the same way
+			return type(self).sql(self, query, *args, **kwargs)
 		if isinstance(query, str):
 			if asked := TRANSACTION.match(query):
 				if READ_ONLY.match(query):
