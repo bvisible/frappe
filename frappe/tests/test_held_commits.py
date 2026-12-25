@@ -69,6 +69,52 @@ class TestHeldCommits(unittest.TestCase):
 				self.assertTrue(there(kept))
 		self.assertEqual(on_the_site(), 0)
 
+	def test_two_suites_on_the_same_site_do_not_wait_for_each_other(self):
+		"""The line each writes is its own. The wait is seen where the table is InnoDB, the names are read everywhere."""
+		written = []
+		connection = self.commits._class
+		real = connection.sql
+
+		def noted(db, query, values=(), *args, **kwargs):
+			if str(query).startswith("insert into `__global_search`"):
+				written.append(values)
+			return real(db, query, values, *args, **kwargs)
+
+		with patch.object(connection, "sql", noted), another_connection() as one, another_connection() as two:
+			held = []
+			for theirs in (two, one):
+				theirs.sql("set session innodb_lock_wait_timeout = 1")
+				held.append(hold_commits(theirs))
+			for commits in held:
+				commits.release()
+		self.assertTrue(is_held())
+		self.assertEqual(len(set(written)), 2)
+
+	def test_a_statement_replaced_while_it_was_held_is_the_connections_own_after(self):
+		"""pytest's monkeypatch puts back what it found by writing it on the connection, where it stays."""
+		db = frappe.local.db
+		self.addCleanup(vars(db).pop, "sql", None)
+		found, db.sql = db.sql, lambda *args, **kwargs: ()
+		db.sql = found
+		kept = write("committed")
+		frappe.db.commit()
+		self.commits.release()
+		self.assertFalse(there(kept))
+		self.assertEqual(on_the_site(), 0)
+
+	def test_a_statement_replaced_before_does_not_hide_the_guard(self):
+		db = frappe.local.db
+		self.commits.release()
+		db.sql = db.sql
+		commits = hold_commits()
+		self.addCleanup(frappe.db.commit)
+		self.addCleanup(frappe.db.delete, "ToDo", {"description": ("like", f"{MARK}%")})
+		self.addCleanup(vars(db).pop, "sql", None)
+		self.addCleanup(commits.release)
+		write("committed")
+		frappe.db.commit()
+		self.assertEqual(on_the_site(), 0)
+
 	def test_a_savepoint_taken_before_a_commit_is_gone_after_it(self):
 		"""The mistake a held commit must not hide: with a real one, MariaDB refuses to go back to that savepoint."""
 		frappe.db.savepoint("before_the_commit")
@@ -161,8 +207,8 @@ class TestHeldCommits(unittest.TestCase):
 		with patch.object(connection, "sql", noted):
 			commits = hold_commits()
 		commits.release()
-		self.assertIn("insert into `__global_search`", sent[0])
-		self.assertTrue(sent[2].startswith("savepoint"), sent)
+		self.assertIn("insert into `__global_search`", sent[1])
+		self.assertTrue(sent[3].startswith("savepoint"), sent)
 
 
 class TestTheClassesOfAnApp(unittest.TestCase):
