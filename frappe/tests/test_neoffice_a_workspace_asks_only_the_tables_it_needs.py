@@ -4,6 +4,7 @@
 from unittest.mock import patch
 
 import frappe
+from frappe.auth import LoginManager
 from frappe.desk.desktop import Workspace
 from frappe.tests.utils import FrappeTestCase
 
@@ -31,7 +32,9 @@ class TestAWorkspaceAsksOnlyTheTablesItNeeds(FrappeTestCase):
 		return patch.object(frappe.db, "sql", side_effect=sql)
 
 	def counting(self):
-		return [query for query in self.asked if "information_schema" in query.lower()]
+		"""The queries that count the rows of the tables. Frappe 16 also reads there the columns of one table: no count."""
+		asked = [query.lower().replace("`", "") for query in self.asked]
+		return [query for query in asked if "information_schema.tables" in query]
 
 	def page(self):
 		title = frappe.get_all("Workspace", filters={"public": 1}, pluck="name", limit=1)[0]
@@ -46,7 +49,7 @@ class TestAWorkspaceAsksOnlyTheTablesItNeeds(FrappeTestCase):
 		with self.listening():
 			page = self.page()
 			page._prepare_item(self.card(FILLED, EMPTY))
-			frappe.auth.LoginManager.setup_boot_cache(frappe._dict())
+			LoginManager.setup_boot_cache(frappe._dict())
 		self.assertEqual(self.counting(), [])
 
 	def test_a_card_says_what_it_waits_for(self):
