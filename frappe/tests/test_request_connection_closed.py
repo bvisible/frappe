@@ -18,6 +18,8 @@ import traceback
 import unittest
 from unittest.mock import patch
 
+from werkzeug.wrappers import Response
+
 import frappe
 from frappe.database.database import Database
 from frappe.tests.test_api import make_request
@@ -73,24 +75,27 @@ class TestRequestConnectionIsClosed(FrappeTestCase):
 			opened.append((database, database._conn.thread_id()))
 
 		client = get_test_client(use_cookies=False)
+		errors = []
 
 		def get():
+			# A response in every case: the thread of make_request reads and closes it on Frappe 16
 			try:
-				client.get(PING, buffered=True)  # buffered: werkzeug closes the response, as gunicorn does
+				return client.get(PING, buffered=True)  # buffered: werkzeug closes it, as gunicorn does
 			except BaseException as error:
 				error.add_note(traceback.format_exc())
-				return error
+				errors.append(error)
+				return Response()
 
 		with patch.object(Database, "connect", connect_and_remember):
 			for one in patches:
 				one.start()
 			try:
-				raised = make_request(target=get, args=(), kwargs={}, site=frappe.local.site)
+				make_request(target=get, args=(), kwargs={}, site=frappe.local.site)
 			finally:
 				for one in patches:
 					one.stop()
 		self.addCleanup(self.close_what_leaked, opened)
-		return raised, opened
+		return (errors[0] if errors else None), opened
 
 	@staticmethod
 	def close_what_leaked(opened):

@@ -211,7 +211,8 @@ class TestServeUpload(IntegrationTestCase):
 		captured = [None]
 		session = _make_session(captured)
 		frappe.set_user(user)
-		with patch("frappe.utils.chromium.page.get_host_url", return_value=PDF_HOST):
+		# //// Neoffice — Frappe develop has the renderer in frappe/utils/chromium/page.py; 16 has it here
+		with patch("frappe.utils.pdf_generator.page.get_host_url", return_value=PDF_HOST):
 			_make_page(session).intercept_request_for_local_resources()
 			_fire_request(captured[0], "req", PDF_HOST + url.lstrip("/"))
 		return session.send.call_args.args[:2]

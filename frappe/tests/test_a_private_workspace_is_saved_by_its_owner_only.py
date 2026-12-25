@@ -30,6 +30,7 @@ class TestAPrivateWorkspaceIsSavedByItsOwnerOnly(FrappeTestCase):
 				"label": LABEL,
 				"for_user": OWNER,
 				"public": 0,
+				"module": "Desk",  # mandatory on Frappe 16
 				"content": json.dumps(ORIGINAL),
 			}
 		).insert(ignore_permissions=True)
