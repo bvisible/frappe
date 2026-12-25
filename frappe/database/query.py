@@ -1192,6 +1192,22 @@ class Engine:
 		# Skip field permission check if doctype has no permissions defined
 		meta = frappe.get_meta(doctype)
 		if not meta.get_permissions(parenttype=parent_doctype):
+			# //// Neoffice — but the lines of a document have none of their own: a field of a level the person does not read in
+			# //// the document is refused, as on Frappe 15. Upstream returned here, and such a field came out by MAX, by « > » or by
+			# //// the order, the lines being listed themselves or joined. Its develop checks it with the permissions of the parent
+			# //// (frappe/frappe#46659), and refuses every field of the lines to whoever may only select the document: lists of our
+			# //// apps ask for them, so nothing else is refused here. To drop for upstream's once its version-16 has it.
+			if meta.istable and not parent_doctype:
+				df, parent = meta.get_field(fieldname), self.parent_doctype or self.doctype
+				levels = meta.get_permlevel_access("read", parenttype=parent, user=self.user)
+				if df and df.permlevel and df.permlevel not in levels:
+					frappe.throw(
+						_("You do not have permission to access field: {0}").format(
+							frappe.bold(f"{doctype}.{fieldname}")
+						),
+						frappe.PermissionError,
+						title=_("Permission Error"),
+					)
 			return
 
 		# Don't allow querying child table fields if user has only "select" permission
