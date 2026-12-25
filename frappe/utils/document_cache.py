@@ -84,12 +84,37 @@ def mark_cleared(prefix: str, being_changed: bool = False) -> None:
 	_mark_and_remove(being_changed, _mark(prefix))
 
 
+def mark_all_cleared() -> None:
+	"""Say that every document is being removed from the cache, and remove them once more when the transaction ends.
+
+	`frappe.clear_cache()` is often called before the commit (a rename changes by SQL the documents that name the renamed
+	one). A request begun before that commit still reads them as they were, and the mark left here dates from the start of
+	the current transaction: it would not stop it.
+	"""
+	mark_cleared(ALL_DOCUMENTS)
+	db = getattr(frappe.local, "db", None)
+	for callbacks in (getattr(db, "after_commit", None), getattr(db, "after_rollback", None)):
+		if callbacks is not None and _remove_all not in callbacks._functions:
+			callbacks.add(_remove_all)
+
+
+def _remove_all() -> None:
+	mark_cleared(ALL_DOCUMENTS)
+	frappe.cache.delete_keys(ALL_DOCUMENTS)
+
+
 def _forget_own(prefix: str) -> None:
 	"""Remove what this request kept for itself: `delete_keys`, which the caller runs next, finds the keys in Redis, and
 	a document that was not shared is not there. The request went on with the document as it was before its own save."""
 	begins = frappe.cache.make_key(prefix)
 	for key in [key for key in frappe.local.cache if isinstance(key, bytes) and key.startswith(begins)]:
 		del frappe.local.cache[key]
+
+	if prefix == ALL_DOCUMENTS:
+		# Frappe 16: those `client_cache.get_doc` keeps for the transaction. `clear_document_cache` drops one doctype's.
+		for kept in getattr(getattr(frappe.local, "db", None), "value_cache", {}).values():
+			if isinstance(kept, dict):
+				kept.pop("own_documents", None)
 
 
 def remove_document(key: str, being_changed: bool = False) -> None:
@@ -151,15 +176,10 @@ def share_document(key: str, doc, expires_in_sec: int | None = None, cache=None)
 	"""
 	cache = frappe.cache if cache is None else cache
 	local_key = cache.make_key(key)
-	shared = _write_unless_cleared(cache, key, local_key, doc, expires_in_sec)
-
-	# an expiring value is not kept in frappe.local, see RedisWrapper.set_value
-	if shared and expires_in_sec:
-		frappe.local.cache.pop(local_key, None)
-	else:
-		frappe.local.cache[local_key] = doc
-
-	return shared
+	# Kept by the request even when it expires in Redis, unlike what RedisWrapper.set_value does: a document found in
+	# Redis is kept too, and one just loaded was asked for a second time.
+	frappe.local.cache[local_key] = doc
+	return _write_unless_cleared(cache, key, local_key, doc, expires_in_sec)
 
 
 def _write_unless_cleared(cache, key: str, redis_key: bytes, doc, expires_in_sec: int | None) -> bool:
