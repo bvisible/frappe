@@ -372,7 +372,9 @@ class LoginManager:
 		self.user_type = self.info.user_type
 
 	def setup_boot_cache(self):
-		frappe.cache_manager.build_table_count_cache()
+		# //// Neoffice — upstream counts the rows of every table of the site here, at each sign-in (build_table_count_cache). Nothing
+		# //// reads those counts any more: a workspace asks the few tables it needs (desk/desktop.py: _doctype_contains_a_record,
+		# //// neoffice-maintenance#3771).
 		frappe.cache_manager.build_domain_restricted_doctype_cache()
 		frappe.cache_manager.build_domain_restricted_page_cache()
 
