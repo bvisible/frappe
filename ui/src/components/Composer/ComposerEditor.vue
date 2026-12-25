@@ -120,12 +120,13 @@
 									:style="toolbarFadeMask"
 									class="ml-1 flex items-center gap-1 overflow-x-auto p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
 								>
+									<!-- //// Neoffice — upstream writes this name in English; it goes through __() like the rest of ui/ -->
 									<Button
 										v-if="uploadFunction"
 										variant="ghost"
 										size="xs"
 										:icon="LucidePaperclip"
-										aria-label="Attach file"
+										:aria-label="__('Attach file')"
 										class="shrink-0"
 										:loading="isUploading"
 										:disabled="attachments.length >= maxAttachments"
@@ -152,7 +153,13 @@
 								</div>
 							</div>
 							<div class="flex shrink-0 items-center gap-2">
-								<Button v-if="!isEmpty" size="xs" label="Discard" @click="reset" />
+								<!-- //// Neoffice — upstream writes "Discard" in English; it goes through __() -->
+								<Button
+									v-if="!isEmpty"
+									size="xs"
+									:label="__('Discard')"
+									@click="reset"
+								/>
 								<!-- The spinner trails the label; Button's own `loading` would lead it. -->
 								<Button
 									variant="solid"
@@ -186,6 +193,8 @@ import {
 	RichTextKit,
 } from "frappe-ui/editor";
 import { sanitizeHtml } from "../../utils/sanitize";
+//// Neoffice — the words of this composer were English for every reader; same helper as RecipientSelect.vue
+import { translate as __ } from "../../utils/translate";
 import { isAllowedType } from "../FileUpload/useUploader";
 import type { ComposerEditorProps, CoreSubmitPayload, UploadedFile } from "./types";
 import { fullToolbar } from "./toolbar";
@@ -339,7 +348,8 @@ const ROW_HIDDEN = "!grid-rows-[0fr] opacity-0";
 const isUploading = ref(false);
 function addAttachment(file: UploadedFile) {
 	if (attachments.value.length >= props.maxAttachments) {
-		toast.error(`Attachment limit reached (${props.maxAttachments}).`);
+		//// Neoffice — said in the reader's language, upstream has it in English
+		toast.error(__("Attachment limit reached ({0}).", [props.maxAttachments]));
 		return;
 	}
 	attachments.value.push(file);
@@ -362,7 +372,8 @@ async function onAttachPicked(event: Event) {
 	if (!file || !props.uploadFunction) return;
 	// `accept` only filters the picker, which the user can switch to all files.
 	if (props.allowedFileTypes && !isAllowedType(file, props.allowedFileTypes)) {
-		toast.error(`"${file.name}" was skipped — file type not allowed.`);
+		//// Neoffice — said in the reader's language, upstream has it in English
+		toast.error(__('"{0}" was skipped — file type not allowed.', [file.name]));
 		return;
 	}
 	const epoch = uploadEpoch;
@@ -378,7 +389,8 @@ async function onAttachPicked(event: Event) {
 			file_size: uploaded.file_size,
 		});
 	} catch {
-		if (epoch === uploadEpoch) toast.error("Failed to upload the attachment.");
+		//// Neoffice — said in the reader's language, upstream has it in English
+		if (epoch === uploadEpoch) toast.error(__("Failed to upload the attachment."));
 	} finally {
 		if (epoch === uploadEpoch) isUploading.value = false;
 	}

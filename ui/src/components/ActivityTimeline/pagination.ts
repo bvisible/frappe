@@ -1,6 +1,8 @@
 import { createResource } from "frappe-ui";
 import { computed, reactive, ref, type Ref } from "vue";
 import type { Activity, CustomActivity, Pagination } from "./types";
+//// Neoffice — for the label of the "previous activity" row
+import { translate as __ } from "../../utils/translate";
 
 /** How far back each paged source has been read; everything else arrives whole on first load. */
 export interface PagedSources {
@@ -126,7 +128,10 @@ export function createHistoryPagination(
     // in-feed row above the oldest paged row; the copy lives here, not in the component
     loadMore: {
       position: "inline" as const,
-      label: "Show previous activity",
+      //// Neoffice — read on each access, once the catalogue is there; upstream has it in English
+      get label() {
+        return __("Show previous activity");
+      },
       icon: "lucide-chevrons-up",
     },
   });

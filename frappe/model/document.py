@@ -577,6 +577,7 @@ class Document(_DocumentBase):
 				missing = frappe.DoesNotExistError(doctype=self.doctype)
 				missing.unsaid = True
 				try:
+					# //// Neoffice — see the block marker above: throws the unsaid exception
 					frappe.throw(_("{0} {1} not found").format(_(self.doctype), self.name), missing)
 				finally:
 					frappe.flags.mute_messages = muted

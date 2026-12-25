@@ -18,7 +18,10 @@
 				<slot name="empty">
 					<div class="flex flex-col items-center justify-center gap-3 py-8">
 						<LucideActivity class="h-7 w-7 text-ink-gray-4" />
-						<span class="text-md font-medium text-ink-gray-8">No activity yet</span>
+						<!-- //// Neoffice — through __(), upstream has it in English -->
+						<span class="text-md font-medium text-ink-gray-8">{{
+							__("No activity yet")
+						}}</span>
 					</div>
 				</slot>
 			</div>
@@ -143,6 +146,8 @@ import LogItem from "./LogItem.vue";
 import TagLogItem from "./TagLogItem.vue";
 import type { Activity, ActivityTimelineProps, CustomActivity } from "./types";
 import VersionItem from "./VersionItem.vue";
+//// Neoffice — for the words of an empty feed
+import { translate as __ } from "../../utils/translate";
 
 const props = withDefaults(defineProps<ActivityTimelineProps>(), {
 	loading: false,

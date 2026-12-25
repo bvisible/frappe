@@ -2,11 +2,12 @@
 	<!-- an iframe is costly to build, so it waits until its row nears the visible feed;
 	     the placeholder is the iframe's own size before it loads -->
 	<div ref="rootRef" class="w-full">
+		<!-- //// Neoffice — the frame's name through __(), upstream has it in English -->
 		<iframe
 			v-if="isNear"
 			ref="iframeRef"
 			:srcdoc="htmlContent"
-			title="Email content"
+			:title="__('Email content')"
 			sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
 			referrerpolicy="no-referrer"
 			class="prose-f email-fade block h-10 w-full"

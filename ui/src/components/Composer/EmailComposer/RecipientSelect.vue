@@ -36,9 +36,10 @@
 						}}</span>
 					</span>
 				</Tooltip>
+				<!-- //// Neoffice — the button's name through __(), upstream has it in English -->
 				<button
 					class="grid size-4 place-items-center rounded-1 text-ink-gray-5 hover:bg-surface-gray-4"
-					aria-label="Remove recipient"
+					:aria-label="__('Remove recipient')"
 					@click.stop="removeTag"
 				>
 					<LucideX class="size-3" />
@@ -177,7 +178,8 @@ const searchResults = computedAsync<Recipient[]>(
 	[],
 	{
 		evaluating: loading,
-		onError: () => toast.error("Couldn't load recipients."),
+		//// Neoffice — said in the reader's language, upstream has it in English
+		onError: () => toast.error(__("Couldn't load recipients.")),
 	}
 );
 </script>

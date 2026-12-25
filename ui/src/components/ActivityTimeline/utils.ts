@@ -1,7 +1,9 @@
 import { dayjsLocal } from "frappe-ui";
 import { ref, type Ref } from "vue";
 
-export const dateTooltipFormat = "ddd, MMM D, YYYY h:mm A";
+//// Neoffice — upstream fixes the American order ("ddd, MMM D, YYYY h:mm A"); "llll" writes exactly that in English and
+//// the order of the language elsewhere, once the host has set the locale of dayjs ("ven. 25 déc. 2026 15:04").
+export const dateTooltipFormat = "llll";
 
 export function dateFormat(date?: string, format = dateTooltipFormat): string {
   if (!date) return "";
