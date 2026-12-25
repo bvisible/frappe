@@ -65,5 +65,6 @@ class TestAPrivateWorkspaceIsSavedByItsOwnerOnly(FrappeTestCase):
 
 	def test_its_owner_still_saves_it(self):
 		with as_role(OWNER):
-			save_page(TITLE, 0, "{}", json.dumps(FORGED))
+			# //// Neoffice: Frappe 16 takes the page's name; Frappe 15 took its title and built the name itself.
+			save_page(LABEL, 0, "{}", json.dumps(FORGED))
 		self.assertEqual(self._content(), FORGED)
