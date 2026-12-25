@@ -4,6 +4,7 @@
 # //// counts for an address of its own, because the counters live in Redis and outlive a run.
 import re
 import uuid
+from ipaddress import ip_address
 from unittest.mock import patch
 
 import frappe
@@ -20,7 +21,8 @@ BROWSER = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
 class TestThePageOfARateLimit(FrappeAPITestCase):
 	def setUp(self):
 		super().setUp()
-		self.address = f"203.0.113.{uuid.uuid4().int % 250 + 1}-{uuid.uuid4().hex[:8]}"
+		# a real address of the range kept for examples (2001:db8::/32): frappe reads nothing else in the header
+		self.address = str(ip_address((0x20010DB8 << 96) + (uuid.uuid4().int >> 32)))
 		self.addCleanup(self.forget_the_counters)
 
 	def forget_the_counters(self):
