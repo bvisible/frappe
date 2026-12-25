@@ -242,7 +242,6 @@ class Newsletter(WebsiteGenerator):
 		if self.content_type == "HTML":
 			message = self.message_html
 
-		# //// Neoffice — neoffice-maintenance#3807: a newsletter is written in the site: the restricted set
 		html = frappe.render_template(message, {"doc": self.as_dict()}, restrict_globals=True)
 
 		return self.add_source(html, medium=medium)

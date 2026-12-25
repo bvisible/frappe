@@ -12,7 +12,6 @@ from unittest.mock import patch
 
 from pypdf import PdfReader
 
-import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import pdf_network_guard
 from frappe.utils.pdf import get_pdf
@@ -112,18 +111,18 @@ class TestPdfEnginesLoadTheSiteAndPublicServersOnly(FrappeTestCase):
 		return patch("socket.getaddrinfo", side_effect=getaddrinfo)
 
 	def test_a_print_does_not_show_what_a_local_address_answers(self):
-		"""A frame at a local address stops the print, with the address named: its answer is never printed."""
+		"""A frame at a local address is never loaded nor printed. Frappe goes on without a resource wkhtmltopdf could
+		not reach (FrappePDFKit.handle_error, since 15.132 and 16), a frame included: the print is made without it."""
 		for address in (
 			f"http://127.0.0.1:{self.port}/secret",
 			f"http://localhost:{self.port}/secret",
 			f"http://[::ffff:127.0.0.1]:{self.port}/secret",
 		):
 			with self.subTest(address=address):
-				with self.assertRaises(frappe.ValidationError) as refused:
-					get_pdf(_html(address))
+				text = _text(get_pdf(_html(address)))
 
-				self.assertIn("neither this site nor a public server", str(refused.exception))
-				self.assertIn(str(self.port), str(refused.exception))
+				self.assertIn("Start of the print", text)
+				self.assertNotIn(SECRET, text)
 		self.assertEqual(_Inside.hits, [])
 
 	def test_a_letter_head_at_a_local_address_is_not_loaded_and_the_print_goes_on(self):

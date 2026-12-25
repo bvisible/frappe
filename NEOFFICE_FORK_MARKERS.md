@@ -293,6 +293,34 @@ none of it was introduced by the merge. "TO REVIEW" rows are candidates to go ba
 | `frappe/core/form_tour/doctype/doctype.json`, `frappe/custom/form_tour/custom_field/custom_field.json`, `frappe/printing/form_tour/letter_head/letter_head.json`, `frappe/printing/form_tour/print_format/print_format.json` | Form tours re-exported with the keys of a newer Form Tour schema (`hide_buttons`, `offset_x`…). TO REVIEW: no functional change identified | 4e23539603 |
 | `frappe/custom/module_onboarding/customization/customization.json`, `frappe/website/module_onboarding/website/website.json`, `frappe/website/onboarding_step/add_blog_category/add_blog_category.json`, `frappe/website/onboarding_step/create_blogger/create_blogger.json`, `frappe/website/onboarding_step/enable_website_tracking/enable_website_tracking.json`, `frappe/website/onboarding_step/introduction_to_website/introduction_to_website.json`, `frappe/website/onboarding_step/web_page_tour/web_page_tour.json` | Onboarding: our help address instead of the ERPNext documentation link, form tours switched off on the website steps | 7446c62c35, 4e23539603 |
 
+## Merge record — upstream version-15 v15.132.1, 2026-12-25
+
+From `v15.130.1` (171 commits: 15.131.0 to 15.132.1). Baseline from here on: `git diff v15.132.1 version-15`.
+
+- **Absorbed**: the visitor's address read from the right of `X-Forwarded-For`, through local and private proxies only
+  (`get_client_ip`); `Restrict IP` as IPv4 and IPv6 networks; uploads limited to 300 a minute for each account; the HTTP method
+  of a function called through a search, a tree or the mapper; the sessions of a disabled account refused and all cleared;
+  the import file and the Google Sheets address checked before they are read; secrets masked in nested tracebacks; the
+  escaping of a number card's condition and of a CSV header; `site_config.json` written atomically; the document's language
+  in a bulk print; a PDF kept when an outside resource does not load; the helpers between a user's ID and their email.
+- **Conflicts kept by hand** (10 files): `__init__.py`, `desk/reportview.py`, `tests/test_reportview.py` (both sides),
+  `installer.py` (our atomic write of the site configuration, which also keeps the file's owner and mode), `translate.py`
+  (upstream's restored print language, then our own functions), `auth.py`, `newsletter.py`, `geo/country_info.py`,
+  `tests/test_translate.py` (upstream's side: ours were the same corrections, made first), the test below.
+- **Retired, upstream has it**: our own reading of `X-Forwarded-For` in `auth.py` and its test
+  `tests/test_neoffice_request_ip_is_the_proxys_entry.py`: upstream's `get_client_ip` has its own tests, and also refuses the
+  header of a peer that is no proxy.
+- **Changed without a conflict** — `utils/pdf.py`: upstream now lets wkhtmltopdf bypass every proxy towards the site's own
+  hosts (`bypass-proxy-for`), any port included, which undoes our guard (neoffice-maintenance#3827). The option is taken out
+  again, as on 16: the guard answers for the site at its own address and port, and for its other domains
+  (`pdf_network_guard.other_domains`). A frame at a refused address is left out of the print, which is made: upstream's
+  `handle_error` no longer stops on it.
+- **Catalogues**: the 13 `locale/*.po` merged entry by entry (French: 1 343 of ours kept over upstream, 210 only ours, one kept
+  that upstream removed). Twelve entries appended at the end of `fr.po`, `de.po` and `it.po` for the messages a client reads
+  that upstream has not translated yet (`Restrict IP`, user permissions, a file one may not open).
+- **Migration**: `frappe.patches.v16_0.convert_user_restrict_ip_to_cidr` rewrites the partial IPv4 addresses of `Restrict IP`
+  as networks (`10.0.0` becomes `10.0.0.0/24`) and tells the System Managers of what it cannot read. No dependency changes.
+
 ## Merge record — upstream version-15 v15.130.1, 2026-12-11
 
 From `v15.127.1` (274 commits: 15.128.0 to 15.130.1). Baseline from here on: `git diff v15.130.1 version-15`.

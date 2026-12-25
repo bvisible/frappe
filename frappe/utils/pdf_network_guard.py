@@ -6,7 +6,8 @@ and wkhtmltopdf prints the answer in the document: a print could show what a ser
 answers (the browser's debugging port, qdrant, socket.io), and on a multi-site bench what the server serves to the
 other sites. So an engine loads:
 
-- the site itself, at its own name, on port 80, 443 or the port of its address;
+- the site itself, at its own name or at one of its other domains (`domains` in site_config), on port 80, 443 or
+  the port of its address;
 - a public server, at an address checked when the connection is made (frappe/utils/public_request.py);
 
 and nothing else. A loopback, private, link-local or metadata address, or one of the server's own interfaces, is
@@ -18,8 +19,8 @@ SOCKS5 proxy that lives in the worker for one render: wkhtmltopdf by its `proxy`
 Chrome by the proxy of the render's browser context (`start_guard`, pdf_generator/browser.py). Every connection goes
 through the proxy, after a redirect too; the proxy checks the name and connects to the address it checked.
 
-Both engines skip an image or a style sheet they may not load and go on. A frame wkhtmltopdf may not load fails the
-render, as an unreachable frame always did, and `throw_if_refused` then names the address to the person.
+Both engines leave out what they may not load, a frame included, and go on: the address is in the Error Log (`stop`). A
+render that fails for another reason names it to the person (`throw_if_refused`).
 """
 
 import contextlib
@@ -49,7 +50,16 @@ def own_site() -> tuple[str, frozenset]:
 	return (url.hostname or "").lower().rstrip("."), frozenset(ports)
 
 
-def allowed_addresses(host: str, port: int, site: tuple[str, frozenset]) -> list[str]:
+def other_domains() -> frozenset:
+	"""The other names the site is served at: the ones upstream lets wkhtmltopdf reach (pdf.py)."""
+	from frappe.utils.pdf import _pdf_bypass_proxy_hosts
+
+	return frozenset(host.lower().rstrip(".") for host in _pdf_bypass_proxy_hosts())
+
+
+def allowed_addresses(
+	host: str, port: int, site: tuple[str, frozenset], domains: frozenset = frozenset()
+) -> list[str]:
 	"""The addresses an engine may connect to for (host, port), or an empty list. `site` is own_site()."""
 	name = (host or "").lower().rstrip(".")
 	if not name:
@@ -59,7 +69,7 @@ def allowed_addresses(host: str, port: int, site: tuple[str, frozenset]) -> list
 	except (OSError, UnicodeError):
 		return []
 	addresses = list(dict.fromkeys(item[4][0] for item in found))
-	if name == site[0] and port in site[1]:
+	if (name == site[0] or name in domains) and port in site[1]:
 		return addresses
 	if addresses and all(is_public_address(address) for address in addresses):
 		return addresses
@@ -68,7 +78,8 @@ def allowed_addresses(host: str, port: int, site: tuple[str, frozenset]) -> list
 
 def start_guard() -> "_Socks5Guard":
 	"""A SOCKS5 proxy for one render, started: it lets through allowed addresses only. Stop it with stop()."""
-	guard = _Socks5Guard(own_site())
+	# read here, in the request's thread: the guard's threads have no site
+	guard = _Socks5Guard(own_site(), other_domains())
 	guard.start()
 	return guard
 
@@ -86,8 +97,9 @@ def guarded_proxy():
 class _Socks5Guard:
 	"""A SOCKS5 server on loopback for one render: CONNECT only, without authentication, to allowed addresses."""
 
-	def __init__(self, site):
+	def __init__(self, site, domains=frozenset()):
 		self.site = site
+		self.domains = domains
 		self.refused = []
 		self._listener = socket.create_server(("127.0.0.1", 0))
 		self._listener.settimeout(0.2)
@@ -156,7 +168,7 @@ class _Socks5Guard:
 			port = struct.unpack("!H", _read(client, 2))[0]
 			if command != 1:
 				return _reply(client, _NOT_SUPPORTED)
-			addresses = allowed_addresses(host, port, self.site)
+			addresses = allowed_addresses(host, port, self.site, self.domains)
 			if not addresses:
 				self.refused.append(f"{host}:{port}")
 				return _reply(client, _REFUSED)

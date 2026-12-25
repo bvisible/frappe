@@ -70,6 +70,12 @@ class FrappePDFKit(OriginalPDFKit):
 		"""
 		return {}
 
+	@staticmethod
+	def handle_error(exit_code, stderr):
+		if exit_code == 1 and "due to network error" in stderr:
+			return
+		OriginalPDFKit.handle_error(exit_code, stderr)
+
 
 # Replace PDFKit in all relevant modules
 pdfkit.PDFKit = FrappePDFKit
@@ -139,7 +145,16 @@ def get_pdf(html, options=None, output: PdfWriter | None = None, smart_shrinking
 	html = scrub_urls(html)
 	html, options = prepare_options(html, options)
 
-	options.update({"disable-javascript": "", "disable-local-file-access": ""})
+	options.update(
+		{
+			"disable-javascript": "",
+			"disable-local-file-access": "",
+			# //// Neoffice — neoffice-maintenance#3827: upstream pins wkhtmltopdf to a dead proxy and lets it go around it
+			# //// for the site's hosts ("proxy", "bypass-proxy-for"): any port of those hosts is then reached directly,
+			# //// and a public image is blocked. Ours gives it a guard proxy below, which allows the site's hosts on
+			# //// their ports and public servers, so both options are left out here (as on version-16).
+		}
+	)
 
 	filedata = ""
 	if not smart_shrinking and Version(get_wkhtmltopdf_version()) > Version("0.12.3"):
@@ -148,8 +163,8 @@ def get_pdf(html, options=None, output: PdfWriter | None = None, smart_shrinking
 	try:
 		# Set filename property to false, so no file is actually created
 		# //// Neoffice — neoffice-maintenance#3827: wkhtmltopdf loads the site and public servers only, through a
-		# //// proxy that checks every connection it opens (frappe/utils/pdf_network_guard.py). A frame it may
-		# //// not load fails the render, as an unreachable frame always did: the person reads which address.
+		# //// proxy that checks every connection it opens (frappe/utils/pdf_network_guard.py). What it may not
+		# //// load is left out of the print (handle_error above); a render that fails for another reason names it.
 		from frappe.utils.pdf_network_guard import guarded_proxy
 
 		with guarded_proxy() as guard:
@@ -252,6 +267,42 @@ def get_file_data_from_writer(writer_obj):
 
 	# Read up to size bytes from the object and return them
 	return stream.read()
+
+
+def _pdf_bypass_proxy_hosts() -> list[str]:
+	"""Hosts wkhtmltopdf is allowed to fetch from while rendering a PDF.
+
+	The report HTML is built client-side and posted back, so its asset URLs are
+	absolute against whichever domain the user is browsing. wkhtmltopdf is pinned
+	to a dead proxy and only bypasses it for these hosts, so a site reached via a
+	secondary domain would otherwise fail every asset fetch with UnknownNetworkError.
+
+	Always allows the canonical host. Additional hosts (e.g. a site's alternate
+	domains) can be allowed via the `domains` site config key. The bypass list is
+	limited to these, so genuinely external resources stay blocked.
+	"""
+	hosts = {_hostname(frappe.utils.get_url(allow_header_override=False))}
+	# //// Neoffice — a domain added with its certificate (`bench setup add-domain --ssl-certificate`) is a dict in the site
+	# //// config: upstream 15 reads it as a string and the PDF dies on a TypeError. As upstream 16 does; drop with it.
+	hosts.update(
+		_hostname(domain["domain"] if isinstance(domain, dict) else domain)
+		for domain in (frappe.conf.domains or [])
+	)
+	hosts.discard(None)
+	return sorted(hosts)
+
+
+def _hostname(value: str) -> str | None:
+	"""Bare hostname for a `--bypass-proxy-for` entry.
+
+	wkhtmltopdf wants a bare host, but config values may arrive as a full URL,
+	with a scheme, or with a port (e.g. "https://a.com", "a.com:443"). urlparse
+	only finds the host in the netloc, so give bare values one before parsing —
+	otherwise an un-normalized entry silently fails the bypass for that domain.
+	"""
+	if "://" not in value:
+		value = "//" + value
+	return urlparse(value).hostname
 
 
 def prepare_options(html, options):
