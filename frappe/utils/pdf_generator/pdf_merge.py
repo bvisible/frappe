@@ -38,6 +38,10 @@ class PDFTransformer:
 		if not header and not footer:
 			return body
 
+		# //// Neoffice — added: pypdf 7 moves and merges the pages of a writer only. Upstream does it on the pages of the
+		# //// readers it is given, refused since 7.0.0 (a print with a letterhead then fails). To drop once upstream does it.
+		header, body, footer = (part and PdfWriter(clone_from=part) for part in (header, body, footer))
+
 		body_height = body.pages[0].mediabox.top
 		body_transform = header_height = footer_height = header_body_top = 0
 

@@ -26,7 +26,9 @@ dependencies = [
     # We depend on internal attributes,
     # do NOT add loose requirements on PyMySQL versions.
     "PyMySQL==1.1.1",
-    "pypdf==6.21.4",
+    # //// Neoffice — upstream: pypdf==6.21.4. The fix of the last advisory on the reader is in the 7 series only, and the
+    # PDFs we read come from outside. pdf_generator/pdf_merge.py follows. Take upstream's pin again once it is at 7.2.0.
+    "pypdf==7.2.0",
     "PyPika @ git+https://github.com/frappe/pypika@7ef6e40215d46cd531e8c4e58650b84c11abbd04",
     "PyQRCode~=1.2.1",
     "PyYAML~=6.0.2",
