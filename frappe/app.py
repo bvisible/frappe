@@ -192,12 +192,28 @@ def application(request: Request):
 			raise NotFound
 
 	except Exception as e:
-		response = e.get_response(request.environ) if isinstance(e, HTTPException) else handle_exception(e)
-		if db := getattr(frappe.local, "db", None):
-			db.rollback(chain=True)
+		# //// Neoffice — upstream answers with `handle_exception(e)`: see answer_exception(). The rollback is guarded, as the
+		# //// hooks below already are: on a connection that is gone it raised over the response.
+		response = (
+			e.get_response(request.environ) if isinstance(e, HTTPException) else answer_exception(e, request)
+		)
+		try:
+			if db := getattr(frappe.local, "db", None):
+				db.rollback(chain=True)
+		except Exception:
+			frappe.logger().error(f"Failed to roll back {request.method} {request.path}", exc_info=True)
 
 	else:
-		sync_database()
+		# //// Neoffice — the commit of a method that answered can be what finds the connection gone: the caller reads an
+		# //// error and never the method's answer, since nothing of it was kept. Any other failure leaves the request as
+		# //// upstream lets it (the connection is closed by after_response_wrapper).
+		try:
+			sync_database()
+		except Exception as e:
+			if not is_connection_lost():
+				raise
+			frappe.local.response.pop("message", None)
+			response = answer_exception(e, request)
 
 	finally:
 		# Important note:
@@ -214,6 +230,51 @@ def application(request: Request):
 	process_response(response)
 
 	return response
+
+
+# //// Neoffice — CR_SERVER_GONE_ERROR, CR_SERVER_LOST, CR_SERVER_LOST_EXTENDED: see is_connection_lost()
+SERVER_IS_GONE = (2006, 2013, 2055)
+
+
+def is_connection_lost() -> bool:
+	"""Whether the connection of this request is gone (killed or timed out by the server, network cut)."""
+	# //// Neoffice — added with answer_exception(). Frappe 15 has pymysql, which drops its socket when a query finds the
+	# //// server gone: `open` says so. Frappe 16 talks through mysqlclient, whose `open` only says that nobody closed it:
+	# //// the server is asked. A driver with neither (psycopg2 has `closed`) is left to upstream's behaviour.
+	connection = getattr(frappe.db, "_conn", None) if frappe.db else None
+	if connection is None:
+		return False
+	if not getattr(connection, "open", True):
+		return True
+	if not type(connection).__module__.startswith("MySQLdb"):
+		return False
+	try:
+		connection.ping()
+	except Exception as e:
+		return bool(e.args) and e.args[0] in SERVER_IS_GONE
+	return False
+
+
+def answer_exception(e: Exception, request: Request) -> Response:
+	"""handle_exception(), on a connection that works: what failed is written before anything asks the database again."""
+	# //// Neoffice — added: upstream calls handle_exception() straight. It reads the database to answer (is a traceback
+	# //// allowed, the error page), so when the connection was the thing that failed it raised in its turn: the visitor
+	# //// read a bare « Internal Server Error », and no log said which request failed nor of what
+	# //// (neoffice-maintenance#3558). The log file comes first, with the request and the whole chain of exceptions, then
+	# //// a new connection, on which the request is answered and logged like any other. The lost transaction stays lost.
+	# //// Drop this when upstream answers a request whose connection died.
+	if not is_connection_lost():
+		try:
+			return handle_exception(e)
+		except Exception:
+			if not is_connection_lost():
+				raise
+
+	frappe.logger().error(
+		f"The database connection was lost during {request.method} {request.path}", exc_info=e
+	)
+	frappe.db.connect()  # the connection it replaces is dead: mysqlclient frees it with its last reference
+	return handle_exception(e)
 
 
 def run_after_request_hooks(request, response):
