@@ -41,6 +41,9 @@ global_cache_keys = (
 	"domain_restricted_doctypes",
 	"domain_restricted_pages",
 	"information_schema:counts",
+	# //// Neoffice — the document types known to hold a record (desk/desktop.py: Workspace._doctype_contains_a_record), forgotten with
+	# //// everything else at a clear-cache, as upstream forgets its counts (the line above).
+	"doctypes_with_a_record",
 	"db_tables",
 	"server_script_autocompletion_items",
 	*doctype_map_keys,

@@ -9,9 +9,9 @@ import frappe
 from frappe import DoesNotExistError, ValidationError, _, _dict
 from frappe.boot import get_allowed_pages, get_allowed_reports
 from frappe.cache_manager import (
+	# //// Neoffice — upstream takes build_table_count_cache here too: see _doctype_contains_a_record.
 	build_domain_restriced_doctype_cache,
 	build_domain_restriced_page_cache,
-	build_table_count_cache,
 )
 from frappe.core.doctype.custom_role.custom_role import get_custom_allowed_roles
 
@@ -67,7 +67,8 @@ class Workspace:
 				]
 			self.onboardings = []
 
-			self.table_counts = get_table_with_counts()
+			# //// Neoffice — upstream loads the row count of every table of the site here; see _doctype_contains_a_record.
+			self.table_counts = {}
 		self.restricted_doctypes = (
 			frappe.cache.get_value("domain_restricted_doctypes") or build_domain_restriced_doctype_cache()
 		)
@@ -174,17 +175,20 @@ class Workspace:
 		self.number_cards = {"items": self.get_number_cards()}
 		self.custom_blocks = {"items": self.get_custom_blocks()}
 
+	# //// Neoffice — upstream reads the row count of every table of the site from information_schema (cache_manager:
+	# //// build_table_count_cache), at each sign-in and at the first workspace after a clear-cache, to answer one question: does this
+	# //// document type hold a record? For a row count MariaDB opens each table: 1,863 of them on one of our sites, 23 s on a server just
+	# //// started, 147 s when five sites do it together (neoffice-maintenance#3771). A workspace asks it of 14 document types at most: we
+	# //// ask those tables for one row, and remember the ones that have one until the next clear-cache. One that is empty is asked again,
+	# //// so its card changes with its first record. To drop if upstream stops counting every table.
 	def _doctype_contains_a_record(self, name):
-		exists = self.table_counts.get(name, False)
+		if name not in self.table_counts:
+			self.table_counts[name] = bool(
+				frappe.cache.hget("doctypes_with_a_record", name)
+			) or _holds_a_record(name)
 
-		if not exists and frappe.db.exists(name):
-			if not frappe.db.get_value("DocType", name, "issingle"):
-				exists = bool(frappe.get_all(name, limit=1))
-			else:
-				exists = True
-			self.table_counts[name] = exists
-
-		return exists
+		# //// Neoffice — upstream reads the document type here when the counts did not know it: done above.
+		return self.table_counts[name]
 
 	def _prepare_item(self, item):
 		if item.dependencies:
@@ -667,12 +671,16 @@ def get_workspace_sidebar_items(current_workspace: str | None = None):
 	}
 
 
-def get_table_with_counts():
-	counts = frappe.cache.get_value("information_schema:counts")
-	if not counts:
-		counts = build_table_count_cache()
-
-	return counts
+# //// Neoffice — in place of upstream's get_table_with_counts(), see Workspace._doctype_contains_a_record. No frappe.get_all here: it
+# //// loads the meta of each document type, some ten queries on a cache just cleared, to read one row.
+def _holds_a_record(name):
+	doctype = frappe.db.get_value("DocType", name, ["issingle", "is_virtual"], as_dict=True)
+	if not doctype or doctype.is_virtual:
+		return False
+	holds = bool(doctype.issingle or frappe.db.sql(f"select 1 from `tab{name}` limit 1"))
+	if holds:
+		frappe.cache.hset("doctypes_with_a_record", name, True)
+	return holds
 
 
 def get_custom_reports_and_doctypes(module):
