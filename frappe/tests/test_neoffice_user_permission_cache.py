@@ -7,6 +7,7 @@
 # //// Nothing is committed: `commit_but_the_rows` takes the rows back, then does what a commit does next. What is judged is
 # //// what Redis holds afterwards for a process that has read nothing yet: the next request reads the database, or that.
 from contextlib import contextmanager
+from unittest.mock import patch
 
 import frappe
 from frappe.core.doctype.user_permission.user_permission import get_user_permissions
@@ -123,3 +124,36 @@ class TestUserPermissionsAcrossWorkers(FrappeTestCase):
 	def test_what_an_ordinary_request_reads_serves_every_process(self):
 		self.read(self.worker())
 		self.assertIsNotNone(self.left_for_everybody())
+
+
+class TestWhoseUserPermissionsAreAnswered(FrappeTestCase):
+	"""Over the web an account reads its own; the code of the server names whom it likes."""
+
+	METHOD = "frappe.core.doctype.user_permission.user_permission.get_user_permissions"
+
+	def setUp(self):
+		if get_user_permissions not in frappe.whitelisted:
+			self.skipTest("Frappe 16 does not open this method to the web")
+		frappe.cache.hset("user_permissions", ACCOUNT, frappe._dict(Role=[frappe._dict(doc=ROLE)]))
+		self.addCleanup(frappe.cache.hdel, "user_permissions", ACCOUNT)
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user("Guest")
+
+	def asked(self, path, cmd=None):
+		request, form = frappe._dict(path=path), frappe._dict(cmd=cmd)
+		with (
+			patch.object(frappe.local, "request", request, create=True),
+			patch.object(frappe.local, "form_dict", form),
+		):
+			return get_user_permissions(ACCOUNT)
+
+	def test_the_method_called_by_its_path_answers_for_the_caller(self):
+		self.assertEqual(self.asked(f"/api/method/{self.METHOD}", self.METHOD), {})
+
+	def test_so_does_the_second_version_of_the_api(self):
+		self.assertEqual(self.asked(f"/api/v2/method/{self.METHOD}"), {})
+		self.assertEqual(self.asked("/api/v2/method/User Permission/get_user_permissions/"), {})
+
+	def test_another_method_of_the_server_reads_whom_it_names(self):
+		other = "frappe.desk.reportview.get"
+		self.assertEqual(self.asked(f"/api/method/{other}", other)["Role"][0].doc, ROLE)
