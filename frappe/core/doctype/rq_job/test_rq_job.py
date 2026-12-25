@@ -2,9 +2,12 @@
 
 # See license.txt
 
+import subprocess  # //// Neoffice — test_memory_usage measures a worker in a process of its own
+import sys  # //// Neoffice — idem
 import time
 from unittest.mock import patch
 
+from rq import Queue  # //// Neoffice — idem
 from rq import exceptions as rq_exc
 from rq.job import Job
 
@@ -13,7 +16,9 @@ from frappe.core.doctype.rq_job.rq_job import RQJob, remove_failed_jobs, stop_jo
 from frappe.installer import update_site_config
 from frappe.tests.utils import FrappeTestCase, timeout
 from frappe.utils import cstr, execute_in_shell
-from frappe.utils.background_jobs import get_job_status, is_job_enqueued
+
+# //// Neoffice — get_redis_conn: idem
+from frappe.utils.background_jobs import execute_job, get_job_status, get_redis_conn, is_job_enqueued
 
 
 @timeout(seconds=60)
@@ -167,10 +172,34 @@ class TestRQJob(FrappeTestCase):
 	def test_memory_usage(self):
 		if frappe.db.db_type != "mariadb":
 			return
-		job = frappe.enqueue("frappe.utils.data._get_rss_memory_usage")
-		self.check_status(job, "finished")
-
-		rss = job.latest_result().return_value
+		# //// Neoffice — upstream reads it in a forked job of the bench's worker. That worker no longer forks
+		# //// (background_jobs.WorkerNoFork, neoffice-maintenance#3599) and holds what all its earlier jobs imported, so the
+		# //// figure said nothing of a simple job any more: a new worker that forks, as before, runs it on a queue of its own.
+		queue = Queue(f"neoffice-memory-test-{frappe.generate_hash(length=8)}", connection=get_redis_conn())
+		self.addCleanup(queue.delete, delete_jobs=True)
+		job = queue.enqueue_call(
+			execute_job,
+			kwargs={
+				"site": frappe.local.site,
+				"user": "Administrator",
+				"method": "frappe.utils.data._get_rss_memory_usage",
+				"event": None,
+				"job_name": "memory",
+				"is_async": True,
+				"kwargs": {},
+			},
+		)
+		worker = f"""
+import frappe
+from rq import Queue, Worker
+from frappe.utils.background_jobs import get_redis_conn
+frappe.init(site={frappe.local.site!r})
+connection = get_redis_conn()
+Worker([Queue({queue.name!r}, connection=connection)], connection=connection).work(burst=True)
+"""
+		ran = subprocess.run([sys.executable, "-c", worker], capture_output=True, text=True)
+		self.assertEqual(ran.returncode, 0, ran.stderr)
+		rss = job.return_value()
 		msg = """Memory usage of simple background job increased. Potential root cause can be a newly added python module import. Check and move them to approriate file/function to avoid loading the module by default."""
 
 		# If this starts failing analyze memory usage using memray or some equivalent tool to find

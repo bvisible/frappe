@@ -1,8 +1,10 @@
+import faulthandler  # //// Neoffice — the worker without fork (see WorkerNoFork)
 import gc
 import os
 import random  # //// Neoffice — the worker without fork (see WorkerNoFork)
 import signal  # //// Neoffice — the worker without fork (see WorkerNoFork)
 import socket
+import sys  # //// Neoffice — the worker without fork (see WorkerNoFork)
 import time
 from collections import defaultdict
 from collections.abc import Callable
@@ -33,7 +35,6 @@ import frappe.monitor
 from frappe import _
 from frappe.utils import CallbackManager, cint, get_bench_id
 from frappe.utils.commands import log
-from frappe.utils.data import sbool  # //// Neoffice — the worker without fork (see WorkerNoFork)
 from frappe.utils.deprecations import deprecation_warning
 from frappe.utils.redis_queue import RedisQueue
 
@@ -47,6 +48,12 @@ MAX_QUEUED_JOBS = 500  # frappe.enqueue will start failing when these many jobs 
 # //// Neoffice — the worker without fork (see WorkerNoFork), values of upstream v16 (frappe/frappe e2bd3abd62)
 RQ_MAX_JOBS = 5000  # Restart NOFORK workers after every N number of jobs
 RQ_MAX_JOBS_JITTER = 50  # Random difference in max jobs to avoid restarting at same time
+
+# //// Neoffice — added: when a worker without fork gives its memory back (see _NoForkWorkerMixin.give_memory_back)
+RQ_LEAST_AVAILABLE_MEMORY = 15  # % of the machine's memory: under it, the fleet's own check warns
+RQ_MEMORY_WORTH_A_RESTART = 100 * 1024 * 1024  # held beyond the worker's start: a restart must give back
+RQ_LEAST_AGE = 10 * 60  # seconds: a restart costs a few seconds of CPU, at most one every ten minutes
+RQ_RECORD_OUTLIVES_WORKER = 10 * 60  # seconds: for the next worker to settle the job this one died with
 
 _redis_queue_conn = None
 
@@ -208,7 +215,7 @@ def execute_job(site, method, event, job_name, kwargs, user=None, is_async=True,
 	retval = None
 
 	if is_async:
-		# //// Neoffice — neoffice-maintenance#3804: in a worker without fork (`background_workers_nofork`) every job of
+		# //// Neoffice — neoffice-maintenance#3804: in a worker without fork (WorkerNoFork) every job of
 		# //// every site runs in one process, and a job that failed BEFORE the `try` below (init, connect, the import of
 		# //// its method, a before_job hook) left frappe.local initialised: `frappe.init` without `force` then returned
 		# //// at once, so the next job ran in that leftover local, on the failed job's site and database (another
@@ -320,25 +327,55 @@ class FrappeWorker(Worker):
 # //// `prepare_execution` there: the job runs as in RQ's SimpleWorker). Why: on v15 each job forks a process that imports
 # //// Frappe and every app again and throws it all away, 0.7 s of CPU per job whatever the job does; an idle instance
 # //// runs about 1,500 scheduled jobs an hour, 0.45 core of a shared host for a Go nobody uses
-# //// (neoffice-maintenance#3599). Without fork a job costs a few milliseconds. Off unless `background_workers_nofork`
-# //// is set in common_site_config.json (or the upstream variable FRAPPE_BACKGROUND_WORKERS_NOFORK): nothing changes for
-# //// a server that does not ask for it. Unlike upstream it also serves `bench worker`, so a server keeps the supervisor
-# //// programs it has. A worker without fork runs new Python code after `bench restart` only (a forked job imported the
-# //// files of the disk). To keep at v16 for `bench worker` only: upstream has the rest.
+# //// (neoffice-maintenance#3599). Without fork a job costs a few milliseconds. The only worker of this fork since
+# //// 2026-12-25 (upstream v16 keeps it behind FRAPPE_BACKGROUND_WORKERS_NOFORK). Unlike upstream it also serves
+# //// `bench worker`, so a server keeps the supervisor programs it has. A worker without fork runs new Python code after
+# //// `bench restart` only (a forked job imported the files of the disk). What the parent of a forked job did for it has no
+# //// parent here, and upstream leaves it out; done below instead: a job stopped by hand is said stopped (kill_horse), a job
+# //// that outlives its time or blocks the interpreter ends its worker (execute_job), a job whose worker died is said failed
+# //// (settle_jobs_of_dead_workers), and the memory the jobs leave goes back when the machine runs short of it
+# //// (give_memory_back). To keep at v16: upstream has none of the four, nor `bench worker`.
 class _NoForkWorkerMixin:
 	def __init__(self, *args, **kwargs):
 		super().__init__(*args, **kwargs)
 		self.push_exc_handler(self.no_fork_exception_handler)
+		self._running: tuple[Job, Queue] | None = None  # //// Neoffice — read by kill_horse
 
 	def work(self, *args, **kwargs):
+		# //// Neoffice — upstream has none of this: see settle_jobs_of_dead_workers and give_memory_back
+		self._started = time.monotonic()
+		self._memory_at_start = _memory_held()
+		try:
+			self.settle_jobs_of_dead_workers()
+		except Exception:  # never a reason not to start
+			self.log.error("Worker %s: the jobs of dead workers were not settled", self.key, exc_info=True)
 		kwargs["max_jobs"] = RQ_MAX_JOBS + random.randint(0, RQ_MAX_JOBS_JITTER)
 		return super().work(*args, **kwargs)
+
+	# //// Neoffice — upstream lets the record of the worker expire with the job's time
+	def prepare_job_execution(self, job: "Job", *args, **kwargs):
+		super().prepare_job_execution(job, *args, **kwargs)
+		# execute_job ends a worker at the very second its record in redis would expire: the record outlives the process, or
+		# the next worker would not know that it died, nor with which job
+		self.heartbeat(self.get_heartbeat_ttl(job) + RQ_RECORD_OUTLIVES_WORKER)
 
 	def execute_job(self, job: "Job", queue: "Queue"):
 		"""Execute job in same thread/process, do not fork()"""
 		self.set_state(WorkerStatus.BUSY)
-		self.perform_job(job, queue)
+		self._running = (job, queue)
+		# //// Neoffice — upstream waits for ever. The parent of a forked job killed it one minute after its time when it had
+		# //// swallowed the timeout or never came back from C code. faulthandler does it from a thread that does not need the
+		# //// interpreter: it writes where the job is blocked to the worker's log and ends the process; supervisor starts
+		# //// another, which settles the job.
+		if job.timeout != -1:
+			faulthandler.dump_traceback_later(self.get_heartbeat_ttl(job), exit=True, file=sys.__stderr__)
+		try:
+			self.perform_job(job, queue)
+		finally:
+			faulthandler.cancel_dump_traceback_later()
+			self._running = None
 		self.set_state(WorkerStatus.IDLE)
+		self.give_memory_back()  # //// Neoffice — upstream keeps it for 5,000 jobs
 
 	def no_fork_exception_handler(self, job, exc_type, exc_value, traceback):
 		if isinstance(exc_value, JobTimeoutException):
@@ -353,8 +390,66 @@ class _NoForkWorkerMixin:
 			return int(job.timeout or DEFAULT_WORKER_TTL) + 60
 
 	def kill_horse(self, sig=signal.SIGKILL):
-		# Horse = self when we are not forking. RQ 1.15 would kill the process group of pid 0: the worker's own group.
-		os.kill(os.getpid(), sig)
+		"""Stop the running job (« Force stop » of RQ Job; called from the thread that listens to the commands).
+
+		Horse = self when we are not forking. RQ 1.15 would kill the process group of pid 0: the worker's own group. What the
+		parent of a forked job does after the kill is done before it, or the job would stay « started »."""
+		# //// Neoffice — upstream only kills
+		try:
+			if self._running:
+				job, queue = self._running
+				self.handle_job_failure(
+					job, queue=queue, exc_string="Job stopped by user, worker terminated."
+				)
+				self.register_death()
+		finally:
+			os.kill(os.getpid(), sig)
+
+	def settle_jobs_of_dead_workers(self):
+		"""A worker that died with its job (killed by the kernel for its memory, crashed, ended by execute_job) left it
+		« started »: nothing enqueued it again under the same id until its time had passed. Say it failed, once."""
+		for worker in Worker.all(connection=self.connection):
+			if worker.name == self.name or worker.hostname != self.hostname or not worker.pid:
+				continue
+			try:
+				os.kill(worker.pid, 0)
+				continue  # it lives, or its number went to another process: its time then says it, as before
+			except ProcessLookupError:
+				pass
+			except OSError:
+				continue
+			if not self.connection.set(f"{worker.key}:settled", self.name, nx=True, ex=60 * 60):
+				continue  # another worker that starts now does it
+			job = worker.get_current_job()
+			if job and job.get_status() == JobStatus.STARTED:
+				self.log.warning("Worker %s died with job %s: said failed", worker.key, job.id)
+				queue = Queue(job.origin, connection=self.connection)
+				worker.handle_job_failure(
+					job, queue=queue, exc_string="The worker died while it ran this job."
+				)
+			worker.register_death()
+
+	def give_memory_back(self):
+		"""A forked job gave its memory back as it ended; this worker keeps what its jobs imported and left. When the machine
+		runs short, stop between two jobs: supervisor starts a worker that holds none of it."""
+		if time.monotonic() - self._started < RQ_LEAST_AGE:
+			return
+		import psutil
+
+		memory = psutil.virtual_memory()
+		short = memory.available * 100 < memory.total * RQ_LEAST_AVAILABLE_MEMORY
+		held = _memory_held() - self._memory_at_start
+		if short and held > RQ_MEMORY_WORTH_A_RESTART:
+			self.log.warning(
+				"Worker %s: the machine is short of memory, stopping to give %d MB back", self.key, held >> 20
+			)
+			raise StopRequested
+
+
+def _memory_held() -> int:
+	import psutil
+
+	return psutil.Process().memory_info().rss
 
 
 class WorkerNoFork(_NoForkWorkerMixin, Worker):
@@ -366,12 +461,9 @@ class FrappeWorkerNoFork(_NoForkWorkerMixin, FrappeWorker):
 
 
 def no_fork_wanted() -> bool:
-	"""The workers of this bench run their jobs without fork: `background_workers_nofork` in common_site_config.json,
-	or the upstream variable FRAPPE_BACKGROUND_WORKERS_NOFORK. Read inside `frappe.init_site()`."""
-	return bool(
-		cint(frappe.conf.get("background_workers_nofork"))
-		or sbool(os.environ.get("FRAPPE_BACKGROUND_WORKERS_NOFORK", False))
-	)
+	"""Always. Kept for the probe of the fleet's checks, which takes a Frappe without this name for one that has no worker
+	without fork; to drop once that probe looks for WorkerNoFork."""
+	return True  # //// Neoffice — the key is gone (neoffice-maintenance#3599)
 
 
 # //// Neoffice — end of the worker without fork
@@ -440,7 +532,6 @@ def start_worker(
 		if queue:
 			queue = [q.strip() for q in queue.split(",")]
 		queues = get_queue_list(queue, build_queue_name=True)
-		no_fork = no_fork_wanted()  # //// Neoffice — the worker without fork (see WorkerNoFork)
 
 	if os.environ.get("CI"):
 		setup_loghandlers("ERROR")
@@ -451,12 +542,11 @@ def start_worker(
 	if quiet:
 		logging_level = "WARNING"
 
-	# //// Neoffice — what the first job would wait for (see prepare_worker); a forked job keeps nothing of the last one
-	if no_fork:
-		prepare_worker(queue)
+	# //// Neoffice — what the first job would wait for (see prepare_worker)
+	prepare_worker(queue)
 
-	# //// Neoffice — the worker without fork when the bench asks for it (see WorkerNoFork); upstream: Worker
-	worker = (WorkerNoFork if no_fork else Worker)(queues, connection=redis_connection)
+	# //// Neoffice — the worker without fork (see WorkerNoFork); upstream: Worker
+	worker = WorkerNoFork(queues, connection=redis_connection)
 	worker.work(
 		logging_level=logging_level,
 		burst=burst,
@@ -498,7 +588,6 @@ def start_worker_pool(
 		if queue:
 			queue = [q.strip() for q in queue.split(",")]
 		queues = get_queue_list(queue, build_queue_name=True)
-		no_fork = no_fork_wanted()  # //// Neoffice — the worker without fork (see WorkerNoFork)
 
 	if os.environ.get("CI"):
 		setup_loghandlers("ERROR")
@@ -512,8 +601,8 @@ def start_worker_pool(
 		queues=queues,
 		connection=redis_connection,
 		num_workers=num_workers,
-		# //// Neoffice — the worker without fork when the bench asks for it (upstream v16); upstream v15: FrappeWorker
-		worker_class=FrappeWorkerNoFork if no_fork else FrappeWorker,  # Auto starts scheduler with workerpool
+		# //// Neoffice — the worker without fork (see WorkerNoFork); upstream v15: FrappeWorker
+		worker_class=FrappeWorkerNoFork,  # Auto starts scheduler with workerpool
 	)
 	pool.start(logging_level=logging_level, burst=burst)
 

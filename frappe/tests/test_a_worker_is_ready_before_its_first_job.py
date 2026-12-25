@@ -91,7 +91,7 @@ class TestAWorkerIsReadyBeforeItsFirstJob(FrappeTestCase):
 		self.assertEqual(self.prepare(["short", "default", "long"], **hooks)[0], [])
 		self.assertEqual(self.prepare(None, **hooks)[0], [])
 
-	def test_a_worker_without_fork_is_prepared_before_it_listens_and_a_forking_one_never(self):
+	def test_a_worker_is_prepared_before_it_listens(self):
 		did = []
 		with (
 			patch.object(Worker, "work", lambda *args, **kwargs: did.append("listens")),
@@ -102,7 +102,5 @@ class TestAWorkerIsReadyBeforeItsFirstJob(FrappeTestCase):
 			patch.object(background_jobs, "set_niceness"),
 			patch.object(background_jobs, "get_queue_list", lambda queues, **kwargs: queues),
 		):
-			for no_fork in (True, False):
-				with patch.object(background_jobs, "no_fork_wanted", return_value=no_fork):
-					background_jobs.start_worker(queue=QUEUE)
-		self.assertEqual(did, [[QUEUE], "listens", "listens"])
+			background_jobs.start_worker(queue=QUEUE)
+		self.assertEqual(did, [[QUEUE], "listens"])

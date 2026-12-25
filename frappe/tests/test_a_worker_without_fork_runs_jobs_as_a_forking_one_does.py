@@ -1,13 +1,18 @@
 # //// Neoffice — added file (no upstream equivalent): the worker without fork of background_jobs.py (WorkerNoFork,
-# //// neoffice-maintenance#3599) runs a job exactly as the forking worker does, and is off unless the bench asks for it.
+# //// neoffice-maintenance#3599) runs a job exactly as the forking worker does, and does for it what the parent of a
+# //// forked job did: stop it by hand, end it when it outlives its time, say it failed when its process died.
+import collections
 import contextlib
+import itertools
 import os
 import signal
 import time
 import traceback
 from unittest.mock import patch
 
+import psutil
 from rq import Queue, Worker
+from rq.command import send_stop_job_command
 from rq.job import Job, JobStatus
 
 import frappe
@@ -19,7 +24,6 @@ from frappe.utils.background_jobs import (
 	WorkerNoFork,
 	execute_job,
 	get_redis_conn,
-	no_fork_wanted,
 )
 
 MODULE = "frappe.tests.test_a_worker_without_fork_runs_jobs_as_a_forking_one_does"
@@ -43,6 +47,22 @@ def failing_job():
 def slow_job(seconds):
 	time.sleep(seconds)
 	return "done"
+
+
+def job_that_swallows_its_timeout():
+	while True:
+		with contextlib.suppress(Exception):
+			time.sleep(60)
+
+
+def job_that_blocks_the_interpreter():
+	"""An endless loop in C that gives the interpreter to no one: neither the alarm of the timeout nor another thread gets
+	a turn."""
+	collections.deque(itertools.repeat(0), maxlen=0)
+
+
+def job_that_kills_its_process():
+	os.kill(os.getpid(), signal.SIGKILL)
 
 
 class TestAWorkerWithoutForkRunsJobsAsAForkingOneDoes(FrappeTestCase):
@@ -70,8 +90,8 @@ class TestAWorkerWithoutForkRunsJobsAsAForkingOneDoes(FrappeTestCase):
 			},
 		)
 
-	def run_worker(self, worker_class) -> int:
-		"""Run `worker_class` in burst mode in a process of its own, as supervisor runs a worker; its pid.
+	def start_worker(self, worker_class) -> int:
+		"""Start `worker_class` in burst mode in a process of its own, as supervisor runs a worker; its pid.
 
 		The worker's process forgets the test's site without closing its database connection: the socket is shared
 		with the test, and closing it would close the test's own."""
@@ -89,50 +109,59 @@ class TestAWorkerWithoutForkRunsJobsAsAForkingOneDoes(FrappeTestCase):
 				traceback.print_exc()
 			finally:
 				os._exit(code)
+		return pid
+
+	def wait_for_worker(self, pid) -> int:
+		"""Its exit code; minus the signal when one killed it."""
 		deadline = time.monotonic() + WORKER_DEADLINE
 		while True:
 			done, status = os.waitpid(pid, os.WNOHANG)
 			if done:
-				self.assertEqual(os.waitstatus_to_exitcode(status), 0)
-				return pid
+				return os.waitstatus_to_exitcode(status)
 			if time.monotonic() > deadline:
 				os.kill(pid, signal.SIGKILL)
 				os.waitpid(pid, 0)
 				self.fail(f"the worker did not end in {WORKER_DEADLINE} s")
 			time.sleep(0.05)
 
+	def run_worker(self, worker_class, exit_code=0) -> int:
+		pid = self.start_worker(worker_class)
+		self.assertEqual(self.wait_for_worker(pid), exit_code)
+		return pid
+
+	def wait_until_started(self, job):
+		deadline = time.monotonic() + WORKER_DEADLINE
+		while self.status(job) != JobStatus.STARTED:
+			self.assertLess(time.monotonic(), deadline, "the worker never took the job")
+			time.sleep(0.05)
+
 	def status(self, job):
 		return Job.fetch(job.id, connection=self.connection).get_status()
 
-	def test_off_by_default_and_on_by_the_bench_key_or_the_upstream_variable(self):
-		with patch.dict(os.environ, {}, clear=False):
-			os.environ.pop("FRAPPE_BACKGROUND_WORKERS_NOFORK", None)
-			with patch.dict(frappe.conf, {"background_workers_nofork": 0}):
-				self.assertFalse(no_fork_wanted())
-			with patch.dict(frappe.conf, {"background_workers_nofork": 1}):
-				self.assertTrue(no_fork_wanted())
-			with patch.dict(os.environ, {"FRAPPE_BACKGROUND_WORKERS_NOFORK": "1"}):
-				self.assertTrue(no_fork_wanted())
-
-	def test_bench_worker_keeps_the_forking_worker_unless_the_bench_asks(self):
+	def test_every_worker_of_the_bench_runs_its_jobs_without_fork(self):
 		started = []
 
-		def fake_work(worker, *args, **kwargs):
-			started.append(type(worker))
+		class Pool:
+			def __init__(self, *args, worker_class=None, **kwargs):
+				started.append(worker_class)
+
+			def start(self, *args, **kwargs):
+				pass
 
 		with (
-			patch.object(Worker, "work", fake_work),
+			patch.object(Worker, "work", lambda worker, *args, **kwargs: started.append(type(worker))),
+			patch.object(background_jobs, "WorkerPool", Pool),
 			patch.object(background_jobs.frappe, "init_site", contextlib.nullcontext),
 			patch.object(background_jobs, "get_redis_conn", return_value=self.connection),
 			patch.object(background_jobs, "_start_sentry"),
 			patch.object(background_jobs, "_freeze_gc"),
 			patch.object(background_jobs, "set_niceness"),
+			patch.object(WorkerNoFork, "settle_jobs_of_dead_workers"),
+			patch.dict(frappe.conf, {"background_workers_nofork": 0}),  # the key of before turns nothing off
 		):
-			with patch.object(background_jobs, "no_fork_wanted", return_value=False):
-				background_jobs.start_worker(queue="short")
-			with patch.object(background_jobs, "no_fork_wanted", return_value=True):
-				background_jobs.start_worker(queue="short")
-		self.assertEqual(started, [Worker, WorkerNoFork])
+			background_jobs.start_worker(queue="short")
+			background_jobs.start_worker_pool(queue="short")
+		self.assertEqual(started, [WorkerNoFork, FrappeWorkerNoFork])
 		self.assertTrue(issubclass(FrappeWorkerNoFork, FrappeWorker))
 
 	def test_a_job_does_the_same_with_and_without_fork(self):
@@ -176,8 +205,85 @@ class TestAWorkerWithoutForkRunsJobsAsAForkingOneDoes(FrappeTestCase):
 		self.assertEqual(self.status(slow), JobStatus.FAILED)
 		self.assertEqual(self.status(waiting), JobStatus.QUEUED)  # left to the worker that replaces this one
 		frappe.db.rollback()
-		frappe.db.delete("Error Log", {"method": f"{MODULE}.slow_job"})
+		logs = frappe.get_all("Error Log", filters={"method": f"{MODULE}.slow_job"}, pluck="name")
+		frappe.db.delete("Error Log", {"name": ("in", logs)})
 		frappe.db.commit()
+
+	def test_a_job_stopped_by_hand_is_said_stopped_and_the_next_worker_goes_on(self):
+		"""« Force stop » of the RQ Job list: without a parent process nothing said it, and the job stayed « started »."""
+		slow = self.enqueue(f"{MODULE}.slow_job", seconds=WORKER_DEADLINE)
+		after = self.enqueue(f"{MODULE}.record_job", arg=32)
+		self.addCleanup(frappe.cache.delete_value, f"{CACHE_KEY}:32")
+		worker = self.start_worker(WorkerNoFork)
+		self.wait_until_started(slow)
+		send_stop_job_command(self.connection, slow.id)
+		self.assertEqual(self.wait_for_worker(worker), -signal.SIGKILL)
+
+		self.assertEqual(self.status(slow), JobStatus.STOPPED)
+		self.assertNotIn(slow.id, self.queue.started_job_registry.get_job_ids())
+		self.assertIn(slow.id, self.queue.failed_job_registry.get_job_ids())
+		self.run_worker(WorkerNoFork)
+		self.assertEqual(self.status(after), JobStatus.FINISHED)
+
+	def test_a_job_that_nothing_interrupts_ends_its_worker_and_is_said_failed_by_the_next(self):
+		"""The parent of a forked job killed it one minute after its time. Here the minute is cut to one second."""
+		for method in ("job_that_swallows_its_timeout", "job_that_blocks_the_interpreter"):
+			with self.subTest(method):
+				stuck = self.enqueue(f"{MODULE}.{method}", timeout=1)
+				after = self.enqueue(f"{MODULE}.record_job", arg=33)
+				self.addCleanup(frappe.cache.delete_value, f"{CACHE_KEY}:33")
+				with patch.object(WorkerNoFork, "get_heartbeat_ttl", return_value=2):
+					self.run_worker(WorkerNoFork, exit_code=1)
+				self.assertEqual(self.status(stuck), JobStatus.STARTED)  # its process had no time to say it
+
+				self.run_worker(WorkerNoFork)
+				self.assertEqual(self.status(stuck), JobStatus.FAILED)
+				self.assertEqual(self.status(after), JobStatus.FINISHED)
+
+	def test_a_job_whose_worker_was_killed_is_said_failed_by_the_next_worker(self):
+		"""What the kernel does to a worker when the machine has no memory left."""
+		fatal = self.enqueue(f"{MODULE}.job_that_kills_its_process", timeout=1500)
+		after = self.enqueue(f"{MODULE}.record_job", arg=34)
+		self.addCleanup(frappe.cache.delete_value, f"{CACHE_KEY}:34")
+		self.run_worker(WorkerNoFork, exit_code=-signal.SIGKILL)
+		self.assertEqual(self.status(fatal), JobStatus.STARTED)
+
+		self.run_worker(WorkerNoFork)
+		self.assertEqual(self.status(fatal), JobStatus.FAILED)
+		self.assertNotIn(fatal.id, self.queue.started_job_registry.get_job_ids())
+		self.assertEqual(self.status(after), JobStatus.FINISHED)
+
+	def test_a_worker_that_starts_leaves_the_job_of_a_living_worker_alone(self):
+		slow = self.enqueue(f"{MODULE}.slow_job", seconds=4)
+		worker = self.start_worker(WorkerNoFork)
+		self.wait_until_started(slow)
+		self.run_worker(WorkerNoFork)
+		self.assertEqual(self.status(slow), JobStatus.STARTED)
+		self.assertEqual(self.wait_for_worker(worker), 0)
+		self.assertEqual(self.status(slow), JobStatus.FINISHED)
+
+	def test_a_worker_gives_its_memory_back_when_the_machine_runs_short(self):
+		def second_job_after(available, age=0, held=200 * 1024 * 1024):
+			jobs = [self.enqueue(f"{MODULE}.record_job", arg=35) for _ in range(2)]
+			self.addCleanup(frappe.cache.delete_value, f"{CACHE_KEY}:35")
+			rss = iter([0])
+			memory = type("Memory", (), {"total": 100, "available": available})
+			with (
+				patch.object(psutil, "virtual_memory", return_value=memory),
+				patch.object(background_jobs, "_memory_held", lambda: next(rss, held)),
+				patch.object(background_jobs, "RQ_LEAST_AGE", age),
+			):
+				self.run_worker(WorkerNoFork)
+			self.assertEqual(self.status(jobs[0]), JobStatus.FINISHED)
+			status = self.status(jobs[1])
+			self.queue.empty()
+			return status
+
+		# left to the worker that replaces this one
+		self.assertEqual(second_job_after(available=10), JobStatus.QUEUED)
+		self.assertEqual(second_job_after(available=40), JobStatus.FINISHED)
+		self.assertEqual(second_job_after(available=10, age=600), JobStatus.FINISHED, "a restart too soon")
+		self.assertEqual(second_job_after(available=10, held=10), JobStatus.FINISHED, "nothing to give back")
 
 	def test_the_worker_without_fork_stops_after_its_number_of_jobs(self):
 		jobs = [self.enqueue(f"{MODULE}.record_job", arg=arg) for arg in (25, 26, 27)]
