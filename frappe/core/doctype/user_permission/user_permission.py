@@ -36,11 +36,13 @@ class UserPermission(Document):
 		self.validate_default_permission()
 
 	def on_update(self):
-		frappe.cache.hdel("user_permissions", self.user)
+		# //// Neoffice — upstream: `frappe.cache.hdel(…)`, before the commit only; see forget_user_permissions
+		forget_user_permissions(self.user)
 		frappe.publish_realtime("update_user_permissions", user=self.user, after_commit=True)
 
 	def on_trash(self):
-		frappe.cache.hdel("user_permissions", self.user)
+		# //// Neoffice — upstream: `frappe.cache.hdel(…)`, before the commit only; see forget_user_permissions
+		forget_user_permissions(self.user)
 		frappe.publish_realtime("update_user_permissions", user=self.user, after_commit=True)
 
 	def validate_user_permission(self):
@@ -80,6 +82,21 @@ class UserPermission(Document):
 
 	def get_permission_log_options(self, event=None):
 		pass
+
+
+def forget_user_permissions(user: str) -> None:
+	# //// Neoffice — upstream empties the cache once, before the commit: a request between the two, or one begun before the
+	# //// commit, puts back for every process the permissions as they were, until the cache is emptied again
+	# //// (neoffice-maintenance#3286). Emptied again after the commit, with the mark that refuses such a write
+	# //// (frappe/utils/document_cache.py). To remove if upstream comes to do both itself.
+	from frappe.utils.document_cache import remove_field
+
+	def forget(being_changed=False):
+		remove_field("user_permissions", user, being_changed)
+
+	forget(being_changed=True)
+	frappe.db.after_commit.add(forget)
+	frappe.db.after_rollback.add(forget)
 
 
 def send_user_permissions(bootinfo):
@@ -143,7 +160,10 @@ def get_user_permissions(user: str | None = None):
 					add_doc_to_perm(perm, doc, False, False)
 
 		out = frappe._dict(out)
-		frappe.cache.hset("user_permissions", user, out)
+		# //// Neoffice — upstream: `frappe.cache.hset(…)`, whatever the age of what was read; see forget_user_permissions
+		from frappe.utils.document_cache import share_field
+
+		share_field("user_permissions", user, out)
 	except frappe.db.SQLError as e:
 		if frappe.db.is_table_missing(e):
 			# called from patch

@@ -13,6 +13,8 @@ that is gone. The mark is read and the document written in one step inside Redis
 is never missed.
 
 Reading a cached document does not come through here, and costs what it always did.
+
+The same rule serves what is kept per key under one name (`cache.hset`): the user permissions of each account.
 """
 
 import hashlib
@@ -37,7 +39,11 @@ if not marked_at or tonumber(marked_at) < tonumber(ARGV[1]) then
 	redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
 end
 if KEYS[2] then
-	redis.call('DEL', KEYS[2])
+	if ARGV[3] then
+		redis.call('HDEL', KEYS[2], ARGV[3])
+	else
+		redis.call('DEL', KEYS[2])
+	end
 end
 """
 
@@ -52,6 +58,15 @@ if ARGV[3] == '' then
 else
 	redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[3])
 end
+return 1
+"""
+
+SHARE_FIELD_UNLESS_CLEARED = """
+local cleared_at = redis.call('GET', KEYS[2])
+if cleared_at and tonumber(cleared_at) > tonumber(ARGV[2]) then
+	return 0
+end
+redis.call('HSET', KEYS[1], ARGV[3], ARGV[1])
 return 1
 """
 
@@ -84,12 +99,45 @@ def remove_document(key: str, being_changed: bool = False) -> None:
 	_mark_and_remove(being_changed, _mark(key), redis_key)
 
 
-def _mark_and_remove(being_changed: bool, *keys: bytes) -> None:
+def remove_field(name: str, key: str, being_changed: bool = False) -> None:
+	"""`remove_document` for one key of what `cache.hset` keeps under `name`."""
+	redis_name = frappe.cache.make_key(name)
+	(frappe.local.cache.get(redis_name) or {}).pop(key, None)
+	_mark_and_remove(being_changed, _mark(f"{name}::{key}"), redis_name, field=key)
+
+
+def share_field(name: str, key: str, value) -> bool:
+	"""`cache.hset`, for this request alone when `value` may be out of date. Return True if every process reads it."""
+	redis_name = frappe.cache.make_key(name)
+	frappe.local.cache.setdefault(redis_name, {})[key] = value
+
+	started_at = _transaction_start()
+	if time.time() - started_at > SHARED_WITHIN:
+		return False
+
+	try:
+		return bool(
+			frappe.cache.eval(
+				SHARE_FIELD_UNLESS_CLEARED,
+				2,
+				redis_name,
+				_mark(f"{name}::{key}"),
+				pickle.dumps(value),
+				repr(started_at),
+				key,
+			)
+		)
+	except redis.exceptions.ConnectionError:
+		return False
+
+
+def _mark_and_remove(being_changed: bool, *keys: bytes, field: str | None = None) -> None:
 	# Whatever is committed was committed before the current transaction began (a commit begins the next one): a
 	# transaction as young as this one sees it.
 	moment = time.time() if being_changed else _transaction_start()
 	try:
-		frappe.cache.eval(MARK_AND_REMOVE, len(keys), *keys, repr(moment), MARK_LIFETIME)
+		fields = [] if field is None else [field]
+		frappe.cache.eval(MARK_AND_REMOVE, len(keys), *keys, repr(moment), MARK_LIFETIME, *fields)
 	except redis.exceptions.ConnectionError:
 		pass
 

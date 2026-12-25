@@ -8,7 +8,7 @@
 // plays it at every push; from the app's folder: node --test frappe/tests/js/file_uploader_closes_on_the_last_answer.test.js
 // (FILE_UPLOADER=<file> plays it on another version of the component).
 
-const test = require("node:test");
+const { test: play } = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -17,6 +17,10 @@ const vm = require("node:vm");
 const FILE =
 	process.env.FILE_UPLOADER ||
 	path.join(__dirname, "..", "..", "public", "js", "frappe", "file_uploader", "FileUploader.vue");
+
+// Frappe 16 sends the next file once the one before is answered (upload_file is async there): this order cannot happen.
+const WAITS = /async function upload_file\(/.test(fs.readFileSync(FILE, "utf8"));
+const test = (name, fn) => play(name, { skip: WAITS && "Frappe 16 waits for each answer" }, fn);
 
 function functionText(source, name) {
 	const start = source.indexOf(`function ${name}(`);
