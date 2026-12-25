@@ -1,9 +1,12 @@
 # //// Neoffice — added file (no upstream equivalent): the tool every app's tests act through (roles.py).
+from unittest.mock import patch
+
 import frappe
 from frappe.tests.roles import (
 	ADMINISTRATOR,
 	PERSONAS,
 	Persona,
+	_take_identity,
 	as_role,
 	make_persona,
 	prove_red,
@@ -117,3 +120,26 @@ class TestRoles(FrappeTestCase):
 		make_persona("_tool", email, customer=customer)  # tied already: nothing to save, nothing refused
 		with as_role("_tool", email=email, customer=customer) as user:
 			self.assertEqual(frappe.session.user, user)
+
+
+class TestTheIdentityOfAPersona(FrappeTestCase):
+	FIELD = "test_role_tool_identity"
+
+	def _drop_the_field(self):
+		frappe.delete_doc("Custom Field", f"User-{self.FIELD}", force=True, ignore_missing=True)
+		frappe.db.sql_ddl(f"alter table `tabUser` drop column if exists `{self.FIELD}`")
+		frappe.clear_cache()  # the list of a table's columns too, which the cache of a doctype does not hold
+
+	def test_a_site_without_the_field_gets_it_and_one_account_holds_the_identity(self):
+		"""A site made by install-app alone has no field for it: the persona had no identity, in silence
+		(neoffice-maintenance#3993). Played on a field of the test's own, which every site lacks."""
+		self.addCleanup(self._drop_the_field)
+		with patch("frappe.tests.roles.USER_IDENTITY_FIELD", self.FIELD):
+			_take_identity("Guest", "_test identity")
+			self.assertEqual(frappe.db.get_value("User", "Guest", self.FIELD), "_test identity")
+			field = frappe.get_meta("User").get_field(self.FIELD)
+			self.assertEqual((field.fieldtype, field.hidden, field.read_only), ("Data", 1, 1))
+
+			_take_identity(ADMINISTRATOR, "_test identity")
+			held = frappe.get_all("User", filters={self.FIELD: "_test identity"}, pluck="name")
+			self.assertEqual(held, [ADMINISTRATOR])
