@@ -348,7 +348,9 @@ def get_role_permissions(doctype_meta, user=None, is_owner=None, debug=False):
 				pvalue
 				and has_if_owner_enabled
 				and not has_permission_without_if_owner_enabled(ptype)
-				and ptype != "create"
+				# //// Neoffice — as upstream 15.132.1 and its next 16 (version-16-hotfix): an import makes new records, which the
+				# //// user will own. Drop when the upstream release merged here has it.
+				and ptype not in ("create", "import")
 			):
 				perms["if_owner"][ptype] = cint(pvalue and is_owner)
 				# has no access if not owner

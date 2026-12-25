@@ -125,6 +125,7 @@ def download_multi_pdf_async(
 			no_letterhead=no_letterhead,
 			letterhead=letterhead,
 			options=options,
+			language=frappe.local.lang,  # //// Neoffice — see document_language
 			queue="long" if doc_count > 20 else "short",
 			at_front_when_starved=True,
 			job_id=f"multi_pdf_async:{frappe.session.user}:{slot}",
@@ -188,6 +189,7 @@ def _download_multi_pdf(
 	letterhead: str | None = None,
 	options: str | None = None,
 	task_id: str | None = None,
+	language: str | None = None,  # //// Neoffice — see document_language
 ):
 	"""Return a PDF compiled by concatenating multiple documents.
 
@@ -233,8 +235,19 @@ def _download_multi_pdf(
 
 	format_language = format and frappe.db.get_value("Print Format", format, "default_print_language")
 
+	# //// Neoffice — added function: as upstream 15.132.1 (8bd4168b16, 647c9b3835; its develop has the same rule, its 16 does
+	# //// not): a bulk print is made in the language of each document, as the print page does. Upstream 16 reads the format's
+	# //// language alone, and prints a German customer's invoice in French. Drop when the upstream release merged here has it.
+	def document_language(print_doctype, print_name):
+		"""The document's own language, then the format's default, then the requesting user's language."""
+		doc_language = None
+		if frappe.get_meta(print_doctype).has_field("language"):
+			doc_language = frappe.db.get_value(print_doctype, print_name, "language")
+		return doc_language or format_language or language
+
 	def print_into_writer(print_doctype, print_name):
-		with print_language(format_language):
+		# //// Neoffice — the document's language (upstream: format_language)
+		with print_language(document_language(print_doctype, print_name)):
 			return _print_into_writer(print_doctype, print_name)
 
 	def _print_into_writer(print_doctype, print_name):

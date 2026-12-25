@@ -366,9 +366,42 @@ record of v15.132.1, below.
 - **Changed without a conflict** — upstream's number card now answers its `permission_query_conditions` as a query term, no
   longer as text. Our `child_join_condition` (`model/db_query.py`) followed text alone and left such a rule out: it renders
   both now, and `test_neoffice_child_join_conditions.py` plays each form.
+- **Taken from 15, upstream's 16.68.0 does not have it yet** (each marked where it is, to drop with the release that brings
+  it; tests in `tests/test_neoffice_corrections_of_version_15_that_16_waits_for.py`): the import of one's own records
+  (`permissions.py`), the status in the User list with the select right alone (`model/__init__.py`), the session kept when a
+  note is marked as seen (`note.py`), a bulk print in the language of each document (`utils/print_format.py`), the checks of a
+  like (`templates/includes/likes/likes.py`, version-15's own file here). Everything else of v15.132.1 is in v16.68.0.
 - **Migration**: `v17_0.convert_user_restrict_ip_to_cidr`, `v17_0.set_owner_of_contacts_linked_to_users`,
   `v16_0.seed_naming_rule_series`, `v17_0.add_reference_index_to_integration_request`. The conversion of `Restrict IP` that
   `version-15` runs under `v16_0` is the same function: only the `v17_0` one is listed here.
+
+## Merge record — upstream version-15 v15.132.1, 2026-12-25
+
+From `v15.130.1` (171 commits: 15.131.0 to 15.132.1). Baseline from here on: `git diff v15.132.1 version-15`.
+
+- **Absorbed**: the visitor's address read from the right of `X-Forwarded-For`, through local and private proxies only
+  (`get_client_ip`); `Restrict IP` as IPv4 and IPv6 networks; uploads limited to 300 a minute for each account; the HTTP method
+  of a function called through a search, a tree or the mapper; the sessions of a disabled account refused and all cleared;
+  the import file and the Google Sheets address checked before they are read; secrets masked in nested tracebacks; the
+  escaping of a number card's condition and of a CSV header; `site_config.json` written atomically; the document's language
+  in a bulk print; a PDF kept when an outside resource does not load; the helpers between a user's ID and their email.
+- **Conflicts kept by hand** (10 files): `__init__.py`, `desk/reportview.py`, `tests/test_reportview.py` (both sides),
+  `installer.py` (our atomic write of the site configuration, which also keeps the file's owner and mode), `translate.py`
+  (upstream's restored print language, then our own functions), `auth.py`, `newsletter.py`, `geo/country_info.py`,
+  `tests/test_translate.py` (upstream's side: ours were the same corrections, made first), the test below.
+- **Retired, upstream has it**: our own reading of `X-Forwarded-For` in `auth.py` and its test
+  `tests/test_neoffice_request_ip_is_the_proxys_entry.py`: upstream's `get_client_ip` has its own tests, and also refuses the
+  header of a peer that is no proxy.
+- **Changed without a conflict** — `utils/pdf.py`: upstream now lets wkhtmltopdf bypass every proxy towards the site's own
+  hosts (`bypass-proxy-for`), any port included, which undoes our guard (neoffice-maintenance#3827). The option is taken out
+  again, as on 16: the guard answers for the site at its own address and port, and for its other domains
+  (`pdf_network_guard.other_domains`). A frame at a refused address is left out of the print, which is made: upstream's
+  `handle_error` no longer stops on it.
+- **Catalogues**: the 13 `locale/*.po` merged entry by entry (French: 1 343 of ours kept over upstream, 210 only ours, one kept
+  that upstream removed). Twelve entries appended at the end of `fr.po`, `de.po` and `it.po` for the messages a client reads
+  that upstream has not translated yet (`Restrict IP`, user permissions, a file one may not open).
+- **Migration**: `frappe.patches.v16_0.convert_user_restrict_ip_to_cidr` rewrites the partial IPv4 addresses of `Restrict IP`
+  as networks (`10.0.0` becomes `10.0.0.0/24`) and tells the System Managers of what it cannot read. No dependency changes.
 
 ## Merge record — upstream version-15 v15.130.1, 2026-12-11
 

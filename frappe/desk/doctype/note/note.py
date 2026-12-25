@@ -58,6 +58,10 @@ def mark_as_seen(note: str):
 	note: Note = frappe.get_doc("Note", note)
 	note.check_permission("read")
 	current_user = frappe.session.user
+	# //// Neoffice — as upstream 15.132.1 (e4c315c3d5, not on its 16 yet): `frappe.set_user` resets the session, keep it to
+	# //// restore it afterwards. Drop when the upstream release merged here has it.
+	sid = frappe.session.sid
+	session_data = frappe.session.data
 
 	# Save as Administrator so marking a public note as seen does not expose
 	# the viewing user through standard owner/modified_by metadata.
@@ -68,6 +72,9 @@ def mark_as_seen(note: str):
 			note.save(ignore_version=True)
 	finally:
 		frappe.set_user(current_user)
+		# //// Neoffice — see above
+		frappe.session.sid = sid
+		frappe.session.data = session_data
 
 
 def get_permission_query_conditions(user):
