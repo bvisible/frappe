@@ -44977,3 +44977,58 @@ msgstr "Speicher voll"
 #: frappe/rate_limiter.py
 msgid "Too many requests were made in a short time, by you or by someone on the same network. Please try again {0}."
 msgstr "Zu viele Anfragen in kurzer Zeit, von Ihnen oder jemandem im selben Netzwerk. Bitte versuchen Sie es {0} erneut."
+
+#. Description of the 'Restrict IP' (Small Text) field in DocType 'User'
+#: frappe/core/doctype/user/user.json:549
+msgid "Allow this user to log in only from these networks, in CIDR notation. Separate multiple networks with commas, e.g. 10.0.0.0/24, 203.0.113.7/32, 2001:db8::/32. A single address is saved as /32 (IPv4) or /128 (IPv6)."
+msgstr "Diesem Benutzer das Anmelden nur aus diesen Netzwerken erlauben, in CIDR-Notation. Mehrere Netzwerke mit Kommas trennen, z. B. 10.0.0.0/24, 203.0.113.7/32, 2001:db8::/32. Eine einzelne Adresse wird als /32 (IPv4) bzw. /128 (IPv6) gespeichert."
+
+#: frappe/utils/ip_network.py:77
+msgid "Invalid IP Range"
+msgstr "Ungültiger IP-Bereich"
+
+#: frappe/utils/ip_network.py:59
+#, python-brace-format
+msgid "IP range {0} overlaps with {1}"
+msgstr "IP-Bereich {0} überschneidet sich mit {1}"
+
+#: frappe/permissions.py:479
+#, python-brace-format
+msgid "It is fetched from field {0}. Check that {0} is set and has a {1} that you are allowed to access."
+msgstr "Er wird aus dem Feld {0} abgerufen. Prüfen Sie, ob {0} gesetzt ist und ein {1} enthält, auf das Sie Zugriff haben."
+
+#: frappe/utils/ip_network.py:60
+msgid "Overlapping IP Ranges"
+msgstr "Überlappende IP-Bereiche"
+
+#: frappe/permissions.py:482
+#, python-brace-format
+msgid "Set it to a {0} that you are allowed to access."
+msgstr "Setzen Sie es auf ein {0}, auf das Sie Zugriff haben."
+
+#: frappe/patches/v17_0/convert_user_restrict_ip_to_cidr.py:76
+msgid "Some Restrict IP entries could not be converted to CIDR notation"
+msgstr "Einige Einträge in IP-Adressen einschränken konnten nicht in CIDR-Notation umgewandelt werden"
+
+#: frappe/patches/v17_0/convert_user_restrict_ip_to_cidr.py:78
+msgid "These entries no longer allow the IP addresses they used to, so these users may not be able to log in. Correct them in each user's Restrict IP field, for example 10.0.0.0/24 or 2001:db8::/32."
+msgstr "Diese Einträge erlauben nicht mehr die IP-Adressen, die sie früher erlaubten, daher können sich diese Benutzer möglicherweise nicht mehr anmelden. Korrigieren Sie sie im Feld IP-Adressen einschränken jedes Benutzers, zum Beispiel 10.0.0.0/24 oder 2001:db8::/32."
+
+#: frappe/core/doctype/data_import/data_import.py:252
+msgid "You are not permitted to access this file."
+msgstr "Sie sind nicht berechtigt, auf diese Datei zuzugreifen."
+
+#: frappe/permissions.py:468
+#, python-brace-format
+msgid "Your User Permissions require field {0} in row {1} of this {2} record."
+msgstr "Ihre Benutzerberechtigungen erfordern das Feld {0} in Zeile {1} dieses Datensatzes {2}."
+
+#: frappe/permissions.py:471
+#, python-brace-format
+msgid "Your User Permissions require field {0} in this {1} record."
+msgstr "Ihre Benutzerberechtigungen erfordern das Feld {0} in diesem Datensatz {1}."
+
+#: frappe/utils/ip_network.py:74
+#, python-brace-format
+msgid "{0} is not a valid IP address or network in CIDR notation, such as {1} or {2}"
+msgstr "{0} ist keine gültige IP-Adresse und kein gültiges Netzwerk in CIDR-Notation, etwa {1} oder {2}"

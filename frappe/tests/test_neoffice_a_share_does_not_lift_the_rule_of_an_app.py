@@ -13,6 +13,7 @@ from unittest.mock import patch
 import frappe
 import frappe.share
 from frappe.permissions import add_user_permission, clear_user_permissions_for_doctype
+from frappe.query_builder.utils import render_criterion
 from frappe.tests import IntegrationTestCase
 
 READER = "neoffice-share-reader@example.com"
@@ -95,6 +96,7 @@ class TestAShareDoesNotLiftTheRuleOfAnApp(IntegrationTestCase):
 			patch.object(number_card, "get_doctypes_with_read", return_value=[]),
 			patch.object(number_card, "get_modules_from_all_apps_for_user", return_value=[]),
 		):
-			where = number_card.get_permission_query_conditions(READER)
+			# a query term since 16.68 (upstream): read here as the lists write it
+			where = render_criterion(number_card.get_permission_query_conditions(READER))
 		self.assertNotIn("()", where.replace(" ", ""))
 		self.assertEqual(frappe.db.sql(f"select name from `tabNumber Card` where {where} and name = 'x'"), ())

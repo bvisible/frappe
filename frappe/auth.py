@@ -23,6 +23,7 @@ from frappe.twofactor import (
 )
 from frappe.utils import cint, date_diff, datetime, get_datetime, today
 from frappe.utils.data import get_url_to_workspace  # //// Neoffice — see home_of_a_desk_account
+from frappe.utils.ip_network import get_client_ip
 from frappe.utils.password import check_password, get_decrypted_password
 from frappe.website.utils import get_home_page, get_role_home_page, get_role_home_page_via_hooks
 
@@ -74,27 +75,10 @@ class HTTPRequest:
 			frappe.local.request_ip = frappe.request.remote_addr
 			return
 
-		if frappe.get_request_header("X-Forwarded-For"):
-			# //// Neoffice — upstream keeps the FIRST entry (`.split(",", 1)[0]`). Only the LAST entry is written
-			# //// by the proxy in front of frappe: nginx's `$proxy_add_x_forwarded_for` (the vhosts of the customers'
-			# //// website domains) keeps the header as it arrived and appends the address of the connection, so the
-			# //// entries before it are not the proxy's. IP restrictions (validate_ip_address, 2FA bypass), the
-			# //// per-address login attempt counter and rate limits all read request_ip. Under bench's vhost
-			# //// (`X-Forwarded-For $remote_addr`) the header holds one entry, so a site behind one proxy keeps the
-			# //// same address. neoffice_theme already re-read it this way in before_request, which runs after the
-			# //// login and the session checks done here. (neoffice-maintenance#2296)
-			frappe.local.request_ip = (
-				frappe.get_request_header("X-Forwarded-For").rsplit(",", 1)[-1]
-			).strip()
-
-		elif frappe.get_request_header("REMOTE_ADDR"):
-			frappe.local.request_ip = frappe.get_request_header("REMOTE_ADDR")
-
-		elif frappe.request and getattr(frappe.request, "remote_addr", None):
-			frappe.local.request_ip = frappe.request.remote_addr
-
-		else:
-			frappe.local.request_ip = "127.0.0.1"
+		request = frappe.request
+		peer = getattr(request, "remote_addr", None)
+		forwarded_for = request.headers.getlist("X-Forwarded-For") if request else []
+		frappe.local.request_ip = get_client_ip(peer, forwarded_for) or "127.0.0.1"
 
 	def set_cookies(self):
 		frappe.local.cookie_manager = CookieManager()
@@ -528,6 +512,9 @@ class LoginManager:
 			user, pwd = frappe.form_dict.get("usr"), frappe.form_dict.get("pwd")
 		if not (user and pwd):
 			self.fail(_("Incomplete login details"), user=user)
+		# a JSON body can send lists or numbers; answer them like any failed login
+		if not (isinstance(user, str) and isinstance(pwd, str)):
+			self.fail("Invalid login credentials")
 
 		if len(pwd) > MAX_PASSWORD_SIZE:
 			self.fail(_("Password size exceeded the maximum allowed size"), user=user)
@@ -748,7 +735,7 @@ def clear_cookies():
 def validate_ip_address(user):
 	"""
 	Method to check if the user has IP restrictions enabled, and if so is the IP address they are
-	connecting from allowlisted.
+	connecting from inside one of the allowlisted networks.
 
 	Certain methods called from our socketio backend need direct access, and so the IP is not
 	checked for those
@@ -762,15 +749,12 @@ def validate_ip_address(user):
 	except frappe.DoesNotExistError:
 		return
 
-	ip_list = user_info.get_restricted_ip_list()
-
-	if not ip_list:
+	if not user_info.get_restricted_ip_list():
 		return
 
 	check_request_ip()
-	for ip in ip_list:
-		if frappe.local.request_ip.startswith(ip):
-			return
+	if user_info.is_ip_in_restricted_networks(frappe.local.request_ip):
+		return
 
 	# check if bypass restrict ip is enabled for all users
 	bypass_restrict_ip_check = frappe.get_system_settings("bypass_restrict_ip_check_if_2fa_enabled")

@@ -157,7 +157,8 @@ def get_all_translations(lang: str) -> dict[str, str]:
 
 	:param lang: Language Code, e.g. `hi` or `es-CO`
 	"""
-	if not lang:
+	loading = getattr(frappe.local, "_loading_translations", None)
+	if not lang or (loading and lang in loading):
 		return {}
 
 	def _merge_translations():
@@ -176,11 +177,14 @@ def get_all_translations(lang: str) -> dict[str, str]:
 			all_translations.update(get_user_translations(parent_lang) if parent_lang else {})
 			# Update with child language translations (overriding parent translations)
 			all_translations.update(get_user_translations(lang))
-			# //// Neoffice — the language asked for (see geo/country_info.py), not the one of the process.
 			all_translations.update(get_translated_countries(lang))
 
 		return all_translations
 
+	if loading is None:
+		loading = set()
+		frappe.local._loading_translations = loading
+	loading.add(lang)
 	try:
 		# //// Neoffice — held by the process (see `_PROCESS_DICTIONARY_LIMIT`). Upstream: `return frappe.cache.hget(
 		# //// MERGED_TRANSLATION_KEY, lang, generator=_merge_translations)`.
@@ -190,6 +194,8 @@ def get_all_translations(lang: str) -> dict[str, str]:
 		# where locals are not initialized, translations don't make much sense there
 		frappe.logger().error("Unable to load translations", exc_info=True)
 		return {}
+	finally:
+		loading.discard(lang)
 
 
 # //// Neoffice — added: the dictionary of a language, held by the process (see `_PROCESS_DICTIONARY_LIMIT`).

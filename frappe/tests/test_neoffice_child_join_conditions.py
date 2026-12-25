@@ -28,7 +28,14 @@ def only_the_kept_role(user=None, doctype=None):
 	return f"`tabHas Role`.`role` in (select `name` from `tabRole` where `name` = {frappe.db.escape(KEPT['role'])})"
 
 
+def only_the_kept_role_as_a_term(user=None, doctype=None):
+	"""The same condition as a query term, which Frappe 16 takes from a hook too."""
+	return frappe.qb.DocType("Has Role").role == KEPT["role"]
+
+
 class TestAChildJoinedIntoItsParentsListFollowsItsOwnHook(FrappeTestCase):
+	hook = HOOK
+
 	def setUp(self):
 		frappe.set_user("Administrator")
 		held = frappe.get_all(
@@ -48,7 +55,7 @@ class TestAChildJoinedIntoItsParentsListFollowsItsOwnHook(FrappeTestCase):
 			got = real(*args, **kwargs)
 			if (args[0] if args else kwargs.get("hook")) == "permission_query_conditions":
 				got = dict(got or {})
-				got["Has Role"] = [HOOK]
+				got["Has Role"] = [self.hook]
 			return got
 
 		given = patch("frappe.get_hooks", side_effect=hooks)
@@ -68,6 +75,13 @@ class TestAChildJoinedIntoItsParentsListFollowsItsOwnHook(FrappeTestCase):
 
 	def test_the_parents_list_reads_only_the_child_rows_its_hook_lets_through(self):
 		roles = self.listed(frappe.get_list)
+		self.assertEqual(roles, {KEPT["role"]})
+
+	def test_the_older_query_class_reads_only_them_too(self):
+		"""Reports and `build_match_conditions` still go through DatabaseQuery on Frappe 16."""
+		from frappe.model.db_query import DatabaseQuery
+
+		roles = self.listed(lambda doctype, **asked: DatabaseQuery(doctype).execute(**asked))
 		self.assertEqual(roles, {KEPT["role"]})
 
 	def test_a_list_of_the_rows_themselves_reads_only_what_the_hook_lets_through(self):
@@ -107,3 +121,7 @@ class TestAChildJoinedIntoItsParentsListFollowsItsOwnHook(FrappeTestCase):
 			if row and not row[0] and len(row) > at and row[at]
 		}
 		self.assertEqual(exported, {KEPT["role"]})
+
+
+class TestAHookThatAnswersAQueryTermIsFollowedTheSameWay(TestAChildJoinedIntoItsParentsListFollowsItsOwnHook):
+	hook = "frappe.tests.test_neoffice_child_join_conditions.only_the_kept_role_as_a_term"

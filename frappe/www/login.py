@@ -10,7 +10,7 @@ from frappe import _
 from frappe.apps import get_default_path
 from frappe.auth import LoginManager  # //// Neoffice — get_app_logo dropped (2bbbac40c0)
 from frappe.rate_limiter import rate_limit
-from frappe.utils import cint, get_request_host, get_url
+from frappe.utils import cint, get_request_host, get_url, get_user_by_email
 from frappe.utils.data import escape_html
 from frappe.utils.html_utils import get_icon_html
 from frappe.utils.jinja import guess_is_path
@@ -179,10 +179,11 @@ def send_login_link(email: str, redirect_to: str | None = None):
 def _generate_temporary_login_link(email: str, expiry: int, redirect_to: str | None = None):
 	assert isinstance(email, str)
 
-	if not frappe.db.exists("User", {"name": email, "enabled": 1}):
+	user = get_user_by_email(email, enabled=True)
+	if not user:
 		frappe.throw(_("No active user found with email address {0}").format(email), frappe.DoesNotExistError)
 	key = frappe.generate_hash()
-	frappe.cache.set_value(f"one_time_login_key:{key}", email, expires_in_sec=expiry * 60)
+	frappe.cache.set_value(f"one_time_login_key:{key}", user, expires_in_sec=expiry * 60)
 	if redirect_to:
 		frappe.cache.set_value(f"one_time_login_redirect:{key}", redirect_to, expires_in_sec=expiry * 60)
 

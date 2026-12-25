@@ -232,15 +232,14 @@ def get_chrome_pdf(print_format, html, options, output, pdf_generator=None):
 	html = inline_private_images(html)
 	# scrubbing url to expand url is not required as we have set url.
 	# also, planning to remove network requests anyway 🤞
-	generator = ChromePDFGenerator()
-	browser = None
+	generator, token = ChromePDFGenerator.acquire()
 	try:
 		browser = Browser(generator, print_format, html, options)
 		transformer = PDFTransformer(browser)
 		# transforms and merges header, footer into body pdf and returns merged pdf
 		return transformer.transform_pdf(output=output)
 	finally:
-		generator._close_browser()
+		generator.release(token)
 
 
 def get_plutoprint_pdf(print_format, html, options, output, pdf_generator=None):

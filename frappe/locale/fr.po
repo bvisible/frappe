@@ -23596,7 +23596,7 @@ msgstr "Aucun problème. Vous pouvez l'essayer à tout moment depuis les paramè
 
 #: frappe/automation_engine/actions/core.py:255
 msgid "No recipients to notify"
-msgstr ""
+msgstr "Aucun destinataire à notifier"
 
 #: ui/src/components/GroupBy/GroupByTable.vue:105
 msgid "No records"
@@ -50223,3 +50223,417 @@ msgstr "{0} : les valeurs {2} et {3} de {1} sont égales avec le classement Mar
 #: frappe/rate_limiter.py
 msgid "Too many requests were made in a short time, by you or by someone on the same network. Please try again {0}."
 msgstr "Trop de demandes en peu de temps, par vous ou par quelqu'un sur le même réseau. Réessayez {0}."
+
+#: frappe/flow/doctype/flow_provider/flow_provider.py:78
+msgid "A provider's name may have only lowercase letters, digits, dashes and underscores."
+msgstr "Le nom d'un fournisseur ne peut contenir que des lettres minuscules, des chiffres, des tirets et des tirets bas."
+
+#: frappe/desk/doctype/tag/tag.py:213
+#, python-brace-format
+msgid "A tag name cannot start with {0}"
+msgstr "Un nom d'étiquette ne peut pas commencer par {0}"
+
+#: frappe/desk/doctype/tag/tag.py:154
+msgid "A tag needs a name and cannot contain a comma"
+msgstr "Une étiquette a besoin d'un nom et ne peut pas contenir de virgule"
+
+#. Description of the 'Additional Instructions' (Long Text) field in DocType
+#. 'Flow Agent'
+#: frappe/flow/doctype/flow_agent/flow_agent.json:128
+#: ui/src/components/FlowSettings/specs.ts:311
+msgid "Added as written after the agent's instructions in every new chat. Editable on agents that come with an app."
+msgstr "Ajouté tel quel après les instructions de l'agent, dans chaque nouvelle conversation. Modifiable sur les agents livrés avec une application."
+
+#. Label of the additional_instructions (Long Text) field in DocType 'Flow
+#. Agent'
+#: frappe/flow/doctype/flow_agent/flow_agent.json:132
+msgid "Additional Instructions"
+msgstr "Instructions supplémentaires"
+
+#. Description of the 'Allow Clearing Link Fields' (Check) field in DocType
+#. 'System Settings'
+#: frappe/core/doctype/system_settings/system_settings.json:851
+msgid "Adds a clear (×) button to Link fields, and to Autocomplete fields when Combobox fields are on. Link fields in Select mode always have it."
+msgstr "Ajoute un bouton d'effacement (×) aux champs Lien, et aux champs à saisie semi-automatique lorsque les champs à liste déroulante sont activés. Les champs Lien en mode Sélection l'affichent toujours."
+
+#. Description of the 'Restrict IP' (Small Text) field in DocType 'User'
+#: frappe/core/doctype/user/user.json:549
+msgid "Allow this user to log in only from these networks, in CIDR notation. Separate multiple networks with commas, e.g. 10.0.0.0/24, 203.0.113.7/32, 2001:db8::/32. A single address is saved as /32 (IPv4) or /128 (IPv6)."
+msgstr "Autoriser cet utilisateur à se connecter uniquement depuis ces réseaux, en notation CIDR. Séparez plusieurs réseaux par des virgules, par exemple 10.0.0.0/24, 203.0.113.7/32, 2001:db8::/32. Une adresse seule est enregistrée en /32 (IPv4) ou /128 (IPv6)."
+
+#. Description of the 'Provider' (Autocomplete) field in DocType 'Flow
+#. Provider'
+#: frappe/flow/doctype/flow_provider/flow_provider.json:17
+msgid "Any Flow Model whose Model ID starts with this provider uses these credentials unless it sets its own. For a server of your own, such as vLLM, LM Studio or a gateway, type a name for it and pick its API."
+msgstr "Tout modèle Flow dont l'identifiant commence par ce fournisseur utilise ces identifiants, sauf s'il en définit ses propres. Pour un serveur à vous, comme vLLM, LM Studio ou une passerelle, saisissez un nom pour lui et choisissez son API."
+
+#: frappe/desk/doctype/tag/tag.py:49 frappe/desk/doctype/tag/tag.py:175
+msgid "App Not Installed"
+msgstr "Application non installée"
+
+#: frappe/public/js/frappe/ui/tag_editor.js:160
+msgid "Cannot contain a comma"
+msgstr "Ne peut pas contenir de virgule"
+
+#: frappe/public/js/frappe/ui/tag_editor.js:161
+#, python-brace-format
+msgid "Cannot contain {0} or {1}"
+msgstr "Ne peut pas contenir {0} ni {1}"
+
+#: frappe/utils/nestedset.py:368
+msgid "Cannot Merge"
+msgstr "Fusion impossible"
+
+#: frappe/utils/nestedset.py:366
+msgid "Cannot merge a node into its own descendants"
+msgstr "Impossible de fusionner un nœud dans ses propres descendants"
+
+#: frappe/public/js/frappe/ui/tag_editor.js:162
+#, python-brace-format
+msgid "Cannot start with {0}"
+msgstr "Ne peut pas commencer par {0}"
+
+#: frappe/flow/doctype/flow_model/flow_model.py:152
+msgid "Connection Failed"
+msgstr "Échec de la connexion"
+
+#: frappe/flow/api/setup.py:89 frappe/flow/api/setup.py:107
+#: frappe/flow/api/setup.py:121 frappe/flow/api/setup.py:322
+#: frappe/flow/api/setup.py:361 frappe/flow/api/setup.py:364
+#, python-brace-format
+msgid "Couldn't reach {0} from this server."
+msgstr "Impossible d'atteindre {0} depuis ce serveur."
+
+#. Description of the 'Counter' (Int) field in DocType 'Document Naming Rule'
+#: frappe/core/doctype/document_naming_rule/document_naming_rule.json:46
+msgid "Counters are tracked per resolved prefix in the Series doctype. This field is retained for reference only."
+msgstr "Les compteurs sont suivis par préfixe résolu dans le DocType Série. Ce champ n'est conservé qu'à titre indicatif."
+
+#: frappe/public/js/frappe/ui/tag_editor.js:147
+#, python-brace-format
+msgid "Create tag {0}"
+msgstr "Créer l'étiquette {0}"
+
+#: frappe/desk/doctype/tag/tag.py:44
+msgid "Duplicate App"
+msgstr "Application en double"
+
+#: frappe/desk/doctype/tag/tag.py:44
+msgid "Each app can be added only once"
+msgstr "Chaque application ne peut être ajoutée qu'une seule fois"
+
+#: frappe/flow/api/setup.py:310
+msgid "Enter your Azure resource's endpoint, starting with http:// or https://."
+msgstr "Saisissez le point de terminaison de votre ressource Azure, en commençant par http:// ou https://."
+
+#. Description of the 'Extra Params' (JSON) field in DocType 'Flow Model'
+#: frappe/flow/doctype/flow_model/flow_model.json:85
+#, python-brace-format
+msgid "Extra fields sent in the body of every call to this model, e.g. <code>{\"provider\": {\"zdr\": true}}</code> for OpenRouter's zero data retention. <code>headers</code> are sent as HTTP headers and <code>timeout</code> is the wait in seconds. On Azure, <code>deployment</code> names a deployment called otherwise than its model. Flow Users can read them, so keep keys out."
+msgstr "Champs supplémentaires envoyés dans le corps de chaque appel à ce modèle, par exemple <code>{\"provider\": {\"zdr\": true}}</code> pour la non-conservation des données (zero data retention) d'OpenRouter. Les <code>headers</code> sont envoyés comme en-têtes HTTP et <code>timeout</code> est le délai d'attente en secondes. Sur Azure, <code>deployment</code> nomme un déploiement qui porte un autre nom que le modèle. Les utilisateurs Flow peuvent lire ces valeurs : n'y mettez pas de clés."
+
+#: frappe/core/page/component_explorer/component_explorer.js:2704
+msgid "Filters (dismissible; a click opens the filter)"
+msgstr "Filtres (retirables ; un clic ouvre le filtre)"
+
+#: frappe/flow/lib/model.py:126
+#, python-brace-format
+msgid "Flow doesn't know the provider {0}."
+msgstr "Flow ne connaît pas le fournisseur {0}."
+
+#: frappe/flow/doctype/flow_model/flow_model.py:135
+#, python-brace-format
+msgid "Flow doesn't know the provider {0}. Add it as a provider of your own, with its API."
+msgstr "Flow ne connaît pas le fournisseur {0}. Ajoutez-le comme fournisseur à vous, avec son API."
+
+#: frappe/flow/doctype/flow_provider/flow_provider.py:66
+#, python-brace-format
+msgid "Flow doesn't know the provider {0}. For a server of your own, set its API."
+msgstr "Flow ne connaît pas le fournisseur {0}. Pour un serveur à vous, définissez son API."
+
+#: frappe/flow/doctype/flow_provider/flow_provider.py:83
+#, python-brace-format
+msgid "Flow knows {0} already. Leave its API empty, or give your server another name."
+msgstr "Flow connaît déjà {0}. Laissez son API vide, ou donnez un autre nom à votre serveur."
+
+#. Description of the 'API' (Select) field in DocType 'Flow Provider'
+#: frappe/flow/doctype/flow_provider/flow_provider.json:27
+msgid "For a provider of your own: the API its server speaks. Leave it empty for the providers listed."
+msgstr "Pour un fournisseur à vous : l'API que parle son serveur. Laissez vide pour les fournisseurs proposés."
+
+#: frappe/core/page/component_explorer/component_explorer.js:373
+msgid "Grid cells: extra values show as +N"
+msgstr "Cellules de grille : les valeurs en trop s'affichent en +N"
+
+#. Description of the 'Link Display Mode' (Select) field in DocType 'DocType'
+#. Description of the 'Link Display Mode' (Select) field in DocType 'Customize
+#. Form'
+#: frappe/core/doctype/doctype/doctype.json:619
+#: frappe/custom/doctype/customize_form/customize_form.json:361
+msgid "How Link fields to this DocType load their options. Search: fetch matches as the user types. Select: load the whole list once, without a search box (for short lists). Works only with Enable Combobox Fields (Beta) on in System Settings."
+msgstr "Comment les champs Lien vers ce DocType chargent leurs options. Recherche : les résultats arrivent au fil de la saisie. Sélection : toute la liste est chargée une fois, sans zone de recherche (pour les listes courtes). Ne fonctionne que si Activer les champs à liste déroulante (bêta) est activé dans les Paramètres système."
+
+#: frappe/database/query.py:2819
+#, python-brace-format
+msgid "Invalid date part for EXTRACT: {0}"
+msgstr "Partie de date invalide pour EXTRACT : {0}"
+
+#: frappe/automation_engine/actions/core.py:240
+msgid "Invalid email recipients"
+msgstr "Destinataires de courriel invalides"
+
+#: frappe/utils/ip_network.py:77
+msgid "Invalid IP Range"
+msgstr "Plage IP invalide"
+
+#: frappe/flow/doctype/flow_model/flow_model.py:94
+#: frappe/flow/doctype/flow_model/flow_model.py:138
+msgid "Invalid Model ID"
+msgstr "Identifiant de modèle invalide"
+
+#: frappe/utils/nestedset.py:322
+msgid "Invalid Parent"
+msgstr "Parent invalide"
+
+#: frappe/flow/doctype/flow_provider/flow_provider.py:69
+#: frappe/flow/doctype/flow_provider/flow_provider.py:79
+#: frappe/flow/doctype/flow_provider/flow_provider.py:86
+msgid "Invalid Provider"
+msgstr "Fournisseur invalide"
+
+#: frappe/desk/doctype/tag/tag.py:154
+msgid "Invalid Tag"
+msgstr "Étiquette invalide"
+
+#: frappe/desk/doctype/tag/tag.py:214
+msgid "Invalid Tag Name"
+msgstr "Nom d'étiquette invalide"
+
+#: frappe/utils/ip_network.py:59
+#, python-brace-format
+msgid "IP range {0} overlaps with {1}"
+msgstr "La plage IP {0} chevauche {1}"
+
+#: frappe/permissions.py:479
+#, python-brace-format
+msgid "It is fetched from field {0}. Check that {0} is set and has a {1} that you are allowed to access."
+msgstr "Elle est récupérée du champ {0}. Vérifiez que {0} est renseigné et qu'il contient un {1} auquel vous avez accès."
+
+#: frappe/flow/doctype/flow_provider/flow_provider.py:89
+#: frappe/flow/doctype/flow_provider/flow_provider.py:95
+msgid "Missing Base URL"
+msgstr "URL de base manquante"
+
+#: frappe/flow/doctype/flow_agent/flow_agent.py:287
+msgid "Model Not Supported"
+msgstr "Modèle non pris en charge"
+
+#: frappe/website/doctype/personal_data_deletion_request/personal_data_deletion_request.py:444
+#, python-brace-format
+msgid "No user has the email {0}"
+msgstr "Aucun utilisateur n'a le courriel {0}"
+
+#: frappe/automation_engine/actions/core.py:241
+#, python-brace-format
+msgid "Not a user or an email address: {0}"
+msgstr "Ni un utilisateur ni une adresse courriel : {0}"
+
+#: frappe/core/page/component_explorer/component_explorer.js:2709
+#: frappe/core/page/component_explorer/component_explorer.js:2715
+msgid "Opens the filter"
+msgstr "Ouvre le filtre"
+
+#. Description of the 'Base URL' (Data) field in DocType 'Flow Provider'
+#: frappe/flow/doctype/flow_provider/flow_provider.json:51
+msgid "Optional. Override the provider's default endpoint, e.g. a proxy or self-hosted gateway. Azure needs your resource's endpoint, e.g. https://my-resource.openai.azure.com."
+msgstr "Facultatif. Remplace le point de terminaison par défaut du fournisseur, par exemple un proxy ou une passerelle hébergée chez vous. Azure exige le point de terminaison de votre ressource, par exemple https://my-resource.openai.azure.com."
+
+#: frappe/utils/ip_network.py:60
+msgid "Overlapping IP Ranges"
+msgstr "Plages IP qui se chevauchent"
+
+#: frappe/flow/api/setup.py:96 frappe/flow/api/setup.py:312
+msgid "Paste the key first."
+msgstr "Collez d'abord la clé."
+
+#: frappe/core/page/component_explorer/component_explorer.js:2721
+msgid "People (an avatar before the name)"
+msgstr "Personnes (un avatar avant le nom)"
+
+#: frappe/public/js/frappe/ui/components/tag.js:92
+#: frappe/public/js/frappe/views/communication.js:856
+msgid "Press Delete to remove"
+msgstr "Appuyez sur Supprimer pour retirer"
+
+#: frappe/core/api/file.py:156
+msgid "Preview is only available for .xlsx files."
+msgstr "L'aperçu n'est disponible que pour les fichiers .xlsx."
+
+#: frappe/public/js/frappe/ui/tag_editor.js:103
+msgid "Search or create a tag"
+msgstr "Rechercher ou créer une étiquette"
+
+#: frappe/public/js/frappe/form/controls/link_combobox.js:378
+msgid "Select a type first"
+msgstr "Sélectionnez d'abord un type"
+
+#: frappe/public/js/frappe/form/controls/link_combobox.js:377
+#, python-brace-format
+msgid "Select {0} first"
+msgstr "Sélectionnez d'abord {0}"
+
+#: frappe/permissions.py:482
+#, python-brace-format
+msgid "Set it to a {0} that you are allowed to access."
+msgstr "Définissez-le sur un {0} auquel vous avez accès."
+
+#: frappe/flow/doctype/flow_provider/flow_provider.py:89
+msgid "Set the Base URL of your server."
+msgstr "Renseignez l'URL de base de votre serveur."
+
+#: frappe/flow/doctype/flow_provider/flow_provider.py:95
+msgid "Set the Base URL to your Azure resource's endpoint."
+msgstr "Renseignez l'URL de base avec le point de terminaison de votre ressource Azure."
+
+#: frappe/core/page/component_explorer/component_explorer.js:2347
+msgid "Shade (see-through, so it shows on gray fields, rows and tags)"
+msgstr "Ombre (translucide, pour rester visible sur les champs, lignes et étiquettes grises)"
+
+#. Description of the 'Show Image in Link Fields' (Check) field in DocType
+#. 'DocType'
+#. 'Customize Form'
+#: frappe/core/doctype/doctype/doctype.json:628
+#: frappe/custom/doctype/customize_form/customize_form.json:370
+msgid "Show the Image Field as an avatar in Link field dropdowns. Works only with Enable Combobox Fields (Beta) on in System Settings."
+msgstr "Affiche le champ Image comme avatar dans les listes déroulantes des champs Lien. Ne fonctionne que si Activer les champs à liste déroulante (bêta) est activé dans les Paramètres système."
+
+#: frappe/patches/v17_0/convert_user_restrict_ip_to_cidr.py:76
+msgid "Some Restrict IP entries could not be converted to CIDR notation"
+msgstr "Certaines entrées du champ Restreindre l'IP n'ont pas pu être converties en notation CIDR"
+
+#: frappe/core/api/user_invitation.py:22
+#: frappe/core/doctype/user_invitation/user_invitation.py:110
+msgid "Standard users can't be invited"
+msgstr "Les utilisateurs standard ne peuvent pas être invités"
+
+#: frappe/flow/doctype/flow_agent/flow_agent.py:285
+#, python-brace-format
+msgid "Sub-agent {0} runs on Flow Model {1}, whose provider Flow can't call any more."
+msgstr "Le sous-agent {0} tourne sur le modèle Flow {1}, dont le fournisseur n'est plus accessible à Flow."
+
+#. Description of the 'Model ID' (Autocomplete) field in DocType 'Flow Model'
+#: frappe/flow/doctype/flow_model/flow_model.json:55
+msgid "The model, as <code>provider/model</code>. With a Provider linked, pick or type just the model (e.g. <code>claude-sonnet-4-6</code>); otherwise use <code>provider/model</code> form, e.g. <code>anthropic/claude-sonnet-4-6</code>, <code>openai/gpt-4.1</code>, <code>ollama/llama3.1</code>"
+msgstr "Le modèle, sous la forme <code>fournisseur/modèle</code>. Lorsqu'un Fournisseur est lié, choisissez ou saisissez seulement le modèle (par exemple <code>claude-sonnet-4-6</code>) ; sinon utilisez la forme <code>fournisseur/modèle</code>, par exemple <code>anthropic/claude-sonnet-4-6</code>, <code>openai/gpt-4.1</code>, <code>ollama/llama3.1</code>"
+
+#: frappe/flow/lib/model.py:154
+msgid "The service is busy: it asked to try again later."
+msgstr "Le service est occupé : il demande de réessayer plus tard."
+
+#: frappe/desk/doctype/tag/tag.py:48
+#, python-brace-format
+msgid "These apps are not installed: {0}"
+msgstr "Ces applications ne sont pas installées : {0}"
+
+#: frappe/patches/v17_0/convert_user_restrict_ip_to_cidr.py:78
+msgid "These entries no longer allow the IP addresses they used to, so these users may not be able to log in. Correct them in each user's Restrict IP field, for example 10.0.0.0/24 or 2001:db8::/32."
+msgstr "Ces entrées n'autorisent plus les adresses IP qu'elles autorisaient auparavant : ces utilisateurs risquent donc de ne plus pouvoir se connecter. Corrigez-les dans le champ Restreindre l'IP de chaque utilisateur, par exemple 10.0.0.0/24 ou 2001:db8::/32."
+
+#: frappe/core/api/file.py:164
+msgid "This file can't be previewed."
+msgstr "Ce fichier ne peut pas être prévisualisé."
+
+#: frappe/core/api/file.py:175
+msgid "This file is too large to preview."
+msgstr "Ce fichier est trop volumineux pour être prévisualisé."
+
+#: flow/harness/ui/core/src/components/ModelPalette.vue:74
+#: frappe/public/js/frappe/form/controls/autocomplete_combobox.js:144
+#: frappe/public/js/frappe/form/controls/multiselect_combobox.js:468
+#, python-brace-format
+msgid "Use \"{0}\""
+msgstr "Utiliser « {0} »"
+
+#. Description of the 'PDF Generator' (Select) field in DocType 'Print
+#. Settings'
+#: frappe/printing/doctype/print_settings/print_settings.json:73
+msgid "wkhtmltopdf is deprecated and will be removed in version 17."
+msgstr "wkhtmltopdf est obsolète et sera supprimé dans la version 17."
+
+#: frappe/public/js/frappe/form/footer/form_timeline.js:460
+#, python-brace-format
+msgctxt "Form timeline"
+msgid "You added tag {0}"
+msgstr "Vous avez ajouté l'étiquette {0}"
+
+#: frappe/core/doctype/data_import/data_import.py:252
+msgid "You are not permitted to access this file."
+msgstr "Vous n'êtes pas autorisé à accéder à ce fichier."
+
+#: frappe/contacts/doctype/contact/contact.py:137
+msgid "You can't link this Contact to a User."
+msgstr "Vous ne pouvez pas lier ce Contact à un utilisateur."
+
+#: frappe/desk/form/utils.py:91
+#, python-brace-format
+msgid "You cannot sort by {0}"
+msgstr "Vous ne pouvez pas trier par {0}"
+
+#: frappe/public/js/frappe/form/footer/form_timeline.js:455
+#, python-brace-format
+msgctxt "Form timeline"
+msgid "You removed tag {0}"
+msgstr "Vous avez retiré l'étiquette {0}"
+
+#: frappe/permissions.py:468
+#, python-brace-format
+msgid "Your User Permissions require field {0} in row {1} of this {2} record."
+msgstr "Vos autorisations utilisateur exigent le champ {0} à la ligne {1} de cet enregistrement {2}."
+
+#: frappe/permissions.py:471
+#, python-brace-format
+msgid "Your User Permissions require field {0} in this {1} record."
+msgstr "Vos autorisations utilisateur exigent le champ {0} dans cet enregistrement {1}."
+
+#: frappe/public/js/frappe/form/footer/form_timeline.js:461
+#, python-brace-format
+msgctxt "Form timeline"
+msgid "{0} added tag {1}"
+msgstr "{0} a ajouté l'étiquette {1}"
+
+#: frappe/flow/api/setup.py:86 frappe/flow/api/setup.py:104
+#: frappe/flow/api/setup.py:319 frappe/flow/api/setup.py:355
+#, python-brace-format
+msgid "{0} didn't accept this key."
+msgstr "{0} n'a pas accepté cette clé."
+
+#: frappe/flow/api/setup.py:357
+#, python-brace-format
+msgid "{0} doesn't offer this model to your key."
+msgstr "{0} ne propose pas ce modèle avec votre clé."
+
+#: frappe/flow/api/setup.py:192
+#, python-brace-format
+msgid "{0} has no deployment called {1}, and Flow doesn't know {1} as a chat model."
+msgstr "{0} n'a aucun déploiement nommé {1}, et Flow ne connaît pas {1} comme modèle de conversation."
+
+#: frappe/flow/api/setup.py:196
+#, python-brace-format
+msgid "{0} has no deployment called {1}."
+msgstr "{0} n'a aucun déploiement nommé {1}."
+
+#: frappe/utils/ip_network.py:74
+#, python-brace-format
+msgid "{0} is not a valid IP address or network in CIDR notation, such as {1} or {2}"
+msgstr "{0} n'est pas une adresse IP ni un réseau valide en notation CIDR, comme {1} ou {2}"
+
+#: frappe/public/js/frappe/form/footer/form_timeline.js:456
+#, python-brace-format
+msgctxt "Form timeline"
+msgid "{0} removed tag {1}"
+msgstr "{0} a retiré l'étiquette {1}"
+
+#: frappe/utils/nestedset.py:321
+#, python-brace-format
+msgid "{0} {1} must be a group node"
+msgstr "{0} {1} doit être un nœud de groupe"

@@ -340,6 +340,36 @@ none of it was introduced by the merge. "TO REVIEW" rows are candidates to go ba
 | `frappe/core/page/dashboard_view/dashboard_view.json`, `frappe/core/page/permission_manager/permission_manager.json`, `frappe/desk/page/backups/backups.json`, `frappe/desk/page/setup_wizard/setup_wizard.json`, `frappe/printing/page/print/print.json`, `frappe/printing/page/print_format_builder/print_format_builder.json`, `frappe/printing/page/print_format_builder_beta/print_format_builder_beta.json` | Pages re-exported from a developer-mode site: `restrict_to_domain` set to `Core`, trailing spaces dropped, `creation`/`modified` moved. TO REVIEW: the domain restriction is the only functional part | 7446c62c35 (2023-11-15 "updates for v15 / restrict domains", no rationale) |
 | `frappe/users/workspace/users/users.json`, `frappe/website/workspace/website/website.json` | Workspaces trimmed (shortcuts and cards removed) and restricted to a domain (`Core`, `Website`), for our own workspace layout | 4e23539603 (2024-09-23 "last updates", no message), 7446c62c35 |
 
+## Merge record — upstream version-16 v16.68.0, 2026-12-25
+
+From `v16.67.1` (485 commits). Baseline from here on: `git diff v16.68.0 version-16`. What upstream made on both lines is in the
+record of v15.132.1, below.
+
+- **Absorbed, 16 only**: a naming rule counts for each resolved prefix in `tabSeries`, seeded from the names already given;
+  a user found, mailed and shown by email and no longer by ID; tags in colour with their timeline; the combobox of link
+  fields; the Chrome PDF corrections (prints made at the same time, a full log, an outside address); Flow without LiteLLM;
+  child rows inserted in bulk; the xlsx preview; a user's contact kept when their address changes.
+- **Conflicts kept by hand** (16 files): `auth.py`, `core/doctype/file/test_file.py`, `handler.py`,
+  `integrations/doctype/oauth_client/test_oauth_client.py`, `www` and page helpers (both sides), `user.py` (upstream's
+  `create_contact`, with our two marked lines), `model/document.py` (upstream's cache marks inside our flush after the
+  commit: `_remove_from_document_cache`), `utils/pdf_generator/chrome_pdf_generator.py` (upstream's warning, our remote mode),
+  `translate.py`, `geo/country_info.py`, `tests/test_translate.py` (upstream's side), `print_format.json`,
+  `print_settings.json` (upstream's default generator for a new site, PlutoPrint: a site and a format that name theirs keep it),
+  three workflows we do not run (still deleted).
+- **Deviation kept**: an account never creates a Contact (`create_contact` returns when the address has none): a shop's or a
+  company's list of contacts holds the people the company entered. Ten tests of upstream start from the contact of an account
+  (`test_user.py`, `test_address.py`, `test_event.py`, `test_personal_data_download_request.py`): they lay it with `lay_contact`, and those that wait for one to
+  be made say that there is none.
+- **Test corrected**: `test_nested_permission` had its role from another test, which takes it back since 16.68: it gives it itself.
+- **Catalogues**: 86 entries of `fr.po` for the new strings upstream has not translated yet, and the twelve of the record below
+  in `de.po` and `it.po`.
+- **Changed without a conflict** — upstream's number card now answers its `permission_query_conditions` as a query term, no
+  longer as text. Our `child_join_condition` (`model/db_query.py`) followed text alone and left such a rule out: it renders
+  both now, and `test_neoffice_child_join_conditions.py` plays each form.
+- **Migration**: `v17_0.convert_user_restrict_ip_to_cidr`, `v17_0.set_owner_of_contacts_linked_to_users`,
+  `v16_0.seed_naming_rule_series`, `v17_0.add_reference_index_to_integration_request`. The conversion of `Restrict IP` that
+  `version-15` runs under `v16_0` is the same function: only the `v17_0` one is listed here.
+
 ## Merge record — upstream version-15 v15.130.1, 2026-12-11
 
 From `v15.127.1` (274 commits: 15.128.0 to 15.130.1). Baseline from here on: `git diff v15.130.1 version-15`.
@@ -427,7 +457,7 @@ What an upstream merge must keep (`scripts/fork_contracts.py` of `bvisible/neoff
 | `frappe/patches/v15_0/disable_default_website_signups.py` | absent | `^def execute\(\)` | 2026-12-11 (v15.130 merge): same decision, the file itself: kept out so that `test_verify_patch_txt` stays green with the entry unlisted. Restore file and entry together. |
 | `frappe/desk/desktop.py` | present | `if not workspace\.is_permitted\(\):` | The role table of a workspace is checked before the page is built (the twelve Construction workspaces were openable by URL, 2026-08-27); upstream's `has_permission` only looks at private pages, so both stay. |
 | `frappe/core/doctype/user/user.py` | present | `self\.validate_email_type\(new_name, exact=True\)` | neoffice-maintenance#2860: a renamed user is named by an address alone; upstream's own `validate_email_type(new_name)` only finds an address in the string. |
-| `frappe/email/doctype/email_queue/email_queue.py` | present | `def process\(self, send_now=False, raise_send_error=True\)` | Our `raise_send_error` parameter (callers that must not lose the mail on a send error); upstream's `process` has `send_now` only. |
+| `frappe/email/__init__.py` | present | `_neoffice_send_after_commit\(q` | neoffice-maintenance#2488, #2654: a mail leaves right after the caller's commit and its send error stays in the queue; upstream leaves a mail nobody asked to send at once to the queue flush. On 15 the same decision is the `raise_send_error` of `EmailQueue.process`, which 16 has no use for |
 | `frappe/storage/__init__.py` | present | `def in_use\(\) -> bool:` | 2026-12-11 (frappe.storage backport for Suite v0.1.0): a site that never used the package does nothing in its two scheduler tasks; upstream runs them everywhere |
 | `frappe/app.py` | present | `elif request\.path\.startswith\("/files/"\) and frappe\.conf\.storage_v2:` | 2026-12-11: the blob routes are ours only with `storage_v2` on; with it off `/private/files/` is version-15's `download_private_file` |
 | `frappe/hooks.py` | present | `"frappe\.storage\.gc\.collect_garbage",` | 2026-12-11: the garbage collection of unreferenced blobs, once a day; Suite's Drive leans on it |

@@ -970,6 +970,7 @@ def compat_preload_test_records_upfront(candidates: list):
 	import json
 	import re
 
+	import frappe
 	from frappe.tests.utils import make_test_records
 
 	for module, path, filename in candidates:
@@ -988,7 +989,8 @@ def compat_preload_test_records_upfront(candidates: list):
 				with open(test_record_file_path) as f:
 					doc = json.loads(f.read())
 					doctype = doc["name"]
-					make_test_records(doctype, commit=True)
+					if frappe.db.exists("DocType", doctype):
+						make_test_records(doctype, commit=True)
 
 
 @deprecated(

@@ -211,6 +211,7 @@ class TestDBQuery(IntegrationTestCase):
 
 		test2user = frappe.get_doc("User", "test2@example.com")
 		test2user.add_roles("Blogger")
+		self.addCleanup(test2user.remove_roles, "Blogger")
 		frappe.set_user("test2@example.com")
 
 		# this will get match conditions for Blog Post
@@ -712,6 +713,11 @@ class TestDBQuery(IntegrationTestCase):
 		create_nested_doctype()
 		create_nested_doctype_records()
 		clear_user_permissions_for_doctype("Nested DocType")
+		# //// Neoffice — the role this doctype asks for is given here: upstream's test had it from
+		# //// test_build_match_conditions, which takes it back since 16.68 (7533ab449b).
+		reader = frappe.get_doc("User", "test2@example.com")
+		reader.add_roles("Blogger")
+		self.addCleanup(reader.remove_roles, "Blogger")
 
 		# user permission for only one root folder
 		add_user_permission("Nested DocType", "Level 1 A", "test2@example.com")

@@ -629,8 +629,13 @@ from {tables}
 		conditions = []
 		for method in frappe.get_hooks("permission_query_conditions", {}).get(doctype, []):
 			condition = frappe.call(frappe.get_attr(method), self.user, doctype=doctype)
-			if condition and isinstance(condition, str):
-				conditions.append(f"({condition})")
+			if not condition:
+				continue
+			# a hook may answer a query term since 16 (upstream's own number card does since 16.68): it was left out here,
+			# and the rows it hides were read through the parent's list
+			if not isinstance(condition, str):
+				condition = self._render_permission_criterion(condition)
+			conditions.append(f"({condition})")
 		return "".join(f" and {condition}" for condition in conditions)
 
 	def append_table(self, table_name):
