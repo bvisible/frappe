@@ -8,8 +8,8 @@
 // joined again too, as upstream does.
 //
 // public/js/frappe/socketio_client.js runs here in a bare context with a stand-in for socket.io and the desk's form
-// views. This file lives outside public/ so that it is never served. No CI of ours runs it yet
-// (neoffice-maintenance#3117); from the app's folder: node --test frappe/tests/js/socketio_client.test.js
+// views. This file lives outside public/ so that it is never served. .github/workflows/tests.yml
+// plays it at every push; from the app's folder: node --test frappe/tests/js/socketio_client.test.js
 // (SOCKETIO_CLIENT=<file> plays it on another version of the client).
 
 const test = require("node:test");
