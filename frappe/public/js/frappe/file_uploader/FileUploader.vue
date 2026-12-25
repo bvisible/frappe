@@ -617,8 +617,13 @@ function upload_file(file, i) {
 						props.on_success(file_doc, r);
 					}
 
+					//// Neoffice — the window closes on the last ANSWER. Upstream asks that the last file of the list be the one
+					//// answered now; but the next file leaves as soon as the one before is sent, not answered, so a small
+					//// last file can be answered first, and the window then stayed open on files all attached
+					//// (neoffice-maintenance#3593). `i` is only there for a file of the list: a web link or a library file
+					//// closes the window itself. Frappe 16 waits for each answer before the next file: goes with Frappe 15.
 					if (
-						i == files.value.length - 1 &&
+						i !== undefined &&
 						files.value.every((file) => file.request_succeeded)
 					) {
 						close_dialog.value = true;
