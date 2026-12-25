@@ -310,6 +310,27 @@ def _sanitize_json_strings(value, depth):
 	return value
 
 
+# //// Neoffice — a JSON kept in a text field stays a JSON (neoffice-maintenance#4307). Since 16.68 a field's value is read as HTML
+# //// whatever it holds: a JSON with `<div class=\"x y\">` in it came back with a bare quote, and no reader could parse it. This
+# //// is the form upstream gives a workspace's content (`workspace.sanitize_content`), for every field. To drop the day upstream does.
+def sanitize_stored_json(text):
+	"""The form a text field keeps a JSON list or object in: each string sanitized on its own, and no angle bracket left.
+
+	`<` and `>` are only ever inside a string of a JSON, so their escapes `\\u003c` and `\\u003e` read back as the same data, and the
+	stored text holds no tag at all: shown as it is on a page, keys included, it can run nothing. Any other text is sanitized as
+	HTML, as before."""
+	try:
+		payload = json.loads(text)
+		if not isinstance(payload, (dict, list)):
+			return sanitize_html(text)
+		sanitized = _sanitize_json_strings(payload, MAX_PAYLOAD_DEPTH)
+	except (ValueError, RecursionError, PayloadTooDeep):
+		return sanitize_html(text)
+
+	kept = text if sanitized == payload else json.dumps(sanitized, ensure_ascii=False)
+	return kept.replace("<", "\\u003c").replace(">", "\\u003e")
+
+
 def sanitize_svg(svg: str) -> str:
 	"""Sanitize standalone SVG markup for safe inline rendering (e.g. custom icons).
 

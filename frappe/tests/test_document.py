@@ -1,6 +1,7 @@
 # Copyright (c) 2022, Frappe Technologies Pvt. Ltd. and Contributors
 # License: MIT. See LICENSE
 import inspect
+import json  # //// Neoffice — neoffice-maintenance#4307
 import pickle
 import re
 from contextlib import contextmanager
@@ -806,6 +807,38 @@ class TestDocument(IntegrationTestCase):
 
 		# Text field: sanitized, onclick attribute stripped
 		self.assertNotIn("onclick", doc.description)
+
+	# //// Neoffice — neoffice-maintenance#4307
+	def test_a_json_kept_in_a_text_field_reads_back_as_it_was_and_holds_no_tag(self):
+		def stored(value):
+			doc = frappe.new_doc("Comment")
+			doc.subject = value  # a Text field
+			doc._sanitize_content()
+			return doc.subject
+
+		kept = {
+			"label": '<div class="x y">Été</div>',
+			"rows": [{"text": '<b class="z">z</b>'}],
+		}
+		for text in (json.dumps(kept), json.dumps(kept, indent=1, ensure_ascii=False)):
+			once = stored(text)
+			self.assertEqual(json.loads(once), kept)
+			self.assertNotIn("<", once)
+			self.assertEqual(stored(once), once, "saved again, it does not move")
+
+		# what a script needs is gone, in a value, in a key, or behind the escapes of the JSON itself
+		for unsafe in (
+			{"a": "<img src=x onerror=alert(1)>"},
+			{"<img src=x onerror=alert(1)>": "<b>a</b>"},
+			{"a": '<a title="x onmouseover=alert(1) y">a</a>'},
+		):
+			self.assertNotIn("<", stored(json.dumps(unsafe)))
+		self.assertNotIn("onerror", stored(json.dumps({"a": "<img src=x onerror=alert(1)>"})))
+		self.assertNotIn("<", stored('{"a": "<script>alert(1)</script>", "a": "<b>b</b>"}'))
+
+		# what is no list and no object is a text, as before: a sentence between quotes is not a JSON
+		for text in ('"Hello <b onclick=\\"a()\\">you</b>"', "<b onclick='a()'>you</b> [1]"):
+			self.assertEqual(stored(text), frappe.utils.sanitize_html(text))
 
 	def test_base_document_alias(self):
 		self.assertIs(BaseDocument, Document)

@@ -76,7 +76,14 @@ from frappe.utils import (
 )
 from frappe.utils.data import get_absolute_url, get_datetime, get_timedelta, getdate
 from frappe.utils.defaults import get_not_null_defaults
-from frappe.utils.html_utils import escape_unfinished_tags, has_html_tags, unescape_html
+
+# //// Neoffice — sanitize_stored_json: see `_sanitize_content`
+from frappe.utils.html_utils import (
+	escape_unfinished_tags,
+	has_html_tags,
+	sanitize_stored_json,
+	unescape_html,
+)
 
 if TYPE_CHECKING:
 	from typing import Self
@@ -3546,6 +3553,12 @@ class Document(_DocumentBase):
 				or (df.get("set_only_once") and not self.is_new() and not self.meta.istable)
 			):
 				continue
+
+			# //// Neoffice — a JSON kept in a field that is no page of text stays readable (neoffice-maintenance#4307)
+			elif has_html_tags(value) and not (
+				df and df.fieldtype in ("Text Editor", "HTML Editor", "Markdown Editor")
+			):
+				sanitized_value = sanitize_stored_json(value)
 
 			elif has_html_tags(value):
 				sanitized_value = sanitize_html(value, linkify=df and df.fieldtype == "Text Editor")
