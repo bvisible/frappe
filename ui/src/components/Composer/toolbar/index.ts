@@ -31,6 +31,11 @@ import LucideEllipsis from "~icons/lucide/ellipsis";
 import LucideHeading from "~icons/lucide/heading";
 import ListGroupButton from "./ListGroupButton.vue";
 import MenuButton from "./MenuButton.vue";
+//// Neoffice — frappe-ui names its buttons in English for every reader; see readersToolbar.js
+import { translate as __ } from "../../../utils/translate";
+import { readersToolbar } from "./readersToolbar.js";
+
+const named = (items: MenuItem[]): MenuItem[] => readersToolbar(items, __);
 
 /**
  * A toolbar item that opens `items` in a menu instead of laying them out in the
@@ -63,7 +68,8 @@ export const ClearFormatting: CommandMenuItem = {
 };
 
 /** Every formatting tool in one row: the composer's default. */
-export const fullToolbar: MenuItem[] = [
+//// Neoffice — named(): the tooltips are in the reader's language
+export const fullToolbar: MenuItem[] = named([
   Paragraph,
   H2,
   H3,
@@ -86,10 +92,11 @@ export const fullToolbar: MenuItem[] = [
   InlineCode,
   HorizontalRule,
   InsertTable,
-];
+]); //// Neoffice — closes named()
 
 /** The tools most replies use, one click each; the rest under a More menu. */
-export const compactToolbar: MenuItem[] = [
+//// Neoffice — named(): the tooltips are in the reader's language
+export const compactToolbar: MenuItem[] = named([
   Bold,
   Italic,
   InsertLink,
@@ -116,4 +123,4 @@ export const compactToolbar: MenuItem[] = [
     InsertTable,
     ClearFormatting,
   ]),
-];
+]); //// Neoffice — closes named()
