@@ -1926,7 +1926,10 @@ class Engine:
 		condition_methods = hooks.get(doctype, []) + hooks.get("*", [])
 
 		for method in condition_methods:
-			if c := frappe.call(frappe.get_attr(method), self.user, doctype=doctype):
+			# //// Neoffice — #3421: through ask_the_rule_of; upstream calls the hook itself
+			if c := frappe.permissions.ask_the_rule_of(
+				doctype, frappe.get_attr(method), self.user, doctype=doctype
+			):
 				# Hooks may return a raw SQL string or a pypika term. A term already
 				# participates in `Criterion.all`/`get_sql`, so only strings need wrapping.
 				# //// Neoffice — the newline before ")" ends a trailing "--" comment a fragment might carry
@@ -1964,7 +1967,9 @@ class Engine:
 	def get_child_hook_conditions(self, doctype: str) -> list:
 		conditions = []
 		for method in frappe.get_hooks("permission_query_conditions", {}).get(doctype, []):
-			if condition := frappe.call(frappe.get_attr(method), self.user, doctype=doctype):
+			if condition := frappe.permissions.ask_the_rule_of(  # //// #3421, as every permission hook
+				doctype, frappe.get_attr(method), self.user, doctype=doctype
+			):
 				if isinstance(condition, str):
 					condition = RawCriterion(f"({condition}\n)")
 				conditions.append(condition)

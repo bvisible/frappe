@@ -628,7 +628,9 @@ from {tables}
 		doctype = child_table[4:-1]
 		conditions = []
 		for method in frappe.get_hooks("permission_query_conditions", {}).get(doctype, []):
-			condition = frappe.call(frappe.get_attr(method), self.user, doctype=doctype)
+			condition = frappe.permissions.ask_the_rule_of(  # //// #3421, as every permission hook
+				doctype, frappe.get_attr(method), self.user, doctype=doctype
+			)
 			if not condition:
 				continue
 			# a hook may answer a query term since 16 (upstream's own number card does since 16.68): it was left out here,
@@ -1310,7 +1312,10 @@ from {tables}
 		hooks = frappe.get_hooks("permission_query_conditions", {})
 		condition_methods = hooks.get(self.doctype, []) + hooks.get("*", [])
 		for method in condition_methods:
-			if c := frappe.call(frappe.get_attr(method), self.user, doctype=self.doctype):
+			# //// Neoffice — #3421: through ask_the_rule_of; upstream calls the hook itself
+			if c := frappe.permissions.ask_the_rule_of(
+				self.doctype, frappe.get_attr(method), self.user, doctype=self.doctype
+			):
 				# Hooks may return a raw SQL string or a pypika term. This path builds a
 				# string WHERE clause, so render any term to namespaced SQL using the
 				# active dialect's identifier quote char.
