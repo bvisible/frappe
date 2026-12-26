@@ -491,7 +491,10 @@ def has_controller_permissions(doc, ptype, user=None, debug=False) -> bool:
 	methods = hooks.get(doc.doctype, []) + hooks.get("*", [])
 
 	for method in reversed(methods):
-		controller_permission = frappe.call(method, doc=doc, ptype=ptype, user=user, debug=debug)
+		# //// Neoffice — #3421: through ask_the_rule_of; upstream calls the hook itself
+		controller_permission = ask_the_rule_of(
+			doc.doctype, method, doc=doc, ptype=ptype, user=user, debug=debug
+		)
 		debug and _debug_log(f"Controller permission check from {method}: {controller_permission}")
 		if controller_permission is not None:
 			return bool(controller_permission)
@@ -810,16 +813,43 @@ def allow_everything():
 # //// person, so the rights of the roles apply, and the roles allow what the workspaces of the account never gave): she sets
 # //// `frappe.flags.what_was_given = {account: {doctype, ...}}` and reads nothing else from here. The table lives as long as the
 # //// request (frappe.flags is reset with it), is per account (the service account the identity is given back to is not
-# //// concerned) and is empty unless the site's key `nora_what_was_given` is on: see nora/utils/what_was_given.py.
+# //// concerned), and only NORA's own readings set it: see nora/utils/what_was_given.py.
 def _withheld_for(doctype: str, user: str) -> bool:
 	"""Whether this request holds `doctype` back from `user`. The first document refused is kept on the request
 	(`what_was_given_refused`), so that whoever asked can tell a refusal that comes from here from one of the roles."""
-	table = getattr(frappe.local, "flags", None) and frappe.local.flags.get("what_was_given")
+	flags = getattr(frappe.local, "flags", None)
+	table = flags and flags.get("what_was_given")
+	if not table or doctype not in (table.get(user) or ()):
+		return False
+	# //// Neoffice — #3421: inside the rule of a document the person was given, the rights are the ones of the desk
+	if flags.get("what_was_given_rule_of") not in (None, doctype):
+		return False
 	# //// Neoffice — #3421 (L2): the first document refused is kept on the request, for whoever asked to tell why it was refused
-	held = bool(table) and doctype in (table.get(user) or ())
-	if held and not frappe.local.flags.get("what_was_given_refused"):
-		frappe.local.flags.what_was_given_refused = doctype
-	return held
+	if not flags.get("what_was_given_refused"):
+		flags["what_was_given_refused"] = doctype
+	return True
+
+
+# //// The rule of a document (its permission hook) may ask for a right on another one: a letter is read by whoever reads the
+# //// supplier it is written to, a visit by whoever reads its project. What a request holds back is what the person asks FOR,
+# //// not what the rule of a document they were given checks: without this, NORA denied a letter that the same person opens on
+# //// the desk. Every place that runs a permission hook goes through here. The documents of `what_was_given_bounded` (what hangs
+# //// on a document, as a file or a comment does: it follows it) keep a bounded rule. Without a table, it is frappe.call.
+def ask_the_rule_of(ruled: str, method, /, *args, **kwargs):
+	"""Run the permission hook `method` of the doctype `ruled`; the outermost rule of a nested reading decides."""
+	flags = getattr(frappe.local, "flags", None)
+	if (
+		not flags
+		or not flags.get("what_was_given")
+		or flags.get("what_was_given_rule_of")
+		or ruled in (flags.get("what_was_given_bounded") or ())
+	):
+		return frappe.call(method, *args, **kwargs)
+	flags["what_was_given_rule_of"] = ruled
+	try:
+		return frappe.call(method, *args, **kwargs)
+	finally:
+		flags["what_was_given_rule_of"] = None
 
 
 def no_rights():

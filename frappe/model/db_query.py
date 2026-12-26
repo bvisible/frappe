@@ -844,7 +844,9 @@ from {tables}
 		doctype = child_table[4:-1]
 		conditions = []
 		for method in frappe.get_hooks("permission_query_conditions", {}).get(doctype, []):
-			condition = frappe.call(frappe.get_attr(method), self.user, doctype=doctype)
+			condition = frappe.permissions.ask_the_rule_of(  # //// #3421, as every permission hook
+				doctype, frappe.get_attr(method), self.user, doctype=doctype
+			)
 			if condition and isinstance(condition, str):
 				conditions.append(f"({condition})")
 		return "".join(f" and {condition}" for condition in conditions)
@@ -915,7 +917,10 @@ from {tables}
 		# replacing the default table reference with the aliased name used in this JOIN
 		hooks = frappe.get_hooks("permission_query_conditions", {})
 		for method in hooks.get(doctype, []) + hooks.get("*", []):
-			if hook_cond := frappe.call(frappe.get_attr(method), self.user, doctype=doctype):
+			# //// Neoffice — #3421: through ask_the_rule_of; upstream calls the hook itself
+			if hook_cond := frappe.permissions.ask_the_rule_of(
+				doctype, frappe.get_attr(method), self.user, doctype=doctype
+			):
 				# replace only field-level references (`tabDoctype`.field or `tabDoctype`.`field`)
 				# with the alias, not bare table names inside subqueries (`from `tabDoctype``)
 				conditions.append("(" + hook_cond.replace(f"`tab{doctype}`.", f"{table_alias}.") + ")")
@@ -1661,7 +1666,10 @@ from {tables}
 		hooks = frappe.get_hooks("permission_query_conditions", {})
 		condition_methods = hooks.get(self.doctype, []) + hooks.get("*", [])
 		for method in condition_methods:
-			if c := frappe.call(frappe.get_attr(method), self.user, doctype=self.doctype):
+			# //// Neoffice — #3421: through ask_the_rule_of; upstream calls the hook itself
+			if c := frappe.permissions.ask_the_rule_of(
+				self.doctype, frappe.get_attr(method), self.user, doctype=self.doctype
+			):
 				# //// Neoffice — backport of upstream 0ae2243ad6 (v16, 2026-06-30): a
 				# //// permission_query_conditions hook may return a pypika term, not only
 				# //// a SQL string. suite's File hook does (file_permission_criterion), and
