@@ -2,7 +2,10 @@
 # //// by the apps that build on them (Helpdesk): "Discard", "CC", "made 4 changes" were English for every reader.
 """No word of ui/'s composer and activity feed is written outside __()."""
 
+import json
 import re
+import shutil
+import subprocess
 import unittest
 from html import unescape
 from pathlib import Path
@@ -20,6 +23,21 @@ FIXED_TOAST = re.compile(r"""toast\.\w+\(\s*["'`]""")
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 EXPRESSION = re.compile(r"\{\{.*?\}\}", re.S)
 TAG = re.compile(r"""</?[A-Za-z](?:"[^"]*"|'[^']*'|[^>"'])*>""")
+TOOLBAR = COMPONENTS / "Composer" / "toolbar"
+# a toolbar of each kind of item frappe-ui has, built before the catalogue is in, read before and after
+READ_A_TOOLBAR = """
+const { readersToolbar } = await import(process.argv[1]);
+let words = {};
+const bold = { label: "Bold", icon: "lucide-bold", isActive: () => true };
+const cells = { label: "Merge or split cells", getLabel: (editor) => (editor.merged ? "Split cell" : "Merge cells") };
+const heading = { type: "group", label: "Heading", items: [{ label: "Heading 2" }] };
+const bar = readersToolbar([bold, { type: "separator" }, heading, cells], (word) => words[word] || word);
+const read = () => [bar[0].label, bar[1], bar[2].label, bar[2].items[0].label, bar[3].getLabel({ merged: true })];
+const before = read();
+words = JSON.parse(process.argv[2]);
+const kept = [bar[0].icon, bar[0].isActive(), bold.label];
+process.stdout.write(JSON.stringify({ before, after: read(), kept }));
+"""
 
 
 def shipped(pattern):
@@ -54,6 +72,23 @@ class TestTheUiPackageSpeaksTheReadersLanguage(unittest.TestCase):
 			if FIXED_TOAST.search(path.read_text())
 		]
 		self.assertEqual(found, [], "write the message through __() (ui/src/utils/translate.ts)")
+
+	def test_a_button_of_the_editor_is_named_in_the_readers_words(self):
+		"""frappe-ui shows the name of an item as the tooltip of its button, and never translates it."""
+		words = {"Bold": "Gras", "Heading": "Titre", "Heading 2": "Titre 2", "Split cell": "Scinder"}
+		rule = (TOOLBAR / "readersToolbar.js").as_uri()
+		command = [shutil.which("node"), "--input-type=module", "-e", READ_A_TOOLBAR, rule, json.dumps(words)]
+		seen = json.loads(subprocess.run(command, capture_output=True, text=True, check=True).stdout)
+		separator = {"type": "separator"}
+		self.assertEqual(seen["before"], ["Bold", separator, "Heading", "Heading 2", "Split cell"])
+		self.assertEqual(seen["after"], ["Gras", separator, "Titre", "Titre 2", "Scinder"])
+		self.assertEqual(seen["kept"], ["lucide-bold", True, "Bold"], "the rest of an item does not change")
+
+	def test_every_toolbar_of_the_composer_is_named_so(self):
+		source = (TOOLBAR / "index.ts").read_text()
+		toolbars = dict(re.findall(r"export const (\w+Toolbar): MenuItem\[\] = (named\()?\[", source))
+		self.assertEqual(toolbars, {"fullToolbar": "named(", "compactToolbar": "named("})
+		self.assertIn("=> readersToolbar(items, __);", source)
 
 	def test_the_reader_sees_what_upstream_writes(self):
 		"""The scan itself: the shapes upstream uses are seen, a translated one is not."""
