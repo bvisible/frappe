@@ -517,8 +517,11 @@ def start_worker(
 	# //// Neoffice — what the first job would wait for (see prepare_worker)
 	prepare_worker(queue)
 
-	# //// Neoffice — the worker without fork (see WorkerNoFork); upstream: Worker
-	worker = WorkerNoFork(queues, connection=redis_connection)
+	# //// Neoffice — the worker without fork (see WorkerNoFork), on call when it is the second one of the bench (see
+	# //// frappe/utils/worker_on_call.py); upstream: Worker
+	from frappe.utils.worker_on_call import worker_for
+
+	worker = worker_for(queue, burst)(queues, connection=redis_connection)
 	worker.work(
 		logging_level=logging_level,
 		burst=burst,
