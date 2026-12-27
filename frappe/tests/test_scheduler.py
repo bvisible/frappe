@@ -11,6 +11,7 @@ from frappe.utils.doctor import purge_pending_jobs
 from frappe.utils.scheduler import (
 	DEFAULT_SCHEDULER_TICK,
 	enqueue_events,
+	get_scheduler_tick,  # //// Neoffice — for the test of the minute
 	is_dormant,
 	schedule_jobs_based_on_activity,
 	sleep_duration,
@@ -106,6 +107,15 @@ class TestScheduler(IntegrationTestCase):
 			fake_time = datetime(2024, 1, 1) + delta
 			with self.freeze_time(fake_time, is_utc=True):
 				self.assertEqual(sleep_duration(DEFAULT_SCHEDULER_TICK), expected_sleep, delta)
+
+	# //// Neoffice — a job due every minute runs every minute, as in Frappe 15 (see get_scheduler_tick)
+	def test_the_scheduler_looks_for_due_jobs_every_minute_unless_the_bench_says_otherwise(self):
+		for setting, seconds in ((None, 60), (0, 60), (120, 120)):
+			with self.subTest(setting=setting), patch.object(
+				frappe, "get_conf", return_value=frappe._dict(scheduler_tick_interval=setting)
+			):
+				self.assertEqual(get_scheduler_tick(), seconds)
+				self.assertEqual(sleep_duration(get_scheduler_tick()), seconds)
 
 
 def get_test_job(method="frappe.tests.test_scheduler.test_timeout_10", frequency="All") -> ScheduledJobType:

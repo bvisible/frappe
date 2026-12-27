@@ -271,4 +271,7 @@ def get_scheduler_status():
 
 def get_scheduler_tick() -> int:
 	conf = frappe.get_conf()
-	return cint(conf.scheduler_tick_interval) or DEFAULT_SCHEDULER_TICK
+	# //// Neoffice — upstream 16 looks for due jobs every 4 minutes; Frappe 15 did every minute, and jobs of ours are due every
+	# minute (the outgoing mail, the payments waited for at the till, the reminders). An instance that climbed from 15 ran them
+	# 4 times less often (27.12.2026). Without a setting we keep the minute of 15. "All" jobs keep their own 4 minutes.
+	return cint(conf.scheduler_tick_interval) or 60
