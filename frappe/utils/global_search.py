@@ -531,14 +531,21 @@ def _delete_search_rows(doctype: str, names: list[str] | None = None):
 
 # //// Neoffice — added function, see delete_for_document()
 def _drop_search_rows_of_deleted_documents():
-	"""Queued once per deleted document: the first call takes them all, the commit it makes runs the others, which find
-	nothing. A document that is there after all (a deletion taken back at a savepoint, a name used again) keeps its row."""
+	"""Queued once per deleted document: the first call takes them all, and the others find nothing. A document that is
+	there after all (a deletion taken back at a savepoint, a name used again) keeps its row. It writes, and commits, only
+	when the index holds one of them: most kinds of documents are not in it, and whoever runs this queue by hand inside a
+	savepoint would lose it to a commit made for nothing."""
 	gone = {}
 	for doctype, name in frappe.db.__dict__.pop("_search_rows_to_drop", ()):
 		gone.setdefault(doctype, []).append(name)
 	for doctype, names in gone.items():
 		try:
-			_delete_search_rows(doctype, [name for name in names if not frappe.db.exists(doctype, name)])
+			# //// Neoffice — looked for first: no row, no commit (maintenance#3784)
+			indexed = frappe.db.sql_list(
+				"select name from `__global_search` where doctype = %s and name in %s",
+				(doctype, [str(name) for name in names]),
+			)
+			_delete_search_rows(doctype, [name for name in indexed if not frappe.db.exists(doctype, name)])
 		except Exception:
 			# the deletion itself is committed: its caller is not told of a search row, which the daily prune takes
 			frappe.log_error(f"Search rows of deleted documents left: {doctype}", defer_insert=True)
