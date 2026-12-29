@@ -2,6 +2,7 @@ from werkzeug.wrappers import Response
 
 import frappe
 from frappe.permissions import handle_does_not_exist_error
+from frappe.utils.error import log_error_snapshot  # //// Neoffice — see handle_exception
 from frappe.website.page_renderers.error_page import ErrorPage
 from frappe.website.page_renderers.not_found_page import NotFoundPage
 from frappe.website.page_renderers.not_permitted_page import NotPermittedPage
@@ -33,6 +34,13 @@ def handle_exception(e, endpoint, path, http_status_code):
 
 	if isinstance(e, frappe.PageDoesNotExistError):
 		return NotFoundPage(endpoint).render()
+
+	# //// Neoffice — a page the server fails to build leaves a trace. Upstream answers its error page and writes nothing,
+	# //// and the page hides the cause where `allow_error_traceback` is off: a 500 seen once could never be explained. It is
+	# //// logged as the API does it (deferred: the transaction of a GET is rolled back). A refusal (4xx) says why by itself.
+	# //// Remove if upstream logs here.
+	if getattr(e, "http_status_code", 500) >= 500:
+		log_error_snapshot(e)
 
 	return ErrorPage(exception=e).render()
 
