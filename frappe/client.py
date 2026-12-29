@@ -2,6 +2,7 @@
 # License: MIT. See LICENSE
 import json
 import os
+import re  # //// Neoffice — for _A_TOTAL_AS_TEXT, below
 from typing import TYPE_CHECKING, Any
 
 import frappe
@@ -64,6 +65,8 @@ def get_list(
 	)
 
 	validate_args(args)
+	# //// Neoffice — a total asked the way of Frappe 15 is still answered: see _totals_as_frappe_16_reads_them.
+	args.fields = _totals_as_frappe_16_reads_them(args.fields)
 	_list = frappe.get_list(**args)
 
 	if not expand:
@@ -75,6 +78,28 @@ def get_list(
 	attach_expanded_links(doctype, _list, expand)
 
 	return _list
+
+
+# //// Neoffice — added (neoffice-maintenance#4081). Frappe 16 refuses « sum(grand_total) as total » written as text and
+# //// wants {"SUM": "grand_total", "as": "total"}. The phones already installed (3.18.0 and before) ask the sales and the
+# //// purchases of the month that way and take the refusal for a zero: their home screen would say CHF 0 to everybody the
+# //// day an instance moves to 16. One function of one plain column, with its name, is turned into the form of 16, which
+# //// checks the right to read the column; anything else is refused as upstream does. Only at this door, where an app
+# //// asks: our own code writes the form of 16. Remove once no installed phone asks it as text any more.
+_A_TOTAL_AS_TEXT = re.compile(
+	r"\s*(count|sum|avg|min|max)\(\s*(`?\w+`?)\s*\)\s+as\s+`?(\w+)`?\s*", re.IGNORECASE
+)
+
+
+def _totals_as_frappe_16_reads_them(fields):
+	if not isinstance(fields, list):
+		return fields
+	return [
+		{asked[1].upper(): asked[2].strip("`"), "as": asked[3]}
+		if isinstance(field, str) and (asked := _A_TOTAL_AS_TEXT.fullmatch(field))
+		else field
+		for field in fields
+	]
 
 
 @frappe.whitelist()
