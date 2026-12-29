@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
+from frappe.utils import CallbackManager
 from frappe.utils.global_search import prune_global_search
 
 SETTINGS = "frappe.desk.doctype.global_search_settings.global_search_settings.get_doctypes_for_global_search"
@@ -136,6 +137,17 @@ class TestTheSearchRowOfADeletedDocument(FrappeTestCase):
 			frappe.delete_doc("ToDo", name, ignore_permissions=True)
 		frappe.db.commit()
 		self.assertEqual(self.rows(), {self.names[2]})
+
+	def test_a_document_the_index_does_not_hold_is_followed_by_no_commit(self):
+		"""A test, or a job, that runs the after-commit queue by hand inside a savepoint keeps it."""
+		frappe.db.delete("__global_search", {"doctype": "ToDo", "name": self.names[0]})
+		frappe.db.commit()
+		frappe.db.savepoint("a_scene")
+		with patch.object(frappe.db, "after_commit", CallbackManager()) as at_the_commit:
+			frappe.delete_doc("ToDo", self.names[0], ignore_permissions=True)
+			at_the_commit.run()
+		frappe.db.rollback(save_point="a_scene")
+		self.assertTrue(frappe.db.exists("ToDo", self.names[0]))
 
 	def test_a_deletion_taken_back_at_a_savepoint_keeps_its_row(self):
 		frappe.db.savepoint("before_the_deletion")
