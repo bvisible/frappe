@@ -503,7 +503,14 @@ def delete_for_document(doc):
 	been deleted
 	:param doc: Deleted document
 	"""
-	frappe.db.delete("__global_search", {"doctype": doc.doctype, "name": doc.name})
+	# //// Neoffice — upstream deletes the row here, in the transaction of the caller:
+	# //// `frappe.db.delete("__global_search", {"doctype": doc.doctype, "name": doc.name})`. MariaDB (10.11 to 12.1) stops,
+	# //// `fts0fts.cc`, `result != FTS_INVALID`, when a transaction deletes a row of an InnoDB table that has a full-text
+	# //// index, goes back to a savepoint, then writes that row again: a document deleted twice around a savepoint left every
+	# //// site of the server without a database for 40 s (maintenance#3784). The row goes once the deletion is committed, in a
+	# //// transaction of its own, which no savepoint of the caller reaches. Remove when MariaDB is mended.
+	frappe.db.__dict__.setdefault("_search_rows_to_drop", []).append((doc.doctype, doc.name))
+	frappe.db.after_commit.add(_drop_search_rows_of_deleted_documents)
 
 
 # //// Neoffice — added functions (maintenance#1893), run daily (hooks.py, daily_maintenance) and by the
@@ -564,6 +571,21 @@ def _delete_search_rows(doctype: str, names: list[str] | None = None):
 	for i in range(0, len(names), 1000):
 		frappe.db.delete("__global_search", {"doctype": doctype, "name": ("in", names[i : i + 1000])})
 		frappe.db.commit()
+
+
+# //// Neoffice — added function, see delete_for_document()
+def _drop_search_rows_of_deleted_documents():
+	"""Queued once per deleted document: the first call takes them all, the commit it makes runs the others, which find
+	nothing. A document that is there after all (a deletion taken back at a savepoint, a name used again) keeps its row."""
+	gone = {}
+	for doctype, name in frappe.db.__dict__.pop("_search_rows_to_drop", ()):
+		gone.setdefault(doctype, []).append(name)
+	for doctype, names in gone.items():
+		try:
+			_delete_search_rows(doctype, [name for name in names if not frappe.db.exists(doctype, name)])
+		except Exception:
+			# the deletion itself is committed: its caller is not told of a search row, which the daily prune takes
+			frappe.log_error(f"Search rows of deleted documents left: {doctype}", defer_insert=True)
 
 
 # //// Neoffice — the entity doctypes of the search (5ca9112574 / 599cca5304 / cfaa702efe), shown

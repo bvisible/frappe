@@ -89,3 +89,59 @@ class TestPruneGlobalSearch(FrappeTestCase):
 			"select name from `__global_search` where doctype = 'ToDo' and name = %s", todo.name
 		)
 		self.assertEqual(kept, [todo.name])
+
+
+class TestTheSearchRowOfADeletedDocument(FrappeTestCase):
+	"""It goes after the commit, never in the transaction of the caller: MariaDB stops when a row of a full-text table is
+	deleted, given back by a savepoint, then written again (maintenance#3784)."""
+
+	def setUp(self):
+		self.names = [
+			frappe.get_doc(doctype="ToDo", description=f"{PREFIX}{i}").insert(ignore_permissions=True).name
+			for i in range(3)
+		]
+		for name in self.names:
+			frappe.db.delete("__global_search", {"doctype": "ToDo", "name": name})
+			add_search_row("ToDo", name)
+		frappe.db.commit()
+
+	def tearDown(self):
+		frappe.db.rollback()
+		frappe.db.delete("__global_search", {"doctype": "ToDo", "name": ("in", self.names)})
+		frappe.db.delete("ToDo", {"name": ("in", self.names)})
+		frappe.db.commit()
+
+	def rows(self):
+		return {
+			name
+			for name in self.names
+			if frappe.db.sql("select name from `__global_search` where doctype = 'ToDo' and name = %s", name)
+		}
+
+	def test_a_deletion_writes_nothing_in_the_index_before_the_commit(self):
+		asked = []
+		run = frappe.db.sql
+
+		def listen(query, *args, **kwargs):
+			asked.append(str(query))
+			return run(query, *args, **kwargs)
+
+		with patch.object(frappe.db, "sql", listen):
+			frappe.delete_doc("ToDo", self.names[0], ignore_permissions=True)
+		self.assertTrue(asked)
+		self.assertEqual([q for q in asked if "__global_search" in q], [])
+
+	def test_the_rows_of_all_the_documents_deleted_go_at_the_commit(self):
+		for name in self.names[:2]:
+			frappe.delete_doc("ToDo", name, ignore_permissions=True)
+		frappe.db.commit()
+		self.assertEqual(self.rows(), {self.names[2]})
+
+	def test_a_deletion_taken_back_at_a_savepoint_keeps_its_row(self):
+		frappe.db.savepoint("before_the_deletion")
+		frappe.delete_doc("ToDo", self.names[0], ignore_permissions=True)
+		frappe.db.rollback(save_point="before_the_deletion")
+		frappe.delete_doc("ToDo", self.names[1], ignore_permissions=True)
+		frappe.db.commit()
+		self.assertTrue(frappe.db.exists("ToDo", self.names[0]))
+		self.assertEqual(self.rows(), {self.names[0], self.names[2]})
