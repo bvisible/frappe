@@ -25,10 +25,10 @@ on:
   # matrix would have been ~60 $/month on this repo alone, against a 20 $/month
   # budget for everything. That gap is the whole reason this runs the cases the
   # fork touches instead of the suite upstream ships.
-  # //// Neoffice — on version-16 a person starts it (workflow_dispatch): what lands here is carried by a robot whose push
-  # //// starts no workflow, and development goes on on version-15 until the fleet has moved.
+  # //// Neoffice — version-16 is the branch the work goes on since 29.12.2026. What the carry of version-15 brings is pushed by
+  # //// a robot and starts nothing: a person starts it then (workflow_dispatch).
   push:
-    branches: [version-15]
+    branches: [version-16]
   pull_request:
   workflow_dispatch:
     inputs:
