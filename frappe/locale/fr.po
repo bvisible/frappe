@@ -15679,7 +15679,7 @@ msgstr "Bon après-midi"
 #: frappe/public/js/frappe/widgets/onboarding_widget.js:60
 #, python-brace-format
 msgid "Good afternoon, {0}"
-msgstr ""
+msgstr "Bonjour, {0}"
 
 #: frappe/public/js/frappe/widgets/onboarding_widget.js:62
 msgid "Good evening"
@@ -15688,7 +15688,7 @@ msgstr "Bonsoir"
 #: frappe/public/js/frappe/widgets/onboarding_widget.js:62
 #, python-brace-format
 msgid "Good evening, {0}"
-msgstr ""
+msgstr "Bonsoir, {0}"
 
 #: frappe/public/js/frappe/widgets/onboarding_widget.js:58
 msgid "Good morning"
@@ -50698,3 +50698,1106 @@ msgstr "Afficher l'historique du champ"
 #: ui/src/components/ActivityTimeline/pagination.ts
 msgid "Show previous activity"
 msgstr "Afficher l'activité précédente"
+
+#: frappe/database/sqlite/mariadb_dump.py:850
+#, python-brace-format
+msgid "... and {0} more"
+msgstr "... et {0} autres"
+
+#: frappe/website/doctype/blog_post/blog_post.py:394
+msgid "1 comment"
+msgstr "1 commentaire"
+
+#: frappe/desk/doctype/custom_sidebar/custom_sidebar.py:109
+msgid "A customization needs the sidebar or the module it changes."
+msgstr "Une personnalisation a besoin de la barre latérale ou du module qu'elle modifie."
+
+#: frappe/website/doctype/blog_post/blog_post.py:96
+msgid "A featured post must have a cover image"
+msgstr "Un article mis en avant doit avoir une image de couverture"
+
+#. Description of a DocType
+#: frappe/desk/doctype/sidebar_item_type/sidebar_item_type.json:6
+msgid "A kind of sidebar item. Code-owned: an app ships each row as a file beside the code that draws and permits it, so a site cannot create one."
+msgstr "Un type d'élément de barre latérale. Défini dans le code : une application livre chaque ligne sous forme de fichier à côté du code qui la dessine et l'autorise, si bien qu'un site ne peut pas en créer."
+
+#. Label of the access_key_id (Data) field in DocType 'S3 Backup Settings'
+#: frappe/integrations/doctype/s3_backup_settings/s3_backup_settings.json:61
+msgid "Access Key ID"
+msgstr "Identifiant de la clé d'accès"
+
+#: frappe/public/js/frappe/views/kanban_v2/kanban_page.js:2140
+msgid "Add assignee"
+msgstr "Ajouter une personne attribuée"
+
+#. Label of the addable (Check) field in DocType 'Sidebar Item Type'
+#: frappe/desk/doctype/sidebar_item_type/sidebar_item_type.json:62
+msgid "Addable"
+msgstr "Ajoutable"
+
+#. Label of the additional_mcp_roles (Table MultiSelect) field in DocType
+#. 'System Settings'
+#: frappe/core/doctype/system_settings/system_settings.json:942
+msgid "Additional Allowed MCP Roles"
+msgstr "Rôles MCP supplémentaires autorisés"
+
+#: frappe/patches/v16_0/set_user_email_from_name.py:85
+#, python-brace-format
+msgid "Administrator can still sign in with the authenticator app, but resetting Administrator's two-factor authentication needs a real email address. Set one, such as {0}."
+msgstr "L'administrateur peut toujours se connecter avec l'application d'authentification, mais réinitialiser la double authentification de l'administrateur exige une vraie adresse e-mail. Définissez-en une, par exemple {0}."
+
+#: frappe/patches/v16_0/set_user_email_from_name.py:82
+msgid "Administrator won't get mail until it has a real address."
+msgstr "L'administrateur ne recevra aucun e-mail tant qu'il n'a pas de vraie adresse."
+
+#: frappe/patches/v16_0/set_user_email_from_name.py:77
+#, python-brace-format
+msgid "Administrator's email changed from {0} to {1}, because another user has the same email."
+msgstr "L'e-mail de l'administrateur est passé de {0} à {1}, car un autre utilisateur a la même adresse e-mail."
+
+#: frappe/patches/v16_0/set_user_email_from_name.py:89
+#, python-brace-format
+msgid "Administrator's two-factor authentication codes are sent by email, so Administrator can't sign in until it has a real email address. Sign in as Administrator without 2FA (e.g. {0}) and set one, such as {1}."
+msgstr "Les codes de double authentification de l'administrateur sont envoyés par e-mail : l'administrateur ne peut donc pas se connecter tant qu'il n'a pas de vraie adresse e-mail. Connectez-vous en tant qu'administrateur sans 2FA (par ex. {0}) et définissez-en une, par exemple {1}."
+
+#. Label of the allow_guest_to_comment (Check) field in DocType 'Blog Settings'
+#: frappe/website/doctype/blog_settings/blog_settings.json:109
+msgid "Allow Guest to comment"
+msgstr "Autoriser les invités à commenter"
+
+#. Label of the allowed_item_types (Table MultiSelect) field in DocType
+#. 'Sidebar'
+#: frappe/desk/doctype/sidebar/sidebar.json:113
+msgid "Allowed Item Types"
+msgstr "Types d'éléments autorisés"
+
+#. Option for the 'Permission Rule' (Select) field in DocType 'Sidebar Item
+#. Type'
+#: frappe/desk/doctype/sidebar_item_type/sidebar_item_type.json:54
+msgid "Always Visible"
+msgstr "Toujours visible"
+
+#: frappe/desk/doctype/custom_sidebar/custom_sidebar.py:855
+msgid "An arrangement is a list of items."
+msgstr "Une disposition est une liste d'éléments."
+
+#: frappe/core/doctype/custom_icon/custom_icon.js:28
+#, python-brace-format
+msgid "An icon named {0} already ships with the desk, and it takes precedence."
+msgstr "Une icône nommée {0} est déjà fournie avec le bureau, et c'est elle qui prime."
+
+#: frappe/public/js/frappe/form/template_manager.js:178
+#, python-brace-format
+msgid "Apply template <strong>{0}</strong>? This will modify the current document."
+msgstr "Appliquer le modèle <strong>{0}</strong> ? Cela modifiera le document en cours."
+
+#: frappe/email/doctype/newsletter/newsletter.js:61
+msgid "Are you sure you want to send this newsletter now?"
+msgstr "Voulez-vous vraiment envoyer cette newsletter maintenant ?"
+
+#. Label of the backup_details_section (Section Break) field in DocType 'S3
+#. Backup Settings'
+#: frappe/integrations/doctype/s3_backup_settings/s3_backup_settings.json:121
+msgid "Backup Details"
+msgstr "Détails de la sauvegarde"
+
+#. Label of the backup_files (Check) field in DocType 'S3 Backup Settings'
+#: frappe/integrations/doctype/s3_backup_settings/s3_backup_settings.json:128
+msgid "Backup Files"
+msgstr "Sauvegarder les fichiers"
+
+#. Label of the frequency (Select) field in DocType 'S3 Backup Settings'
+#: frappe/integrations/doctype/s3_backup_settings/s3_backup_settings.json:52
+msgid "Backup Frequency"
+msgstr "Fréquence de sauvegarde"
+
+#. Label of the backup_path (Data) field in DocType 'S3 Backup Settings'
+#: frappe/integrations/doctype/s3_backup_settings/s3_backup_settings.json:134
+msgid "Backup Path"
+msgstr "Chemin de sauvegarde"
+
+#. Description of the 'Backup Files' (Check) field in DocType 'S3 Backup
+#. Settings'
+#: frappe/integrations/doctype/s3_backup_settings/s3_backup_settings.json:125
+msgid "Backup public and private files along with the database."
+msgstr "Sauvegarder les fichiers publics et privés avec la base de données."
+
+#: frappe/storage/relocate.py:57
+msgid "batch_size must be greater than zero"
+msgstr "batch_size doit être supérieur à zéro"
+
+#. Name of a DocType
+#. Label of the blog_category (Link) field in DocType 'Blog Post'
+#. Label of a Link in the Website Workspace
+#: frappe/website/doctype/blog_category/blog_category.json:73
+#: frappe/website/doctype/blog_post/blog_post.json:68
+#: frappe/website/workspace/website/website.json:87
+msgid "Blog Category"
+msgstr "Catégorie de blog"
+
+#. Label of the blog_intro (Small Text) field in DocType 'Blog Post'
+#: frappe/website/doctype/blog_post/blog_post.json:95
+msgid "Blog Intro"
+msgstr "Introduction de l'article"
+
+#. Label of the blog_introduction (Small Text) field in DocType 'Blog Settings'
+#: frappe/website/doctype/blog_settings/blog_settings.json:36
+msgid "Blog Introduction"
+msgstr "Introduction du blog"
+
+#. Name of a DocType
+#. Label of a Link in the Website Workspace
+#. Label of a shortcut in the Website Workspace
+#: frappe/website/doctype/blog_post/blog_post.json:222
+#: frappe/website/workspace/website/website.json:77
+msgid "Blog Post"
+msgstr "Article de blog"
+
+#. Name of a DocType
+#: frappe/website/doctype/blog_settings/blog_settings.json:137
+msgid "Blog Settings"
+msgstr "Paramètres du blog"
+
+#. Label of the blog_title (Data) field in DocType 'Blog Settings'
+#: frappe/website/doctype/blog_settings/blog_settings.json:31
+msgid "Blog Title"
+msgstr "Titre du blog"
+
+#. Label of the browse_by_category (Check) field in DocType 'Blog Settings'
+#: frappe/website/doctype/blog_post/templates/blog_post_list.html:19
+#: frappe/website/doctype/blog_post/templates/blog_post_list.html:22
+#: frappe/website/doctype/blog_settings/blog_settings.json:115
+msgid "Browse by category"
+msgstr "Parcourir par catégorie"
+
+#. Label of the bucket (Data) field in DocType 'S3 Backup Settings'
+#: frappe/integrations/doctype/s3_backup_settings/s3_backup_settings.json:83
+msgid "Bucket Name"
+msgstr "Nom du bucket"
+
+#. Label of a Link in the Website Workspace
+#: frappe/website/workspace/website/website.json:216
+msgid "Builder Variable"
+msgstr "Variable de Builder"
+
+#. Description of the 'Send Email for Successful Backup' (Check) field in
+#. DocType 'S3 Backup Settings'
+#: frappe/integrations/doctype/s3_backup_settings/s3_backup_settings.json:43
+msgid "By default, emails are only sent for failed backups."
+msgstr "Par défaut, des e-mails ne sont envoyés que pour les sauvegardes échouées."
+
+#. Label of the cta_section (Section Break) field in DocType 'Blog Settings'
+#: frappe/website/doctype/blog_settings/blog_settings.json:59
+msgid "Call to Action"
+msgstr "Appel à l'action"
+
+#: frappe/email/doctype/newsletter/newsletter.js:133
+msgid "Cancel Scheduling"
+msgstr "Annuler la planification de l'envoi"
+
+#: frappe/core/doctype/background_task/background_task.js:52
+msgid "Cancel Task"
+msgstr "Annuler la tâche"
+
+#: frappe/email/doctype/newsletter/newsletter.js:19
+msgid "Check broken links"
+msgstr "Vérifier les liens cassés"
+
+#: frappe/email/doctype/newsletter/newsletter.js:21
+msgid "Checking broken links..."
+msgstr "Vérification des liens cassés..."
+
+#. Label of the checksum (Data) field in DocType 'File Blob'
+#: frappe/core/doctype/file_blob/file_blob.json:32
+msgid "Checksum (SHA-256)"
+msgstr "Somme de contrôle (SHA-256)"
+
+#: frappe/storage/upload.py:109
+msgid "Checksum mismatch"
+msgstr "Somme de contrôle incorrecte"
+
+#: frappe/core/doctype/doctype/doctype.py:1781
+#, python-brace-format
+msgid "Child Table {0} cannot have a Table field {1}"
+msgstr "Une table enfant {0} ne peut pas avoir de champ de type table {1}"
+
+#: frappe/email/doctype/newsletter/newsletter.py:357
+msgid "Click here to verify"
+msgstr "Cliquez ici pour vérifier"
+
+#: frappe/public/js/frappe/list/list_view.js:1104
+msgid "Column width cannot be saved because Disable Scrolling is enabled in List Settings"
+msgstr "La largeur de colonne ne peut pas être enregistrée : l'option Désactiver le défilement est activée dans les paramètres de liste"
+
+#. Label of the comment_limit (Int) field in DocType 'Blog Settings'
+#: frappe/website/doctype/blog_settings/blog_settings.json:99
+msgid "Comment limit"
+msgstr "Limite de commentaires"
+
+#. Description of the 'Comment limit' (Int) field in DocType 'Blog Settings'
+#: frappe/website/doctype/blog_settings/blog_settings.json:96
+msgid "Comment limit per hour"
+msgstr "Limite de commentaires par heure"
+
+#: frappe/email/doctype/newsletter/newsletter.py:352
+msgid "Confirm Your Email"
+msgstr "Confirmez votre adresse e-mail"
+
+#. Label of the content_html (HTML Editor) field in DocType 'Blog Post'
+#: frappe/website/doctype/blog_post/blog_post.json:125
+msgid "Content (HTML)"
+msgstr "Contenu (HTML)"
+
+#. Label of the content_md (Markdown Editor) field in DocType 'Blog Post'
+#: frappe/website/doctype/blog_post/blog_post.json:118
+msgid "Content (Markdown)"
+msgstr "Contenu (Markdown)"
+
+#: frappe/core/doctype/custom_icon/custom_icon.py:37
+msgid "Content must be a single <svg> element"
+msgstr "Le contenu doit être un seul élément <svg>"
+
+#. Description of the 'Target DocType' (Link) field in DocType 'Sidebar Item
+#. Type'
+#: frappe/desk/doctype/sidebar_item_type/sidebar_item_type.json:41
+msgid "Copied onto an item's blank Link DocType. Blank for kinds whose items choose their own, and for kinds that open nothing."
+msgstr "Copié dans le DocType lié de l'élément. Vide pour les types dont les éléments choisissent le leur, et pour les types qui n'ouvrent rien."
+
+#. Label of the cta_label (Data) field in DocType 'Blog Settings'
+#: frappe/website/doctype/blog_settings/blog_settings.json:76
+msgid "CTA Label"
+msgstr "Libellé de l'appel à l'action"
+
+#. Name of a DocType
+#: frappe/core/doctype/custom_icon/custom_icon.json:31
+msgid "Custom Icon"
+msgstr "Icône personnalisée"
+
+#: frappe/public/js/frappe/form/template_manager.js:399
+msgid "Delete template"
+msgstr "Supprimer le modèle"
+
+#: frappe/public/js/frappe/form/template_manager.js:223
+#, python-brace-format
+msgid "Delete template <strong>{0}</strong>?"
+msgstr "Supprimer le modèle <strong>{0}</strong> ?"
+
+#. Option for the 'Permission Rule' (Select) field in DocType 'Sidebar Item
+#. Type'
+#: frappe/desk/doctype/sidebar_item_type/sidebar_item_type.json:54
+msgid "Derived From Children"
+msgstr "Dérivé des enfants"
+
+#. Description of the 'Blog Intro' (Small Text) field in DocType 'Blog Post'
+#: frappe/website/doctype/blog_post/blog_post.json:92
+msgid "Description for listing page, in plain text, only a couple of lines. (max 200 characters)"
+msgstr "Description pour la page de liste, en texte brut, sur deux lignes au plus (200 caractères au maximum)"
+
+#. Label of the disable_comments (Check) field in DocType 'Blog Post'
+#: frappe/website/doctype/blog_post/blog_post.json:138
+msgid "Disable Comments"
+msgstr "Désactiver les commentaires"
+
+#: frappe/core/doctype/doctype/doctype.py:1166
+msgid "DocType files can only be written in developer mode."
+msgstr "Les fichiers de DocType ne peuvent être écrits qu'en mode développeur."
+
+#: frappe/core/doctype/document_naming_rule/document_naming_rule.py:85
+#, python-brace-format
+msgid "Document Naming Rule {0} already has the same priority and conditions"
+msgstr "La règle de dénomination de document {0} a déjà la même priorité et les mêmes conditions"
+
+#. Description of the 'Not a Desk Shell' (Check) field in DocType 'Sidebar'
+#: frappe/desk/doctype/sidebar/sidebar.json:104
+msgid "Drawn by its own app outside desk, such as CRM's. Desk gives it no /desk/<title> page and leaves it out of the sidebars it draws; its layers are still customized through Frappe."
+msgstr "Dessinée par sa propre application en dehors du bureau, comme celle du CRM. Le bureau ne lui attribue aucune page /desk/<title> et l'exclut des barres latérales qu'il dessine ; ses couches restent personnalisables par Frappe."
+
+#: frappe/core/doctype/document_naming_rule/document_naming_rule.py:88
+msgid "Duplicate Naming Rule"
+msgstr "Règle de dénomination en double"
+
+#. Name of a Dashboard Chart
+#: frappe/desk/dashboard_chart/email_activity/email_activity.json:3
+msgid "Email Activity"
+msgstr "Activité des e-mails"
+
+#. Label of the embedding_section (Section Break) field in DocType 'Web Form'
+#: frappe/website/doctype/web_form/web_form.json:475
+#: ui/src/components/FlowSettings/ModelRow.vue:20
+msgid "Embedding"
+msgstr "Intégration"
+
+#. Label of the enabled (Check) field in DocType 'S3 Backup Settings'
+#: frappe/integrations/doctype/s3_backup_settings/s3_backup_settings.json:31
+msgid "Enable Automatic Backup"
+msgstr "Activer la sauvegarde automatique"
+
+#. Label of the enable_social_sharing (Check) field in DocType 'Blog Settings'
+#: frappe/website/doctype/blog_settings/blog_settings.json:42
+msgid "Enable Social Sharing"
+msgstr "Activer le partage social"
+
+#: frappe/utils/safe_exec.py:1018
+#, python-brace-format
+msgid "Expressions cannot use {0} of a document"
+msgstr "Les expressions ne peuvent pas utiliser {0} d'un document"
+
+#. Name of a DocType
+#: frappe/core/doctype/file_blob/file_blob.json:97
+msgid "File Blob"
+msgstr "Blob de fichier"
+
+#: frappe/storage/blob.py:146
+msgid "File content does not match its extension"
+msgstr "Le contenu du fichier ne correspond pas à son extension"
+
+#: frappe/storage/upload.py:203
+msgid "File Storage v2 is not enabled for this site"
+msgstr "Le stockage de fichiers v2 n'est pas activé sur ce site"
+
+#: frappe/core/doctype/system_settings/system_settings.js:117
+#, python-brace-format
+msgid "For more information, see the {0}."
+msgstr "Pour plus d'informations, consultez le {0}."
+
+#: frappe/integrations/doctype/google_contacts/google_contacts.py:193
+msgid "Google Contacts - Could not import a contact"
+msgstr "Google Contacts - Impossible d'importer un contact"
+
+#. Label of the hide_cta (Check) field in DocType 'Blog Post'
+#: frappe/website/doctype/blog_post/blog_post.json:190
+msgid "Hide CTA"
+msgstr "Masquer l'appel à l'action"
+
+#: frappe/core/doctype/custom_icon/custom_icon.py:33
+msgid "Icon Name can only contain letters, numbers, hyphens and underscores"
+msgstr "Le nom de l'icône ne peut contenir que des lettres, des chiffres, des tirets et des tirets bas"
+
+#. Description of the 'Read Time' (Int) field in DocType 'Blog Post'
+#: frappe/website/doctype/blog_post/blog_post.json:172
+msgid "in minutes"
+msgstr "en minutes"
+
+#: frappe/storage/upload.py:68
+msgid "Invalid chunk offset"
+msgstr "Décalage de fragment invalide"
+
+#: frappe/database/query.py:1243
+msgid "Invalid Field"
+msgstr "Champ invalide"
+
+#: frappe/core/doctype/doctype/doctype.py:1784
+msgid "Invalid Field Type"
+msgstr "Type de champ invalide"
+
+#: frappe/desk/doctype/sidebar/sidebar.py:416
+msgid "Invalid Key"
+msgstr "Clé invalide"
+
+#: frappe/core/doctype/doctype/doctype.py:1370
+msgid "Invalid Length"
+msgstr "Longueur invalide"
+
+#: frappe/storage/upload.py:225
+msgid "Invalid upload id"
+msgstr "Identifiant d'envoi invalide"
+
+#. Label of the is_on_disk (Check) field in DocType 'File Blob'
+#: frappe/core/doctype/file_blob/file_blob.json:88
+msgid "Is On Disk"
+msgstr "Sur le disque"
+
+#: frappe/desk/doctype/custom_sidebar/custom_sidebar.py:847
+msgid "Item Already on the Sidebar"
+msgstr "L'élément figure déjà dans la barre latérale"
+
+#: frappe/desk/doctype/custom_sidebar/custom_sidebar.py:258
+#: frappe/desk/doctype/sidebar/sidebar.py:396
+msgid "Item Type Not Allowed"
+msgstr "Type d'élément non autorisé"
+
+#: frappe/utils/dateutils.py:140
+msgid "Jul"
+msgstr "juil."
+
+#: frappe/utils/dateutils.py:139
+msgid "Jun"
+msgstr "juin"
+
+#: frappe/core/doctype/doctype/doctype.py:1367
+#, python-brace-format
+msgid "Length of {0} must be between {1} and {2}"
+msgstr "La longueur de {0} doit être comprise entre {1} et {2}"
+
+#. Label of the like_limit (Int) field in DocType 'Blog Settings'
+#: frappe/website/doctype/blog_settings/blog_settings.json:122
+msgid "Like limit"
+msgstr "Limite de mentions J'aime"
+
+#: frappe/desk/doctype/custom_sidebar/custom_sidebar.py:733
+msgid "Log in to customize this sidebar."
+msgstr "Connectez-vous pour personnaliser cette barre latérale."
+
+#: frappe/utils/oauth.py:185
+msgid "Login was cancelled or could not be completed. Please try again."
+msgstr "La connexion a été annulée ou n'a pas pu aboutir. Veuillez réessayer."
+
+#. Name of a DocType
+#: frappe/core/doctype/mcp_access_role/mcp_access_role.json:22
+msgid "MCP Access Role"
+msgstr "Rôle d'accès MCP"
+
+#: frappe/handler.py:101
+msgid "Missing Value"
+msgstr "Valeur manquante"
+
+#: frappe/public/js/frappe/views/kanban_v2/settings.js:15
+msgid "My Action"
+msgstr "Mon action"
+
+#: frappe/public/js/frappe/views/kanban_v2/settings.js:21
+msgid "My Bulk"
+msgstr "Mes actions en masse"
+
+#: frappe/desk/doctype/custom_sidebar/address.py:58
+msgid "Name the sidebar to customize."
+msgstr "Nommez la barre latérale à personnaliser."
+
+#: frappe/website/doctype/blog_post/blog_post.py:429
+#, python-brace-format
+msgid "New Comment on {0}: {1}"
+msgstr "Nouveau commentaire sur {0} : {1}"
+
+#: frappe/core/doctype/communication/mixins.py:396
+#, python-brace-format
+msgid "New Email on {0}"
+msgstr "Nouvel e-mail sur {0}"
+
+#: frappe/email/doctype/email_group/email_group.js:68
+msgid "New Newsletter"
+msgstr "Nouvelle newsletter"
+
+#. Name of a DocType
+#: frappe/email/doctype/newsletter_email_group/newsletter_email_group.json:35
+msgid "Newsletter Email Group"
+msgstr "Groupe d'e-mails de la newsletter"
+
+#: frappe/email/doctype/newsletter/newsletter.py:134
+msgid "Newsletter has already been sent"
+msgstr "La newsletter a déjà été envoyée"
+
+#: frappe/email/doctype/newsletter/newsletter.py:141
+msgid "Newsletter should have atleast one recipient"
+msgstr "La newsletter doit comporter au moins un destinataire"
+
+#: frappe/website/doctype/blog_post/blog_post.py:392
+msgid "No comments yet"
+msgstr "Aucun commentaire pour le moment"
+
+#: frappe/public/js/frappe/form/template_manager.js:263
+msgid "No data to save. Change at least one field before saving."
+msgstr "Aucune donnée à enregistrer. Modifiez au moins un champ avant d'enregistrer."
+
+#: frappe/public/js/frappe/form/template_manager.js:201
+msgid "No data to save. Change at least one field first."
+msgstr "Aucune donnée à enregistrer. Modifiez d'abord au moins un champ."
+
+#: frappe/public/js/frappe/form/template_manager.js:330
+msgid "No saved templates. Try saving the current form as a template."
+msgstr "Aucun modèle enregistré. Essayez d'enregistrer le formulaire actuel comme modèle."
+
+#. Label of the not_a_desk_shell (Check) field in DocType 'Sidebar'
+#: frappe/desk/doctype/sidebar/sidebar.json:107
+msgid "Not a Desk Shell"
+msgstr "Sans cadre du bureau"
+
+#: frappe/desk/doctype/custom_sidebar/custom_sidebar.py:855
+msgid "Not an Arrangement"
+msgstr "Ce n'est pas une disposition"
+
+#. Description of the 'Anchors' (Code) field in DocType 'Sidebar Item'
+#: frappe/desk/doctype/sidebar_item/sidebar_item.json:228
+msgid "On a customization row: an ordered JSON list of where this layer puts the item, each naming after, before or parent_key (a section). The first that resolves wins. A layer whose rows carry this stores only its changes; one whose rows do not is a whole arrangement, resolved as it always was."
+msgstr "Sur une ligne de personnalisation : liste JSON ordonnée indiquant où cette couche place l'élément, chacune désignant after, before ou parent_key (une section). La première qui se résout l'emporte. Une couche dont les lignes portent ceci ne stocke que ses modifications ; une couche dont les lignes ne le portent pas est une disposition complète, résolue comme auparavant."
+
+#. Description of the 'Overrides' (Code) field in DocType 'Sidebar Item'
+#: frappe/desk/doctype/sidebar_item/sidebar_item.json:221
+msgid "On a customization row: the JSON list of fields this layer sets on the item, so a field not listed follows the layer below. Blank on rows saved before layers stored only their changes, where a non-empty label or icon overrides."
+msgstr "Sur une ligne de personnalisation : la liste JSON des champs que cette couche définit sur l'élément ; un champ non listé suit la couche inférieure. Vide sur les lignes enregistrées avant que les couches ne stockent que leurs modifications, où un libellé ou une icône non vide prime."
+
+#: frappe/integrations/frappe_providers/trial_feedback.py:41
+msgid "Only a Frappe Cloud trial can send feedback to Frappe."
+msgstr "Seule une période d'essai Frappe Cloud peut envoyer des retours à Frappe."
+
+#: frappe/core/doctype/doctype/doctype.js:54
+msgid "Only Administrator can change this, in developer mode"
+msgstr "Seul l'Administrateur peut modifier ceci, en mode développeur"
+
+#. Label of a shortcut in the Website Workspace
+#: frappe/website/workspace/website/website.json:395
+msgid "Open <strong>Builder</strong>"
+msgstr "Ouvrir <strong>Builder</strong>"
+
+#: frappe/public/js/frappe/form/template_manager.js:391
+msgid "Open template"
+msgstr "Ouvrir le modèle"
+
+#. Label of the overrides (Code) field in DocType 'Sidebar Item'
+#: frappe/desk/doctype/sidebar_item/sidebar_item.json:224
+msgid "Overrides"
+msgstr "Remplacements"
+
+#: frappe/public/js/billing.bundle.js:128
+msgid "partners"
+msgstr "partenaires"
+
+#: frappe/email/doctype/newsletter/newsletter.py:163
+msgid "Past dates are not allowed for Scheduling."
+msgstr "Les dates passées ne sont pas autorisées pour la planification."
+
+#. Label of the permission_rule (Select) field in DocType 'Sidebar Item Type'
+#: frappe/desk/doctype/sidebar_item_type/sidebar_item_type.json:53
+msgid "Permission Rule"
+msgstr "Règle d'autorisation"
+
+#. Option for the 'Permission Rule' (Select) field in DocType 'Sidebar Item
+#. Type'
+#: frappe/desk/doctype/sidebar_item_type/sidebar_item_type.json:54
+msgid "Permitted Page"
+msgstr "Page autorisée"
+
+#: frappe/public/js/frappe/form/template_manager.js:253
+msgid "Please enter a template name"
+msgstr "Veuillez saisir un nom de modèle"
+
+#: frappe/email/doctype/newsletter/newsletter.py:137
+msgid "Please save the Newsletter before sending"
+msgstr "Veuillez enregistrer la newsletter avant l'envoi"
+
+#: frappe/public/js/billing.bundle.js:133
+#, python-brace-format
+msgid "Please upgrade for uninterrupted services. Take help from our {0} to get started."
+msgstr "Veuillez passer à une offre supérieure pour des services ininterrompus. Faites-vous aider par nos {0} pour démarrer."
+
+#: frappe/email/doctype/newsletter/newsletter.py:355
+msgid "Please verify your Email Address"
+msgstr "Veuillez vérifier votre adresse e-mail"
+
+#. Group in Blog Category's connections
+#: frappe/website/doctype/blog_category/blog_category.json:64
+msgid "Posts"
+msgstr "Articles"
+
+#: frappe/website/doctype/blog_post/blog_post.py:261
+#, python-brace-format
+msgid "Posts by {0}"
+msgstr "Articles de {0}"
+
+#: frappe/website/doctype/blog_post/blog_post.py:253
+#, python-brace-format
+msgid "Posts filed under {0}"
+msgstr "Articles classés sous {0}"
+
+#: frappe/email/doctype/newsletter/newsletter.js:91
+msgid "Queuing emails..."
+msgstr "Mise en file d'attente des e-mails..."
+
+#. Label of the section_break_12 (Section Break) field in DocType 'Blog
+#. Settings'
+#: frappe/website/doctype/blog_settings/blog_settings.json:92
+msgid "Rate Limits"
+msgstr "Limites de débit"
+
+#. Label of the read_time (Int) field in DocType 'Blog Post'
+#: frappe/website/doctype/blog_post/blog_post.json:176
+msgid "Read Time"
+msgstr "Temps de lecture"
+
+#. Option for the 'Permission Rule' (Select) field in DocType 'Sidebar Item
+#. Type'
+#: frappe/desk/doctype/sidebar_item_type/sidebar_item_type.json:54
+msgid "Readable DocType"
+msgstr "DocType lisible"
+
+#: frappe/public/js/frappe/list/attachment_queue_review.js:115
+msgid "Remove this file from review?"
+msgstr "Retirer ce fichier de la relecture ?"
+
+#: frappe/public/js/frappe/form/template_manager.js:191
+#, python-brace-format
+msgid "Replace template <strong>{0}</strong> with the current form values? This cannot be undone."
+msgstr "Remplacer le modèle <strong>{0}</strong> par les valeurs actuelles du formulaire ? Cette action est irréversible."
+
+#: frappe/public/js/frappe/form/template_manager.js:388
+msgid "Replace with current form values"
+msgstr "Remplacer par les valeurs actuelles du formulaire"
+
+#: frappe/templates/emails/new_email_notification.html:7
+#, python-brace-format
+msgid "Replies to this email do not reach {0}. To reply, open the document."
+msgstr "Les réponses à cet e-mail n'atteignent pas {0}. Pour répondre, ouvrez le document."
+
+#: frappe/core/doctype/background_task/background_task.js:13
+msgid "Retry Task"
+msgstr "Réessayer la tâche"
+
+#. Label of the editor_roles (Table MultiSelect) field in DocType 'Sidebar'
+#: frappe/desk/doctype/sidebar/sidebar.json:64
+msgid "Roles That Customize For Everyone"
+msgstr "Rôles autorisés à personnaliser pour tous"
+
+#: frappe/desk/doctype/sidebar/sidebar.py:413
+#, python-brace-format
+msgid "Row {0}: {1} cannot be a key. Keys are unique within a sidebar and hold no |."
+msgstr "Ligne {0} : {1} ne peut pas être une clé. Les clés sont uniques dans une barre latérale et ne contiennent pas de |."
+
+#: frappe/desk/doctype/sidebar/sidebar.py:393
+#, python-brace-format
+msgid "Row {0}: {1} items belong to another app's sidebars."
+msgstr "Ligne {0} : les éléments {1} appartiennent aux barres latérales d'une autre application."
+
+#. Description of the 'Sidebar Items' (Table) field in DocType 'Custom Sidebar'
+#: frappe/desk/doctype/custom_sidebar/custom_sidebar.json:69
+msgid "Rows that name an item and say what this layer changes about it, and items this layer added (`added` set). A layer saved by the editor stores only its changes: each row lists the fields it sets in `overrides` and where it moves in `anchors`, and everything else follows the layer below, so an item an app ships later lands where the app put it. A layer stored before that holds the whole arrangement: base items it does not name follow the ones it does."
+msgstr "Lignes qui désignent un élément et indiquent ce que cette couche y change, ainsi que les éléments ajoutés par cette couche (champ `added` renseigné). Une couche enregistrée par l'éditeur ne conserve que ses modifications : chaque ligne liste les champs qu'elle fixe dans `overrides` et l'endroit où elle déplace l'élément dans `anchors`. Tout le reste suit la couche inférieure, de sorte qu'un élément livré plus tard par une application se place là où l'application l'a mis. Une couche enregistrée auparavant contient la disposition complète : les éléments de base qu'elle ne nomme pas suivent ceux qu'elle nomme."
+
+#: frappe/integrations/doctype/s3_backup_settings/s3_backup_settings.js:22
+#, python-brace-format
+msgid "S3 Backup has been queued. You can track the progress <a href='/app/rq-job/{0}' target='_blank'>here</a>."
+msgstr "La sauvegarde S3 a été mise en file d'attente. Vous pouvez suivre son avancement <a href='/app/rq-job/{0}' target='_blank'>ici</a>."
+
+#. Label of the s3_bucket_details_section (Section Break) field in DocType 'S3
+#. Backup Settings'
+#: frappe/integrations/doctype/s3_backup_settings/s3_backup_settings.json:111
+msgid "S3 Bucket Details"
+msgstr "Détails du bucket S3"
+
+#: frappe/public/js/frappe/form/template_manager.js:63
+msgid "Save as Template"
+msgstr "Enregistrer comme modèle"
+
+#: frappe/email/doctype/newsletter/newsletter.js:71
+msgid "Schedule sending"
+msgstr "Planifier l'envoi"
+
+#. Label of the schedule_settings_section (Section Break) field in DocType
+#. 'Newsletter'
+#: frappe/email/doctype/newsletter/newsletter.json:200
+msgid "Scheduled Sending"
+msgstr "Envoi planifié"
+
+#. Label of the scheduled_to_send (Int) field in DocType 'Newsletter'
+#: frappe/email/doctype/newsletter/newsletter.json:113
+msgid "Scheduled To Send"
+msgstr "Envois planifiés"
+
+#: frappe/core/doctype/report/report.py:546
+msgid "Selected Print Format is invalid for this Report."
+msgstr "Le format d'impression sélectionné n'est pas valide pour ce rapport."
+
+#. Label of the send_email_for_successful_backup (Check) field in DocType 'S3
+#. Backup Settings'
+#: frappe/integrations/doctype/s3_backup_settings/s3_backup_settings.json:46
+msgid "Send Email for Successful Backup"
+msgstr "Envoyer un e-mail en cas de sauvegarde réussie"
+
+#. Label of the notify_email (Data) field in DocType 'S3 Backup Settings'
+#: frappe/integrations/doctype/s3_backup_settings/s3_backup_settings.json:37
+msgid "Send Notifications To"
+msgstr "Envoyer les notifications à"
+
+#: frappe/email/doctype/newsletter/newsletter.js:154
+msgid "Send Test Email"
+msgstr "Envoyer un e-mail de test"
+
+#. Description of the 'Email Template' (Link) field in DocType 'Notification'
+#: frappe/email/doctype/notification/notification.json:247
+msgid "Send this notification's content from an Email Template instead of Subject/Message."
+msgstr "Envoyer le contenu de cette notification à partir d'un modèle d'e-mail, au lieu de l'objet et du message."
+
+#. Label of the send_unsubscribe_link (Check) field in DocType 'Newsletter'
+#: frappe/email/doctype/newsletter/newsletter.json:94
+msgid "Send Unsubscribe Link"
+msgstr "Envoyer le lien de désinscription"
+
+#: frappe/email/doctype/newsletter/newsletter.js:204
+msgid "Sending emails"
+msgstr "Envoi des e-mails en cours"
+
+#: frappe/core/doctype/report/report.js:35
+#: frappe/core/doctype/report/report.js:74
+msgid "Set Print Defaults"
+msgstr "Définir les valeurs d'impression par défaut"
+
+#: frappe/website/doctype/blog_post/templates/blog_post_list.html:25
+msgid "Show all blogs"
+msgstr "Afficher tous les articles"
+
+#. Name of a DocType
+#: frappe/desk/doctype/sidebar_allowed_item_type/sidebar_allowed_item_type.json:27
+msgid "Sidebar Allowed Item Type"
+msgstr "Type d'élément autorisé dans la barre latérale"
+
+#: frappe/desk/doctype/custom_sidebar/address.py:288
+#: frappe/desk/doctype/custom_sidebar/address.py:301
+#: frappe/desk/doctype/custom_sidebar/custom_sidebar.py:790
+msgid "Sidebar Changed"
+msgstr "Barre latérale modifiée"
+
+#. Name of a DocType
+#: frappe/desk/doctype/sidebar_item_type/sidebar_item_type.json:71
+msgid "Sidebar Item Type"
+msgstr "Type d'élément de barre latérale"
+
+#: frappe/public/js/frappe/form/grid_import.js:1003
+msgid "Skip all rows"
+msgstr "Ignorer toutes les lignes"
+
+#: frappe/core/doctype/sms_settings/sms_settings.py:146
+#, python-brace-format
+msgid "SMS could not be sent to {0}"
+msgstr "Impossible d'envoyer le SMS à {0}"
+
+#: frappe/desk/doctype/custom_sidebar/address.py:286
+#: frappe/desk/doctype/custom_sidebar/custom_sidebar.py:788
+msgid "Someone saved this sidebar after you opened it. Reload it and make your change again."
+msgstr "Quelqu'un a enregistré cette barre latérale après son ouverture. Rechargez-la et refaites votre modification."
+
+#. Name of a DocType
+#: frappe/desk/doctype/tag_app/tag_app.json:28
+msgid "Tag App"
+msgstr "Application d'étiquette"
+
+#. Option for the 'Comment Type' (Select) field in DocType 'Comment'
+#: frappe/core/doctype/comment/comment.json:29
+msgid "Tag Removed"
+msgstr "Étiquette retirée"
+
+#: frappe/integrations/doctype/s3_backup_settings/s3_backup_settings.js:14
+msgid "Take Backup Now"
+msgstr "Créer une sauvegarde maintenant"
+
+#. Label of the target_doctype (Link) field in DocType 'Sidebar Item Type'
+#. Label of the target_doctype (Link) field in DocType 'Flow Trigger'
+#: frappe/desk/doctype/sidebar_item_type/sidebar_item_type.json:45
+#: frappe/flow/doctype/flow_trigger/flow_trigger.json:105
+#: ui/src/components/FlowSettings/specs.ts:563
+msgid "Target DocType"
+msgstr "Type de document cible"
+
+#: frappe/public/js/frappe/form/template_manager.js:448
+#, python-brace-format
+msgid "Template <strong>{0}</strong> applied"
+msgstr "Modèle <strong>{0}</strong> appliqué"
+
+#: frappe/public/js/frappe/form/template_manager.js:229
+#, python-brace-format
+msgid "Template <strong>{0}</strong> deleted"
+msgstr "Modèle <strong>{0}</strong> supprimé"
+
+#: frappe/public/js/frappe/form/template_manager.js:282
+#, python-brace-format
+msgid "Template <strong>{0}</strong> saved"
+msgstr "Modèle <strong>{0}</strong> enregistré"
+
+#: frappe/public/js/frappe/form/template_manager.js:209
+#, python-brace-format
+msgid "Template <strong>{0}</strong> updated"
+msgstr "Modèle <strong>{0}</strong> mis à jour"
+
+#: frappe/public/js/frappe/form/template_manager.js:449
+msgid "Template applied"
+msgstr "Modèle appliqué"
+
+#: frappe/public/js/frappe/form/template_manager.js:418
+msgid "Template not found"
+msgstr "Modèle introuvable"
+
+#: frappe/email/doctype/newsletter/newsletter.py:354
+msgid "Thank you for your interest in subscribing to our updates"
+msgstr "Merci de votre intérêt pour l'abonnement à nos mises à jour"
+
+#. Description of the 'Is On Disk' (Check) field in DocType 'File Blob'
+#: frappe/core/doctype/file_blob/file_blob.json:84
+msgid "The blob's bytes are on this site's disk: a local file, or a cached copy."
+msgstr "Les octets du blob se trouvent sur le disque de ce site : un fichier local ou une copie en cache."
+
+#. Description of the 'Link DocType' (Link) field in DocType 'Sidebar Item'
+#: frappe/desk/doctype/sidebar_item/sidebar_item.json:61
+msgid "The DocType `Link To` names a record of. Filled from the item type when left blank."
+msgstr "Le DocType auquel renvoie cet élément (`Link To`). Renseigné à partir du type d'élément si le champ est laissé vide."
+
+#. Description of the 'Link Type' (Select) field in DocType 'Sidebar Item'
+#: frappe/desk/doctype/sidebar_item/sidebar_item.json:258
+msgid "The kind of link this row was before item types. Blank for an item type with no old equivalent, such as View. Kept filled from Item Type on every save and import, for code that reads it from a stored row; can be removed on develop with the retired batch in frappe/desk/RETIRING.md."
+msgstr "Le type de lien que cette ligne était avant les types d'élément. Vide pour un type d'élément sans équivalent ancien, comme View. Ce champ reste renseigné à partir de Item Type à chaque enregistrement et import, pour le code qui le lit dans une ligne stockée ; il peut être retiré sur develop avec le lot retiré de frappe/desk/RETIRING.md."
+
+#. Description of the 'Allowed Item Types' (Table MultiSelect) field in DocType
+#. 'Sidebar'
+#: frappe/desk/doctype/sidebar/sidebar.json:110
+msgid "The kinds of item a site or a user may add to this sidebar. Blank means every addable kind Frappe or this sidebar's app ships."
+msgstr "Les types d'élément qu'un site ou un utilisateur peut ajouter à cette barre latérale. Vide signifie tous les types ajoutables fournis par Frappe ou par l'application de cette barre latérale."
+
+#: frappe/integrations/doctype/oauth_client/oauth_client.py:59
+msgid "The MCP scope must be used by itself."
+msgstr "Le périmètre MCP doit être utilisé seul."
+
+#. Description of the 'Module' (Link) field in DocType 'Sidebar Item Type'
+#: frappe/desk/doctype/sidebar_item_type/sidebar_item_type.json:29
+msgid "The module this row is exported to and imported from. Its app decides which sidebars may add the type: Frappe's types go everywhere, another app's only to that app's sidebars."
+msgstr "Le module vers lequel cette ligne est exportée et depuis lequel elle est importée. Son application détermine les barres latérales qui peuvent ajouter ce type : les types de Frappe partout, ceux d'une autre application seulement dans les barres latérales de celle-ci."
+
+#: frappe/storage/s3_driver.py:71
+#, python-brace-format
+msgid "The S3 storage driver requires a {0} in {1}"
+msgstr "Le pilote de stockage S3 requiert {0} dans {1}"
+
+#: frappe/storage/s3_driver.py:81
+#, python-brace-format
+msgid "The S3 storage driver requires the {0} package. Install it with: {1}"
+msgstr "Le pilote de stockage S3 requiert le paquet {0}. Installez-le avec : {1}"
+
+#: frappe/storage/s3_driver.py:31
+msgid "The S3 storage prefix may only contain letters, digits, '-', '_' and '.'"
+msgstr "Le préfixe de stockage S3 ne peut contenir que des lettres, des chiffres, « - », « _ » et « . »"
+
+#. Description of the 'Sidebar' (Link) field in DocType 'Custom Sidebar'
+#: frappe/desk/doctype/custom_sidebar/custom_sidebar.json:21
+msgid "The sidebar this layer changes. Blank on layers stored before layers were keyed by sidebar: those apply to every sidebar of their module that has no layer of its own."
+msgstr "La barre latérale que cette couche modifie. Vide sur les couches enregistrées avant que les couches ne soient rattachées à une barre latérale : celles-ci s'appliquent à toutes les barres latérales de leur module qui n'ont pas de couche propre."
+
+#. Description of the 'Additional Allowed MCP Roles' (Table MultiSelect) field
+#. in DocType 'System Settings'
+#: frappe/core/doctype/system_settings/system_settings.json:939
+msgid "These roles can connect to MCP in addition to Desk User."
+msgstr "Ces rôles peuvent se connecter à MCP en plus de Desk User."
+
+#: frappe/patches/v16_0/set_user_email_from_name.py:43
+#, python-brace-format
+msgid "These users would share an email: {0}. Change their emails so that each one is unique, then run migrate again."
+msgstr "Ces utilisateurs partageraient un même e-mail : {0}. Modifiez leurs e-mails pour que chacun soit unique, puis relancez la migration."
+
+#. Description of the 'Google Snippet Preview' (HTML) field in DocType 'Blog
+#. Post'
+#: frappe/website/doctype/blog_post/blog_post.json:160
+msgid "This is an example Google SERP Preview."
+msgstr "Il s'agit d'un exemple d'aperçu SERP Google."
+
+#: frappe/desk/doctype/custom_sidebar/address.py:298
+msgid "This sidebar was changed for everyone after you opened it. Reload it and make your change again."
+msgstr "Cette barre latérale a été modifiée pour tout le monde après son ouverture. Rechargez-la et refaites votre modification."
+
+#: frappe/storage/upload.py:64
+msgid "This upload session expects a direct upload, not chunks"
+msgstr "Cette session d'envoi attend un envoi direct, et non par morceaux"
+
+#: frappe/core/doctype/data_import/data_import.js:2745
+msgid "Toggle error details"
+msgstr "Afficher ou masquer les détails de l'erreur"
+
+#: frappe/public/js/billing.bundle.js:180
+msgid "Trial ends in 1 day"
+msgstr "Fin de l'essai dans 1 jour"
+
+#: frappe/public/js/billing.bundle.js:181
+#, python-brace-format
+msgid "Trial ends in {0} days"
+msgstr "Fin de l'essai dans {0} jours"
+
+#: frappe/public/js/billing.bundle.js:179
+msgid "Trial ends today"
+msgstr "Votre essai se termine aujourd'hui"
+
+#: frappe/public/js/frappe/views/kanban_v2/kanban_page.js:2203
+#, python-brace-format
+msgid "Unassign {0} from {1}?"
+msgstr "Retirer l'attribution de {0} à {1} ?"
+
+#: frappe/public/js/frappe/views/kanban_v2/kanban_page.js:2212
+#, python-brace-format
+msgid "Unassigned {0}"
+msgstr "Attribution de {0} retirée"
+
+#: frappe/storage/driver.py:108
+#, python-brace-format
+msgid "Unknown storage driver: {0}"
+msgstr "Pilote de stockage inconnu : {0}"
+
+#: frappe/public/js/billing.bundle.js:102
+msgid "Upgrade to continue."
+msgstr "Passez à une formule payante pour continuer."
+
+#: frappe/storage/upload.py:72 frappe/storage/upload.py:107
+msgid "Upload exceeds the declared file size"
+msgstr "L'envoi dépasse la taille de fichier déclarée"
+
+#: frappe/storage/upload.py:92 frappe/storage/upload.py:105
+#: frappe/storage/upload.py:132 frappe/storage/upload.py:294
+#: frappe/storage/upload.py:297
+msgid "Upload session has no data"
+msgstr "La session d'envoi ne contient aucune donnée"
+
+#: frappe/storage/upload.py:249 frappe/storage/upload.py:307
+msgid "Upload session not found or expired"
+msgstr "Session d'envoi introuvable ou expirée"
+
+#: frappe/templates/includes/login/login.js:224
+msgid "Valid Login id required."
+msgstr "Identifiant de connexion valide requis."
+
+#: frappe/templates/includes/likes/likes.py:35
+msgid "View Blog Post"
+msgstr "Voir l'article de blog"
+
+#: frappe/website/doctype/blog_post/blog_post.py:426
+msgid "View Comment"
+msgstr "Voir le commentaire"
+
+#: frappe/desk/doctype/workspace/workspace.js:27
+msgid "visit the workspace"
+msgstr "accéder à l'espace de travail"
+
+#: frappe/core/doctype/background_task/background_task.js:36
+msgid "Waiting for a worker to pick up this task..."
+msgstr "En attente qu'un worker prenne cette tâche..."
+
+#. Name of a Dashboard Chart
+#: frappe/website/dashboard_chart/webpage_views/webpage_views.json:3
+msgid "Webpage Views"
+msgstr "Vues de pages web"
+
+#. Description of the 'Type Name' (Data) field in DocType 'Sidebar Item Type'
+#: frappe/desk/doctype/sidebar_item_type/sidebar_item_type.json:20
+msgid "What an item of this kind is, such as DocType, Report or View. Stored on `Sidebar Item.item_type`."
+msgstr "Ce qu'est un élément de ce genre, comme DocType, Rapport ou Vue. Enregistré dans `Sidebar Item.item_type`."
+
+#. Description of the 'Item Type' (Link) field in DocType 'Sidebar Item'
+#: frappe/desk/doctype/sidebar_item/sidebar_item.json:52
+msgid "What kind of item this is: DocType, Report, Section, View... The kinds are records apps ship (`Sidebar Item Type`). Rows written before it existed said this with `type` and `link_type`, which import still reads."
+msgstr "Le genre de cet élément : DocType, Rapport, Section, Vue… Les genres sont des enregistrements livrés par les applications (`Sidebar Item Type`). Les lignes écrites avant leur existence disaient cela avec `type` et `link_type`, que l'import lit encore."
+
+#. Description of the 'Description' (Small Text) field in DocType 'Report'
+#: frappe/core/doctype/report/report.json:89
+msgid "What the report shows and which questions it answers"
+msgstr "Ce que montre le rapport et les questions auxquelles il répond"
+
+#. Description of the 'Type' (Select) field in DocType 'Sidebar Item'
+#: frappe/desk/doctype/sidebar_item/sidebar_item.json:248
+msgid "What this row was before item types: Link, Section Break or Spacer. Kept filled from Item Type on every save and import, for code that reads it from a stored row; can be removed on develop with the retired batch in frappe/desk/RETIRING.md."
+msgstr "Ce que cette ligne était avant les types d'élément : Lien, Saut de section ou Espaceur. Ce champ reste renseigné à partir de Item Type à chaque enregistrement et import, pour le code qui le lit dans une ligne stockée ; il peut être retiré sur develop avec le lot retiré de frappe/desk/RETIRING.md."
+
+#. Description of the 'Addable' (Check) field in DocType 'Sidebar Item Type'
+#: frappe/desk/doctype/sidebar_item_type/sidebar_item_type.json:59
+msgid "Whether a site or a user may add an item of this kind to a sidebar."
+msgstr "Indique si un site ou un utilisateur peut ajouter un élément de ce genre à une barre latérale."
+
+#. Description of the 'Key' (Data) field in DocType 'Sidebar Item'
+#: frappe/desk/doctype/sidebar_item/sidebar_item.json:240
+msgid "Which item this row is. On a shipped row, a fixed key the app gives it, such as `leads` or `public_views`: the row is then recognised by it whatever its label or link, so an app may rename a section without detaching what sites and users changed. Blank on a shipped row means it is recognised by its own columns, as before. On a `Custom Sidebar` row, the key of the item a reference names when its columns cannot: a fixed key, or the hash of an unlinked row's type and label."
+msgstr "Quel élément est cette ligne. Sur une ligne livrée, une clé fixe que l'application lui donne, comme `leads` ou `public_views` : la ligne est alors reconnue grâce à elle, quels que soient son libellé ou son lien, si bien qu'une application peut renommer une section sans détacher ce que les sites et les utilisateurs ont modifié. Vide sur une ligne livrée, elle est reconnue par ses propres colonnes, comme avant. Sur une ligne de `Custom Sidebar`, la clé de l'élément auquel une référence renvoie lorsque ses colonnes ne suffisent pas : une clé fixe, ou le hachage du type et du libellé d'une ligne sans lien."
+
+#. Description of the 'Module' (Link) field in DocType 'Custom Sidebar'
+#: frappe/desk/doctype/custom_sidebar/custom_sidebar.json:30
+msgid "Which module's sidebar this layer arranges, for a layer stored before layers were keyed by sidebar. Set from the sidebar on a layer that has one."
+msgstr "Module dont cette couche organise la barre latérale, pour une couche enregistrée avant que les couches ne soient rattachées à une barre latérale. Renseigné à partir de la barre latérale sur une couche qui en a une."
+
+#. Description of the 'Permission Rule' (Select) field in DocType 'Sidebar Item
+#. Type'
+#: frappe/desk/doctype/sidebar_item_type/sidebar_item_type.json:49
+msgid "Which rule decides whether a user sees an item of this kind. Custom hands every item of the kind to the type's own `can_see`."
+msgstr "La règle qui décide si un utilisateur voit un élément de ce genre. Personnalisée confie chaque élément du genre à la fonction `can_see` du type."
+
+#. Description of the 'Roles That Customize For Everyone' (Table MultiSelect)
+#. field in DocType 'Sidebar'
+#: frappe/desk/doctype/sidebar/sidebar.json:61
+msgid "Who may customize this sidebar for everyone. Blank means Workspace Manager. An app sets it for a sidebar it draws itself."
+msgstr "Qui peut personnaliser cette barre latérale pour tout le monde. Vide signifie le Gestionnaire d'espace de travail. Une application le définit pour une barre latérale qu'elle dessine elle-même."
+
+#. Description of the 'Short Name' (Data) field in DocType 'Blogger'
+#: frappe/website/doctype/blogger/blogger.json:26
+msgid "Will be used in url (usually first name)."
+msgstr "Sera utilisé dans l'URL (généralement le prénom)."
+
+#: frappe/desk/doctype/custom_sidebar/custom_sidebar.py:573
+#, python-brace-format
+msgid "You need the {0} role to change this sidebar for everyone."
+msgstr "Il faut le rôle {0} pour modifier cette barre latérale pour tout le monde."
+
+#: frappe/desk/doctype/custom_sidebar/custom_sidebar.py:87
+#, python-brace-format
+msgid "You need the {0} role to move this sidebar's layer for everyone."
+msgstr "Il faut le rôle {0} pour déplacer la couche de cette barre latérale pour tout le monde."
+
+#: frappe/desk/doctype/workspace/workspace.py:1459
+msgid "You need to be Workspace Manager to move this layer to another user."
+msgstr "Vous devez être Gestionnaire d'espace de travail pour déplacer cette couche vers un autre utilisateur."
+
+#: frappe/public/js/billing.bundle.js:186
+msgid "Your trial ends in 1 day"
+msgstr "Votre essai se termine dans 1 jour"
+
+#: frappe/integrations/doctype/google_contacts/google_contacts.py:206
+#, python-brace-format
+msgid "{0} Google Contacts could not be imported, see the Error Log."
+msgstr "{0} contacts Google n'ont pas pu être importés, voir le journal des erreurs."
+
+#: frappe/email/doctype/newsletter/newsletter.py:402
+#, python-brace-format
+msgid "{0} has been successfully added to the Email Group."
+msgstr "{0} a bien été ajouté au groupe d'e-mails."
+
+#: frappe/public/js/desktop_icons.bundle.js:756
+#, python-brace-format
+msgid "{0} has no page to open."
+msgstr "{0} n'a pas de page à ouvrir."
+
+#: frappe/database/query.py:1239
+#, python-brace-format
+msgid "{0} is a table field. Use one of its fields instead, for example {1}."
+msgstr "{0} est un champ de table. Utilisez plutôt l'un de ses champs, par exemple {1}."
+
+#: frappe/desk/doctype/custom_sidebar/custom_sidebar.py:579
+#, python-brace-format
+msgid "{0} is not a layer. A sidebar has a user layer and a site layer."
+msgstr "{0} n'est pas une couche. Une barre latérale a une couche utilisateur et une couche site."
+
+#: frappe/desk/doctype/custom_sidebar/address.py:47
+#, python-brace-format
+msgid "{0} is not a sidebar of {1}."
+msgstr "{0} n'est pas une barre latérale de {1}."
+
+#: frappe/desk/doctype/custom_sidebar/address.py:54
+#: frappe/desk/doctype/custom_sidebar/custom_sidebar.py:106
+#, python-brace-format
+msgid "{0} is not a sidebar."
+msgstr "{0} n'est pas une barre latérale."
+
+#: frappe/desk/doctype/custom_sidebar/custom_sidebar.py:844
+#, python-brace-format
+msgid "{0} is on this sidebar more than once. Remove one of them and save again."
+msgstr "{0} figure plusieurs fois dans cette barre latérale. Retirez-en un et enregistrez à nouveau."
+
+#: frappe/desk/doctype/sidebar_item_type/sidebar_item_type.py:64
+#, python-brace-format
+msgid "{0} is reserved. Pick another name."
+msgstr "{0} est réservé. Choisissez un autre nom."
+
+#: frappe/desk/doctype/sidebar_item_type/sidebar_item_type.py:49
+#, python-brace-format
+msgid "{0} is shipped by an app and can only be edited in developer mode. An app adds a kind of sidebar item by shipping this record with the code that draws it."
+msgstr "{0} est livré par une application et ne peut être modifié qu'en mode développeur. Une application ajoute un genre d'élément de barre latérale en livrant cet enregistrement avec le code qui le dessine."
+
+#: frappe/desk/doctype/custom_sidebar/custom_sidebar.py:255
+#, python-brace-format
+msgid "{0} items cannot be added to this sidebar."
+msgstr "Les éléments {0} ne peuvent pas être ajoutés à cette barre latérale."
+
+#: frappe/public/js/frappe/new_navigation_nudge.js:46
+#, python-brace-format
+msgid "{0}: a grid of icons you can arrange, which is what you use today."
+msgstr "{0} : une grille d'icônes que vous pouvez réarranger, ce que vous utilisez aujourd'hui."
+
+#: frappe/public/js/frappe/new_navigation_nudge.js:49
+#, python-brace-format
+msgid "{0}: your modules sit in a dock, and each one has its own sidebar."
+msgstr "{0} : vos modules se trouvent dans un dock, et chacun a sa propre barre latérale."
