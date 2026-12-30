@@ -291,7 +291,29 @@ def make_autoname(key="", doctype="", doc="", *, ignore_validate=False):
 		return (_get_timestamp_prefix() + _generate_random_string(7))[:10]
 
 	series = NamingSeries(key)
-	return series.generate_next_name(doc, ignore_validate=ignore_validate)
+	name = series.generate_next_name(doc, ignore_validate=ignore_validate)
+	# //// Neoffice — a number given back since this request began is left alone: see deleted_but_still_seen. The type the
+	# //// caller names counts first: ERPNext numbers a Serial No with the document that receives it.
+	while deleted_but_still_seen(doctype or getattr(doc, "doctype", None), name):
+		name = series.generate_next_name(doc, ignore_validate=ignore_validate)
+	return name
+
+
+# //// Neoffice — added function (no upstream equivalent).
+def deleted_but_still_seen(doctype: str | None, name: str | None) -> bool:
+	"""Whether this new name is the one of a document another request has just deleted, and this one still sees.
+
+	Deleting the last document of a series gives its number back. A request reads the base as it was when it began: one that
+	began before the deletion and takes the number after it reads the lines of the deleted document as its own, as soon as it
+	reads its document again. A sale of 80 was booked at 130 that way. The next number is taken: this one stays unused.
+	To drop if upstream stops giving numbers back, or reads a document it has just written as it is now.
+	"""
+	if not doctype or not name or frappe.get_meta(doctype).get("is_virtual"):
+		return False
+	if not frappe.db.get_value(doctype, name, "name"):
+		return False
+	# Read as the base is now: a document that is there for good is a real duplicate, and is refused as before
+	return not frappe.db.get_value(doctype, name, "name", for_update=True)
 
 
 def _get_timestamp_prefix():

@@ -4,7 +4,9 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.model.naming import getseries, parse_naming_series
+
+# //// Neoffice — deleted_but_still_seen is ours: apply() below
+from frappe.model.naming import deleted_but_still_seen, getseries, parse_naming_series
 from frappe.utils.data import cint, evaluate_filters, get_link_to_form
 
 
@@ -100,3 +102,7 @@ class DocumentNamingRule(Document):
 
 		prefix = parse_naming_series(self.prefix, doc=doc)
 		doc.name = prefix + getseries(prefix, self.prefix_digits)
+		# //// Neoffice — a rule that counts under the prefix of the type's own series gets its numbers back too:
+		# //// the same guard as in make_autoname
+		while deleted_but_still_seen(doc.doctype, doc.name):
+			doc.name = prefix + getseries(prefix, self.prefix_digits)

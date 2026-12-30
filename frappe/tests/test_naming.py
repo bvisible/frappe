@@ -3,6 +3,9 @@
 
 import time
 import uuid
+
+# //// Neoffice — for deleted_by_another_request, below
+from contextlib import contextmanager
 from uuid import UUID
 
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_full_jitter
@@ -24,6 +27,45 @@ from frappe.query_builder.utils import db_type_is
 from frappe.tests import IntegrationTestCase
 from frappe.tests.test_query_builder import run_only_if
 from frappe.utils import now_datetime, nowdate, nowtime
+
+
+# //// Neoffice — added, with naming.deleted_but_still_seen. Outside the class: the CI then plays the tests that use it,
+# //// not the whole class.
+GIVEN_BACK = "GIVENBACK-.#####"
+
+
+def a_numbered_document(case):
+	"""A DocType numbered by a series, and its first document, committed: the other connection sees both."""
+	doctype = new_doctype(autoname=GIVEN_BACK).insert().name
+	NamingSeries(GIVEN_BACK).update_counter(0)
+	first = frappe.get_doc({"doctype": doctype, "some_fieldname": "first"}).insert()
+	frappe.db.commit()
+
+	def leave_nothing():
+		frappe.db.rollback()
+		for rule in frappe.get_all("Document Naming Rule", {"document_type": doctype}, pluck="name"):
+			frappe.delete_doc("Document Naming Rule", rule, force=True)
+		frappe.delete_doc("DocType", doctype, force=True)
+		frappe.db.delete("Series", {"name": "GIVENBACK-"})
+		frappe.db.commit()
+
+	case.addCleanup(leave_nothing)
+	return doctype, first.name
+
+
+@contextmanager
+def deleted_by_another_request(case, doctype, name):
+	"""This request has begun; another one deletes the document. The block goes on in this one, which still sees it."""
+	# The connection is said each time: the first opening of the second one leaves it in place after its block, for the
+	# rest of this test and for the next ones. The outer block puts back the one this test began with.
+	with case.primary_connection():
+		case.assertTrue(frappe.db.get_value(doctype, name))
+		with case.secondary_connection():
+			frappe.delete_doc(doctype, name)
+			frappe.db.commit()
+		with case.primary_connection():
+			case.assertTrue(frappe.db.get_value(doctype, name), "this request must still see it")
+			yield
 
 
 class TestNaming(IntegrationTestCase):
@@ -251,6 +293,49 @@ class TestNaming(IntegrationTestCase):
 		self.assertEqual(current_index.get("current"), 2)
 
 		frappe.db.delete("Series", {"name": series})
+
+	# //// Neoffice — added test, with naming.deleted_but_still_seen
+	def test_a_number_given_back_since_this_request_began_is_left_alone(self):
+		"""A new document read back in the request that wrote it is itself, not the one deleted under its number."""
+		doctype, deleted = a_numbered_document(self)
+		with deleted_by_another_request(self, doctype, deleted):
+			new = frappe.get_doc({"doctype": doctype, "some_fieldname": "new"}).insert()
+			self.assertEqual((deleted, new.name), ("GIVENBACK-00001", "GIVENBACK-00002"))
+			self.assertEqual(frappe.get_doc(doctype, new.name).some_fieldname, "new")
+
+	# //// Neoffice — added test, with naming.deleted_but_still_seen
+	def test_the_type_the_caller_names_counts_before_the_documents(self):
+		"""ERPNext numbers a Serial No while it holds the document that receives it."""
+		doctype, deleted = a_numbered_document(self)
+		with deleted_by_another_request(self, doctype, deleted):
+			self.assertEqual(make_autoname(GIVEN_BACK, doctype, frappe.new_doc("ToDo")), "GIVENBACK-00002")
+
+	# //// Neoffice — added test, with naming.deleted_but_still_seen
+	def test_a_naming_rule_leaves_a_number_given_back_alone(self):
+		doctype, deleted = a_numbered_document(self)
+		frappe.get_doc(
+			doctype="Document Naming Rule", document_type=doctype, prefix="GIVENBACK-", prefix_digits=5
+		).insert()
+		frappe.db.commit()
+		with deleted_by_another_request(self, doctype, deleted):
+			new = frappe.get_doc({"doctype": doctype, "some_fieldname": "new"}).insert()
+			self.assertEqual(new.name, "GIVENBACK-00002")
+
+	# //// Neoffice — added test, with naming.deleted_but_still_seen
+	def test_a_document_deleted_with_nobody_beside_it_gives_its_number_back(self):
+		doctype, deleted = a_numbered_document(self)
+		frappe.delete_doc(doctype, deleted)
+		self.assertEqual(frappe.get_doc({"doctype": doctype}).insert().name, deleted)
+		frappe.db.rollback()
+		frappe.delete_doc(doctype, deleted)
+		frappe.db.commit()
+		self.assertEqual(frappe.get_doc({"doctype": doctype}).insert().name, deleted)
+
+	# //// Neoffice — added test, with naming.deleted_but_still_seen
+	def test_a_name_that_is_there_for_good_is_refused(self):
+		doctype, _first = a_numbered_document(self)
+		NamingSeries(GIVEN_BACK).update_counter(0)
+		self.assertRaises(frappe.DuplicateEntryError, frappe.get_doc({"doctype": doctype}).insert)
 
 	def test_revert_series_date_based_cross_date(self):
 		# A date-templated series must revert against the date embedded in the name,
