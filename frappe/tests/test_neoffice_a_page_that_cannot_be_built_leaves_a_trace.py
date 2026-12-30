@@ -4,6 +4,7 @@
 from unittest.mock import patch
 
 import frappe
+from frappe.search.website_search import INDEX_NAME, WebsiteSearch
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import set_request
 from frappe.website import serve
@@ -47,3 +48,14 @@ class TestNeofficeAPageThatCannotBeBuiltLeavesATrace(FrappeTestCase):
 			with self.subTest(failure=type(failure).__name__):
 				response, kept = self._answer(failure)
 				self.assertEqual((response.status_code, kept), (status, []))
+
+	def test_a_page_drawn_for_the_search_index_writes_nothing(self):
+		"""Every migration draws every public page with no visitor: those that read the session fail, and are not broken."""
+		self.addCleanup(setattr, frappe.local, "no_cache", getattr(frappe.local, "no_cache", False))
+		failure = patch.object(serve.PathResolver, "resolve", side_effect=AttributeError("session_obj"))
+		with failure, patch("frappe.utils.error.log_error") as log_error:
+			WebsiteSearch(INDEX_NAME).get_document_to_index("login")
+			log_error.assert_not_called()
+			# the next page is asked by someone again
+			serve.get_response("/login")
+			log_error.assert_called_once()

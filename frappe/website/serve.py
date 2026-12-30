@@ -38,8 +38,10 @@ def handle_exception(e, endpoint, path, http_status_code):
 	# //// Neoffice — a page the server fails to build leaves a trace. Upstream answers its error page and writes nothing,
 	# //// and the page hides the cause where `allow_error_traceback` is off: a 500 seen once could never be explained. It is
 	# //// logged as the API does it (deferred: the transaction of a GET is rolled back). A refusal (4xx) says why by itself.
+	# //// Not while the search index draws every public page (website_search.py): it has no visitor, so each page that reads
+	# //// the session or the form fails there, at every migration. A page that is really broken is written at its first visit.
 	# //// Remove if upstream logs here.
-	if getattr(e, "http_status_code", 500) >= 500:
+	if getattr(e, "http_status_code", 500) >= 500 and not frappe.flags.in_website_index:
 		log_error_snapshot(e)
 
 	return ErrorPage(exception=e).render()

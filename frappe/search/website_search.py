@@ -58,6 +58,9 @@ class WebsiteSearch(FullTextSearch):
 		"""
 		frappe.set_user("Guest")
 		frappe.local.no_cache = True
+		# //// Neoffice — says to serve.handle_exception(), which writes a failed page to the error log since 29.12.2026, that
+		# //// nobody asked for this page. Upstream logs nothing there and needs no flag. Goes with that log.
+		frappe.flags.in_website_index = True
 
 		try:
 			set_request(method="GET", path=route)
@@ -71,6 +74,7 @@ class WebsiteSearch(FullTextSearch):
 		except Exception:
 			pass
 		finally:
+			frappe.flags.in_website_index = False  # //// Neoffice — see above
 			frappe.set_user("Administrator")
 
 	def parse_result(self, result):
