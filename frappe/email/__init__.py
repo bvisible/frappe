@@ -319,7 +319,19 @@ def sendmail(
 	# //// sender instead of forging a broken one.
 	sender_display = user + (get_user_default("Company") or get_global_default("company") or "")
 	if default_outgoing:
-		sender = sender_display + " <" + default_outgoing + ">"
+		# //// Neoffice — the theme says the name a recipient reads on the mailbox the hub manages
+		# //// (neoffice_theme/mail_route.py `sender_name`): the line above loses the name the caller gave and the company
+		# //// of the document, and signs an automatic mail with whoever is signed in, a customer on their own order
+		# //// included. None = a mailbox of the client's own, named as before. `format_sender` quotes a name that holds a
+		# //// comma or a bracket, which made the whole mail invalid. Remove with this sender block.
+		from frappe.email.email_body import format_sender
+
+		for method in frappe.get_hooks("mail_sender_name"):
+			named = frappe.get_attr(method)(
+				sender, default_outgoing, doctype or reference_doctype, name or reference_name
+			)
+			sender_display = sender_display if named is None else named
+		sender = format_sender((sender_display,), default_outgoing)
 	# ////
 
 	from frappe.utils.jinja import get_email_from_template
