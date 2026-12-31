@@ -87,11 +87,6 @@ class HTTPRequest:
 		frappe.local.login_manager = LoginManager()
 
 	def validate_csrf_token(self):
-		# //// Neoffice — measurement only, refuses nothing (tracker #310). The guard below
-		# //// returns early on safe methods, so it could never tell us whether a session
-		# //// cookie is riding along with a Bearer-authenticated call — which is the actual
-		# //// question for the mobile app. This records that, method included.
-		_neoffice_observe_session_cookie()
 		# //// Neoffice — read before the check below, which pops a form-posted csrf_token.
 		_neoffice_sent_token = frappe.get_request_header("X-Frappe-CSRF-Token") or frappe.form_dict.get(
 			"csrf_token"
@@ -242,42 +237,6 @@ def _neoffice_looks_like_a_csrf_token(value: str) -> bool:
 	"""A session's csrf_token is a frappe.generate_hash() hex string; "undefined", "None" or
 	"null" is what a page sends when it never had one."""
 	return len(value) >= 16 and all(c in "0123456789abcdef" for c in value.lower())
-
-
-# //// Neoffice — added function (no upstream equivalent). Measurement for #310, the question
-# //// for the mobile app: does a Bearer/token call also carry a session cookie (two
-# //// identities on one request)? Records the route and the method, never the token.
-# //// It used to report "would refuse" too, which _neoffice_observe_csrf_refusal already
-# //// does, so every refusal made two entries (neoffice-maintenance#380, #310).
-# //// Removed with the observation.
-def _neoffice_observe_session_cookie() -> None:
-	try:
-		if not frappe.request or not frappe.session:
-			return
-		cookie_sid = (frappe.request.cookies or {}).get("sid")
-		auth_header = frappe.get_request_header("Authorization") or ""
-		if not (auth_header and cookie_sid and cookie_sid != "Guest"):  # //// Neoffice — see above
-			return
-		method = getattr(frappe.request, "method", "?")
-		path = getattr(frappe.request, "path", "") or "?"
-		key = f"neoffice:csrf_seen:{method}:{path}"
-		if frappe.cache.get_value(key):
-			return
-		frappe.cache.set_value(key, 1, expires_in_sec=3600)  # //// Neoffice — once per route per hour
-		saved = frappe.session.data.get("csrf_token")
-		agent = (frappe.get_request_header("User-Agent") or "")[:100]
-		frappe.log_error(
-			"CSRF observation: session cookie on this request",
-			f"method: {method}\n"  # //// Neoffice — no "would refuse" here any more (see above)
-			f"route: {path}\n"
-			f"Authorization header: {auth_header.split(' ')[0]}\n"
-			f"session holds csrf_token: {bool(saved)}\n"
-			f"user: {getattr(frappe.session, 'user', '?')}\n"
-			f"user-agent: {agent}",
-			defer_insert=True,  # //// Neoffice — survives a refused request (see the probe above)
-		)
-	except Exception:  # //// Neoffice — observing must never break a request
-		pass
 
 
 class LoginManager:
