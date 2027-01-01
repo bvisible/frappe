@@ -67,3 +67,29 @@ class TestGoal(IntegrationTestCase):
 		)
 		self.assertIsNone(data["fieldtype"])
 		self.assertIsNone(data["currency"])
+
+	# //// Neoffice — the months of the chart are in the reader's language (upstream: the server's).
+	def test_the_months_of_the_graph_are_in_the_language_of_the_reader(self):
+		docname = frappe.get_list("Event", filters={"subject": ["=", "_Test Event 1"]})[0]["name"]
+		own = frappe.local.lang
+		self.addCleanup(setattr, frappe.local, "lang", own)
+		labels = {}
+		for lang in ("en", "fr"):
+			frappe.local.lang = lang
+			labels[lang] = get_monthly_goal_graph_data(
+				"Test",
+				"Event",
+				docname,
+				"idx",
+				"idx",
+				"description",
+				"Event",
+				"",
+				"description",
+				"creation",
+				filters={"starts_on": "2014-01-01"},
+				aggregation="count",
+			)["data"]["labels"]
+		# twelve months: each year has its February
+		self.assertTrue(any(label.startswith("Feb ") for label in labels["en"]), labels["en"])
+		self.assertTrue(any(label.startswith("févr. ") for label in labels["fr"]), labels["fr"])

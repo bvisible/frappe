@@ -8,7 +8,9 @@ from frappe import _
 from frappe.model.meta import get_field_currency
 from frappe.query_builder.functions import DateFormat, Function
 from frappe.query_builder.utils import DocType
-from frappe.utils.data import add_to_date, cstr, flt, now_datetime
+
+# //// Neoffice — format_date: the months of the chart, in the reader's language (below)
+from frappe.utils.data import add_to_date, cstr, flt, format_date, now_datetime
 from frappe.utils.formatters import format_value
 
 
@@ -135,7 +137,9 @@ def get_monthly_goal_graph_data(
 
 	for i in range(12):
 		date_value = add_to_date(today_date, months=-i, as_datetime=True)
-		month_word = date_value.strftime("%b %y")  # eg: "Feb 22"
+		# //// Neoffice — the month in the reader's language: upstream's strftime writes it in the language of the server, and
+		# a French reader had « Feb 26 » under the chart of the company's sales.
+		month_word = format_date(date_value, "MMM yy")  # eg: "Feb 22"
 		month_labels.insert(0, month_word)
 
 		month_value = date_value.strftime("%m-%Y")  # eg: "02-2022"
