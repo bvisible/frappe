@@ -818,7 +818,7 @@ msgid ""
 "<p>If you create a separate webform every year to capture feedback from employees add a \n"
 " field named year in doctype and add a filter <b>year = 2023</b></p>\n"
 msgstr ""
-"<p>Plusieurs formulaires web peuvent être créés pour un seul DocType. Ajoutez des filtres spécifiques à ce formulaire web pour afficher le bon enregistrement après la soumission.</p><p>Par exemple :</p>\n"
+"<p>Plusieurs formulaires web peuvent être créés pour un seul DocType. Ajoutez des filtres spécifiques à ce formulaire web pour afficher le bon enregistrement après l'envoi.</p><p>Par exemple :</p>\n"
 "<p>Si vous créez un formulaire web séparé chaque année pour recueillir les retours des employés, ajoutez un \n"
 " champ nommé année dans le DocType et ajoutez un filtre <b>année = 2023</b></p>\n"
 
@@ -2298,7 +2298,7 @@ msgstr "Après l'enregistrement (document valider)"
 #. Label of the section_break_5 (Section Break) field in DocType 'Web Form'
 #: frappe/website/doctype/web_form/web_form.json:337
 msgid "After Submission"
-msgstr "Après la soumission"
+msgstr "Après l'envoi"
 
 #. Option for the 'DocType Event' (Select) field in DocType 'Server Script'
 #: frappe/core/doctype/server_script/server_script.json:61
@@ -2447,7 +2447,7 @@ msgstr "Tous les résultats"
 
 #: frappe/public/js/frappe/form/form.js:2177
 msgid "All Submissions"
-msgstr "Toutes les soumissions"
+msgstr "Tous les envois"
 
 #: frappe/public/js/frappe/ui/sidebar/dock.js:299
 #: frappe/public/js/frappe/ui/sidebar/dock.js:302
@@ -2465,7 +2465,7 @@ msgstr "Toutes les personnalisations seront supprimées. Veuillez confirmer."
 
 #: frappe/templates/includes/comments/comments.html:162
 msgid "All fields are necessary to submit the comment."
-msgstr "Tous les champs sont nécessaires pour soumettre le commentaire."
+msgstr "Tous les champs sont nécessaires pour envoyer le commentaire."
 
 #. Description of the 'Document States' (Table) field in DocType 'Workflow'
 #: frappe/workflow/doctype/workflow/workflow.json:80
@@ -2666,7 +2666,7 @@ msgstr "Autoriser la création de documents par Courriel"
 #. Label of the allow_edit (Check) field in DocType 'Web Form'
 #: frappe/website/doctype/web_form/web_form.json:129
 msgid "Allow editing after submit"
-msgstr "Autoriser la modification après soumission"
+msgstr "Autoriser la modification après validation"
 
 #. Description of the 'Allow Bulk Editing' (Check) field in DocType 'List View
 #. Settings'
@@ -2712,7 +2712,7 @@ msgstr "Autoriser les notifications"
 #: frappe/custom/doctype/custom_field/custom_field.json:331
 #: frappe/custom/doctype/customize_form_field/customize_form_field.json:289
 msgid "Allow on Submit"
-msgstr "Autoriser à la soumission"
+msgstr "Autoriser à la validation"
 
 #. Label of the deny_multiple_sessions (Check) field in DocType 'System
 #. Settings'
@@ -4856,12 +4856,12 @@ msgstr "Avant l'enregistrement"
 #. Option for the 'DocType Event' (Select) field in DocType 'Server Script'
 #: frappe/core/doctype/server_script/server_script.json:61
 msgid "Before Save (Submitted Document)"
-msgstr "Avant l'enregistrement (Document soumis)"
+msgstr "Avant l'enregistrement (Document validé)"
 
 #. Option for the 'DocType Event' (Select) field in DocType 'Server Script'
 #: frappe/core/doctype/server_script/server_script.json:61
 msgid "Before Submit"
-msgstr "Avant la soumission"
+msgstr "Avant la validation"
 
 #. Option for the 'DocType Event' (Select) field in DocType 'Server Script'
 #: frappe/core/doctype/server_script/server_script.json:60
@@ -5593,7 +5593,7 @@ msgstr "Ne peut être retiré"
 
 #: frappe/model/document.py:2846
 msgid "Cannot Update After Submit"
-msgstr "Impossible de mettre à jour après soumission"
+msgstr "Impossible de mettre à jour après validation"
 
 #: frappe/core/doctype/file/file.py:829 frappe/utils/file_manager.py:385
 #, python-brace-format
@@ -5609,9 +5609,7 @@ msgstr "Impossible de joindre un dossier à un document"
 msgid ""
 "Cannot cancel before submitting while transitioning from <b>{0} State</b> to"
 " <b>{1} State</b>"
-msgstr ""
-"Impossible d'annuler avant de soumettre lors de la transition de <b>l'état "
-"{0}</b> à <b>l'état {1}</b>"
+msgstr "Impossible d'annuler avant de valider lors de la transition de <b>l'état {0}</b> à <b>l'état {1}</b>"
 
 #: frappe/workflow/doctype/workflow/workflow.py:130
 #, python-brace-format
@@ -5630,8 +5628,7 @@ msgstr ""
 
 #: frappe/model/document.py:1059
 msgid "Cannot change docstatus from 1 (Submitted) to 0 (Draft)"
-msgstr ""
-"Impossible de changer le statut du document de 1 (Soumis) à 0 (Brouillon)"
+msgstr "Impossible de changer le statut du document de 1 (Validé) à 0 (Brouillon)"
 
 #: frappe/database/mariadb/schema.py:195
 #, python-brace-format
@@ -5773,7 +5770,7 @@ msgstr "Impossible de modifier les champs standards"
 #: frappe/automation/doctype/auto_repeat/auto_repeat.py:136
 #, python-brace-format
 msgid "Cannot enable {0} for a non-submittable doctype"
-msgstr "Impossible d'activer {0} pour un DocType non soumissible"
+msgstr "Impossible d'activer {0} pour un DocType non validable"
 
 #: frappe/core/doctype/file/utils.py:130
 #, python-brace-format
@@ -5839,14 +5836,12 @@ msgstr "Impossible de définir une notification avec l'événement {0} sur le ty
 msgid ""
 "Cannot share {0} with submit permission as the doctype {1} is not "
 "submittable"
-msgstr ""
-"Impossible de partager {0} avec la permission de soumission car le DocType "
-"{1} n'est pas soumissible"
+msgstr "Impossible de partager {0} avec la permission de validation car le DocType {1} n'est pas validable"
 
 #: frappe/public/js/frappe/list/bulk_operations.js:311
 #, python-brace-format
 msgid "Cannot submit {0}."
-msgstr "Impossible de soumettre {0}."
+msgstr "Impossible de valider {0}."
 
 #: frappe/desk/doctype/bulk_update/bulk_update.js:26
 #: frappe/public/js/frappe/list/bulk_operations.js:405
@@ -12664,7 +12659,7 @@ msgstr ""
 #: frappe/core/doctype/doctype/doctype.json:619
 #: frappe/custom/doctype/customize_form/customize_form.json:357
 msgid "Enabling this will submit documents in background"
-msgstr "L'activation soumettra les documents en arrière-plan"
+msgstr "L'activation validera les documents en arrière-plan"
 
 #. Label of the encrypt_backup (Check) field in DocType 'System Settings'
 #: frappe/core/doctype/system_settings/system_settings.json:488
@@ -17025,7 +17020,7 @@ msgstr ""
 #. Description of the 'Anonymous responses' (Check) field in DocType 'Web Form'
 #: frappe/website/doctype/web_form/web_form.json:381
 msgid "If enabled, all responses on the web form will be submitted anonymously"
-msgstr "Si activé, toutes les réponses du formulaire web seront soumises de manière anonyme"
+msgstr "Si activé, toutes les réponses du formulaire web seront envoyées de manière anonyme"
 
 #. Description of the 'Bypass restricted IP Address check If Two Factor Auth
 #. Enabled' (Check) field in DocType 'System Settings'
@@ -26283,11 +26278,7 @@ msgid ""
 "Permissions are set on Roles and Document Types (called DocTypes) by setting"
 " rights like Read, Write, Create, Delete, Submit, Cancel, Amend, Report, "
 "Import, Export, Print, Email and Set User Permissions."
-msgstr ""
-"Les permissions sont définies sur les rôles et les types de documents "
-"(appelés DocTypes) en configurant des droits comme Lire, Écrire, Créer, "
-"Supprimer, Soumettre, Annuler, Modifier, Rapport, Importer, Exporter, "
-"Imprimer, E-mail et Définir les permissions utilisateur."
+msgstr "Les permissions sont définies sur les rôles et les types de documents (appelés DocTypes) en configurant des droits comme Lire, Écrire, Créer, Supprimer, Valider, Annuler, Modifier, Rapport, Importer, Exporter, Imprimer, E-mail et Définir les permissions utilisateur."
 
 #: frappe/core/page/permission_manager/permission_manager_help.html:93
 msgid ""
@@ -27342,7 +27333,7 @@ msgstr "Document précédent"
 
 #: frappe/public/js/frappe/form/form.js:2550
 msgid "Previous Submission"
-msgstr "Soumission précédente"
+msgstr "Envoi précédent"
 
 #: frappe/printing/page/print/print.js:61
 #: frappe/public/js/frappe/form/grid_pagination.js:129
@@ -28174,7 +28165,7 @@ msgstr "Files d'attente"
 #: frappe/desk/doctype/bulk_update/bulk_update.py:95
 #, python-brace-format
 msgid "Queuing {0} for Submission"
-msgstr "Mise en file d'attente de {0} pour soumission"
+msgstr "Mise en file d'attente de {0} pour validation"
 
 #. Label of the quick_entry (Check) field in DocType 'DocType'
 #. Label of the quick_entry (Check) field in DocType 'Customize Form'
@@ -34974,7 +34965,7 @@ msgstr "Sous-menus"
 #. Name of a DocType
 #: frappe/core/doctype/submission_queue/submission_queue.json:95
 msgid "Submission Queue"
-msgstr "File d'attente de soumission"
+msgstr "File d'attente de validation"
 
 #. Label of the submit (Check) field in DocType 'Custom DocPerm'
 #. Label of the submit (Check) field in DocType 'DocPerm'
@@ -35024,7 +35015,7 @@ msgstr "Valider"
 #. Label of the submit_after_import (Check) field in DocType 'Data Import'
 #: frappe/core/doctype/data_import/data_import.json:174
 msgid "Submit After Import"
-msgstr "Soumettre après l'importation"
+msgstr "Valider après l'importation"
 
 #: frappe/desk/doctype/onboarding_step/onboarding_step.py:151
 #, python-brace-format
@@ -35043,7 +35034,7 @@ msgstr "Envoyer une autre réponse"
 #. Label of a Data field in DocType 'Web Form'
 #: frappe/website/doctype/web_form/web_form.json:202
 msgid "Submit button label"
-msgstr "Libellé du bouton Soumettre"
+msgstr "Libellé du bouton Envoyer"
 
 #: frappe/public/js/frappe/widgets/onboarding_widget.js:381
 msgid "Submit it to finish this step."
@@ -35053,7 +35044,7 @@ msgstr "Validez-le pour terminer cette étape."
 #: frappe/automation/doctype/auto_repeat/auto_repeat.json:195
 #: frappe/automation/doctype/auto_repeat/auto_repeat.py:137
 msgid "Submit on Creation"
-msgstr "Soumettre à la création"
+msgstr "Valider à la création"
 
 #: frappe/public/js/frappe/form/form.js:1476
 msgid "Submit this document to confirm"
@@ -35071,7 +35062,7 @@ msgstr "Valider {0} documents ?"
 #: frappe/public/js/frappe/ui/filters/filter.js:662
 #: frappe/website/doctype/web_form/templates/web_form.html:156
 msgid "Submitted"
-msgstr "Soumis"
+msgstr "Validé"
 
 #: frappe/workflow/doctype/workflow/workflow.py:125
 #, python-brace-format
@@ -35083,9 +35074,7 @@ msgstr "Document Valider ne peut pas être reconvertis en Brouillon. Ligne de tr
 msgid ""
 "Submitted document cannot be converted back to draft while transitioning "
 "from <b>{0} State</b> to <b>{1} State</b>"
-msgstr ""
-"Un document soumis ne peut pas être reconverti en brouillon lors de la "
-"transition de l'état <b>{0}</b> à l'état <b>{1}</b>"
+msgstr "Un document validé ne peut pas être reconverti en brouillon lors de la transition de l'état <b>{0}</b> à l'état <b>{1}</b>"
 
 #: frappe/public/js/frappe/form/save.js:14
 msgctxt "Freeze message while submitting a document"
@@ -36088,12 +36077,12 @@ msgstr ""
 #: frappe/workflow/doctype/workflow/workflow.js:142
 #, python-brace-format
 msgid "The <strong>Doc Status</strong> for all states has been reset to <strong>0</strong> because <strong>{0}</strong> is not submittable"
-msgstr "Le <strong>Statut du document</strong> de tous les états a été réinitialisé à <strong>0</strong> car <strong>{0}</strong> n'est pas soumissible"
+msgstr "Le <strong>Statut du document</strong> de tous les états a été réinitialisé à <strong>0</strong> car <strong>{0}</strong> n'est pas validable"
 
 #: frappe/public/js/workflow_builder/store.js:167
 #, python-brace-format
 msgid "The <strong>Doc Status</strong> for all states has been reset to <strong>Draft</strong> because <strong>{0}</strong> is not submittable"
-msgstr "Le <strong>Statut du document</strong> de tous les états a été réinitialisé à <strong>Brouillon</strong> car <strong>{0}</strong> n'est pas soumissible"
+msgstr "Le <strong>Statut du document</strong> de tous les états a été réinitialisé à <strong>Brouillon</strong> car <strong>{0}</strong> n'est pas validable"
 
 #: frappe/templates/emails/administrator_logged_in.html:6
 msgid "The Administrator account may be compromised. Change the Administrator password immediately."
@@ -41318,7 +41307,7 @@ msgstr "État du Workflow"
 #: frappe/workflow/doctype/workflow/workflow.py:106
 #, python-brace-format
 msgid "Workflow State '{0}' has Document Status {1}, but DocType '{2}' is not submittable. Only Document Status 0 (Draft) is allowed for non-submittable DocTypes."
-msgstr "L'État du Workflow '{0}' a le Statut du document {1}, mais le Doctype '{2}' n'est pas soumissible. Seul le Statut du document 0 (Brouillon) est autorisé pour les DocTypes non soumissibles."
+msgstr "L'État du Workflow '{0}' a le Statut du document {1}, mais le Doctype '{2}' n'est pas validable. Seul le Statut du document 0 (Brouillon) est autorisé pour les DocTypes non validables."
 
 #. Label of the workflow_state_field (Data) field in DocType 'Workflow'
 #: frappe/workflow/doctype/workflow/workflow.json:104
@@ -43465,7 +43454,7 @@ msgstr "valider"
 
 #: frappe/desk/form/activity.py:531
 msgid "submitted this document"
-msgstr "a soumis ce document"
+msgstr "a validé ce document"
 
 #: frappe/public/js/frappe/ui/sidebar/sidebar_manager.js:104
 msgid "the app"
@@ -43814,7 +43803,7 @@ msgstr "Masque de numérotation de {0}"
 #: frappe/model/document.py:2839
 #, python-brace-format
 msgid "{0} Not allowed to change {1} after submission from {2} to {3}"
-msgstr "{0} n'est pas autorisé à modifier {1} après soumission de {2} à {3}"
+msgstr "{0} n'est pas autorisé à modifier {1} après validation de {2} à {3}"
 
 #: frappe/public/js/frappe/ui/permission_dialog.js:160
 #, python-brace-format
@@ -44964,7 +44953,7 @@ msgstr "{0} utilise encore wkhtmltopdf."
 #: frappe/public/js/frappe/form/footer/version_timeline_content_builder.js:51
 #, python-brace-format
 msgid "{0} submitted this document"
-msgstr "{0} a soumis ce document"
+msgstr "{0} a validé ce document"
 
 #: frappe/public/js/frappe/form/footer/version_timeline_content_builder.js:42
 #, python-brace-format
@@ -45502,7 +45491,7 @@ msgstr "Clé d'accès secrète"
 #. Label of a Check field in DocType 'Web Form'
 #: frappe/website/doctype/web_form/web_form.json:123
 msgid "Allow Editing After Submit"
-msgstr "Autoriser la modification après soumission"
+msgstr "Autoriser la modification après validation"
 
 #. Label of a Check field in DocType 'Web Form'
 #: frappe/website/doctype/web_form/web_form.json:130
@@ -45532,7 +45521,7 @@ msgstr "Compartiment {0} introuvable."
 #: frappe/public/js/frappe/form/templates/set_sharing.html:6
 #: frappe/public/js/frappe/form/templates/set_sharing.html:52
 msgid "Can Submit"
-msgstr "Peut soumettre"
+msgstr "Peut valider"
 
 #: frappe/desk/doctype/workspace/workspace.py:459
 msgid "Cannot delete public workspace without Workspace Manager role"
@@ -46653,9 +46642,7 @@ msgstr "Dans le filtre de liste"
 
 #: frappe/core/doctype/submission_queue/submission_queue.py:186
 msgid "Queued for Submission. You can track the progress over {0}."
-msgstr ""
-"Mis en file d'attente pour soumission. Vous pouvez suivre la progression via"
-" {0}."
+msgstr "Mis en file d'attente pour validation. Vous pouvez suivre la progression via {0}."
 
 #. Content of the 'html_7' (HTML) field in DocType 'Notification'
 #: frappe/email/doctype/notification/notification.json
@@ -46682,10 +46669,7 @@ msgid ""
 "Certain documents, like an Invoice, should not be changed once final. The "
 "final state for such documents is called Submitted. You can restrict which "
 "roles can Submit."
-msgstr ""
-"Certains documents, comme une facture, ne doivent pas être modifiés une fois"
-" finalisés. L'état final de ces documents est appelé Soumis. Vous pouvez "
-"restreindre les rôles autorisés à soumettre."
+msgstr "Certains documents, comme une facture, ne doivent pas être modifiés une fois finalisés. L'état final de ces documents est appelé Validé. Vous pouvez restreindre les rôles autorisés à valider."
 
 #: frappe/core/doctype/user_type/user_type.py:104
 msgid "Custom Document Types Limit Exceeded"
@@ -46745,7 +46729,7 @@ msgstr ""
 
 #: frappe/core/page/permission_manager/permission_manager_help.html:14
 msgid "Meaning of Submit, Cancel, Amend"
-msgstr "Signification de Soumettre, Annuler, Modifier"
+msgstr "Signification de Valider, Annuler, Modifier"
 
 #. Option for the 'Type' (Select) field in DocType 'Notification Log'
 #: frappe/desk/doctype/notification_log/notification_log.json
@@ -46863,9 +46847,7 @@ msgstr ""
 msgid ""
 "You can change Submitted documents by cancelling them and then, amending "
 "them."
-msgstr ""
-"Vous pouvez modifier les documents soumis en les annulant, puis en les "
-"modifiant."
+msgstr "Vous pouvez modifier les documents validés en les annulant, puis en les modifiant."
 
 #: frappe/utils/synchronization.py:48
 msgid "You can manually remove the lock if you think it's safe: {}"
@@ -48457,7 +48439,7 @@ msgstr "Route invalide"
 
 #: frappe/core/doctype/system_settings/system_settings.py:247
 msgid "Invalid Submission Queue Timeout"
-msgstr "Délai d'attente de la file de soumission invalide"
+msgstr "Délai d'attente de la file de validation invalide"
 
 #: frappe/desk/form/grid_import.py:52
 msgid "Invalid template data"
@@ -49548,13 +49530,13 @@ msgstr "Studio n'est pas encore compilé. Exécutez {0} puis rechargez la page."
 #. Form'
 #: frappe/website/doctype/web_form/web_form.json:437
 msgid "Submission"
-msgstr "Soumission"
+msgstr "Validation"
 
 #. Label of the submission_queue_timeout (Int) field in DocType 'System
 #. Settings'
 #: frappe/core/doctype/system_settings/system_settings.json:252
 msgid "Submission Queue Timeout"
-msgstr "Délai d'attente de la file de soumission"
+msgstr "Délai d'attente de la file de validation"
 
 #: ui/src/components/EmailAccounts/AccountFields.vue:9
 msgid "Support"
