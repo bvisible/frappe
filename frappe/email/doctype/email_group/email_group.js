@@ -67,8 +67,12 @@ frappe.ui.form.on("Email Group", {
 			frm.add_custom_button(
 				__("New Newsletter"),
 				function () {
-					frappe.route_options = { email_group: frm.doc.name };
-					frappe.new_doc("Newsletter");
+					//// Neoffice — the list goes into a row of the audience. Upstream (Frappe 15) gave it as a route option: its
+					//// name took the place of the whole table, and the button did nothing (« push is not a function »).
+					frappe.new_doc("Newsletter", null, (newsletter) => {
+						frappe.model.clear_table(newsletter, "email_group");
+						frappe.model.add_child(newsletter, "email_group").email_group = frm.doc.name;
+					});
 				},
 				__("Action")
 			);
