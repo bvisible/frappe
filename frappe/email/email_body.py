@@ -450,6 +450,9 @@ def get_formatted_html(
 		rendered_email = message
 	else:
 		# //// added block
+		# //// Neoffice — a mail may have no text at all (a document sent as it is): upstream renders it, and the search for the
+		# //// signature below raised a TypeError on it, which refused the document that sent it.
+		message = message or ""
 		signature = None
 		if "<!-- signature-included -->" not in message:
 			signature = get_signature(email_account)
