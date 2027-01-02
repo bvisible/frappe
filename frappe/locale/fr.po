@@ -4414,7 +4414,7 @@ msgstr ""
 #: frappe/automation/doctype/automation_flow/automation_flow.py:134
 #, python-brace-format
 msgid "Automation User {0} is disabled or missing"
-msgstr ""
+msgstr "L'utilisateur d'automatisation {0} est désactivé ou manquant"
 
 #: frappe/automation_engine/events.py:251
 msgid "Automation event payload is too large"
@@ -51783,3 +51783,232 @@ msgstr "{0} : une grille d'icônes que vous pouvez réarranger, ce que vous uti
 #, python-brace-format
 msgid "{0}: your modules sit in a dock, and each one has its own sidebar."
 msgstr "{0} : vos modules se trouvent dans un dock, et chacun a sa propre barre latérale."
+
+#: ui/src/components/FlowSettings/specs.ts:308
+msgid "Additional instructions"
+msgstr "Instructions supplémentaires"
+
+#: frappe/flow/lib/agent.py:111
+#, python-brace-format
+msgid "Agent {0} is public, so its chat_access can only be Guests."
+msgstr "L'agent {0} est public : son accès au chat ne peut être que « Invités »."
+
+#: frappe/desk/doctype/kanban_board/kanban_board.json:201
+msgid "Board preview"
+msgstr "Aperçu du tableau"
+
+#: frappe/flow/doctype/flow_agent/flow_agent.json:203
+msgid "Chat Access"
+msgstr "Accès au chat"
+
+#: frappe/flow/doctype/flow_session/flow_session.json:101
+msgid "Chat Token"
+msgstr "Jeton de chat"
+
+#: frappe/flow/doctype/flow_agent/flow_agent.json:204
+msgid "Flow Users"
+msgstr "Utilisateurs de Flow"
+
+#: frappe/flow/doctype/flow_agent/flow_agent.json:204
+msgid "Guests"
+msgstr "Invités"
+
+#: frappe/flow/doctype/flow_session/flow_session.json:97
+msgid "Hash of the key that opens a chat started through the guest API."
+msgstr "Empreinte de la clé qui ouvre un chat démarré par l'API invité."
+
+#: ui/src/components/ActivityTimeline/EmailContent.vue:21
+msgid "Hide quoted text"
+msgstr "Masquer le texte cité"
+
+#: frappe/flow/doctype/flow_settings/flow_settings.json:49
+msgid "How many messages one address may send through the guest API in an hour. Leave empty to use the default of 30."
+msgstr "Nombre de messages qu'une adresse peut envoyer par l'API invité en une heure. Laisser vide pour utiliser la valeur par défaut de 30."
+
+#: frappe/flow/lib/agent.py:112
+msgid "Invalid Chat Access"
+msgstr "Accès au chat invalide"
+
+#: frappe/studio/doctype/studio_app/studio_app.json:56
+msgid "Let other Frappe apps show this app inside their own pages. Takes effect the next time the app is built"
+msgstr "Permettre aux autres applications Frappe d'afficher cette application dans leurs propres pages. Prend effet à la prochaine construction de l'application."
+
+#: ui/src/components/FlowSettings/specs.ts:852
+msgid "Messages one address may send through the guest API in an hour. Leave empty to use the default of 30."
+msgstr "Nombre de messages qu'une adresse peut envoyer par l'API invité en une heure. Laisser vide pour utiliser la valeur par défaut de 30."
+
+#: frappe/studio/doctype/studio_app/studio_app.json:59
+msgid "Publish as Island"
+msgstr "Publier comme Island"
+
+#: ui/src/appUpdate.ts:80
+msgid "Reload to get the latest version."
+msgstr "Recharger pour obtenir la dernière version."
+
+#: ui/src/components/ActivityTimeline/EmailContent.vue:21
+msgid "Show quoted text"
+msgstr "Afficher le texte cité"
+
+#: frappe/core/doctype/doctype/doctype.json:650
+msgid "Submits and cancels documents in a background job, and notifies the user when the job is done"
+msgstr "Soumet et annule les documents dans une tâche de fond, et prévient l'utilisateur quand la tâche est terminée"
+
+#: ui/src/appUpdate.ts:78
+msgid "The app has been updated"
+msgstr "L'application a été mise à jour"
+
+#: frappe/studio/api.py:55
+msgid "This app is not published as an island."
+msgstr "Cette application n'est pas publiée comme Island."
+
+#: frappe/flow/doctype/flow_agent/flow_agent.json:200
+msgid "Who can chat with this agent. Website Users means anyone signed in, or only those with one of the Roles if set; Guests means anyone, and tools run as Guest. Both use the guest API, where tools run without asking for approval."
+msgstr "Qui peut discuter avec cet agent. Utilisateurs du site : toute personne connectée, ou seulement celles ayant l'un des rôles s'il est défini ; Invités : n'importe qui, et les outils s'exécutent en tant qu'Invité. Les deux passent par l'API invité, où les outils s'exécutent sans demander d'approbation."
+
+#: frappe/core/doctype/system_settings/system_settings.js:110
+msgid "Add this URL as a remote MCP server in your AI client:"
+msgstr "Ajoutez cette URL comme serveur MCP distant dans votre client d'IA :"
+
+#: frappe/desk/listview.py:112
+#, python-brace-format
+msgid "Cannot sort groups by {0}"
+msgstr "Impossible de trier les groupes par {0}"
+
+#: frappe/flow/daemon/client.py:59
+msgid "Flow is turned off."
+msgstr "Flow est désactivé."
+
+#: frappe/flow/lib/resolver.py:57
+#, python-brace-format
+msgid "Import path {0} is not a function marked with @tool."
+msgstr "Le chemin d'import {0} n'est pas une fonction marquée @tool."
+
+#: frappe/utils/pdf.py:264
+msgid "Invalid Site Config"
+msgstr "Configuration du site invalide"
+
+#: frappe/flow/lib/agent.py:253
+msgid "Invalid Tool"
+msgstr "Outil invalide"
+
+#: frappe/desk/listview.py:139
+#, python-brace-format
+msgid "Invalid aggregate {0}"
+msgstr "Agrégat invalide {0}"
+
+#: frappe/modules/export_file.py:176
+#, python-brace-format
+msgid "Invalid module name for export: {0}"
+msgstr "Nom de module invalide pour l'export : {0}"
+
+#: frappe/modules/export_file.py:155
+#, python-brace-format
+msgid "Invalid name for export: {0}"
+msgstr "Nom invalide pour l'export : {0}"
+
+#: frappe/modules/export_file.py:191
+#, python-brace-format
+msgid "Invalid package name: {0}"
+msgstr "Nom de paquet invalide : {0}"
+
+#: frappe/core/doctype/package_release/package_release.py:134
+#, python-brace-format
+msgid "Invalid release name: {0}"
+msgstr "Nom de publication invalide : {0}"
+
+#: .github/helper/roulette.py:81
+#, python-brace-format
+msgid "List {0} under <code>flow_on_complete</code> in your app's hooks.py."
+msgstr "Listez {0} sous <code>flow_on_complete</code> dans le fichier hooks.py de votre application."
+
+#: ui/src/components/Phone/CountrySheet.vue:41
+msgid "No country found"
+msgstr "Aucun pays trouvé"
+
+#: frappe/automation_engine/actions/base.py:294
+msgid "Only a System Manager can add this step"
+msgstr "Seul un administrateur système peut ajouter cette étape"
+
+#: frappe/automation_engine/actions/core.py:531
+msgid "Only a System Manager's flow can run a written script"
+msgstr "Seul un flux d'administrateur système peut exécuter un script écrit"
+
+#: frappe/automation_engine/actions/core.py:574
+msgid "Only a System Manager's flow can run this script step"
+msgstr "Seul un flux d'administrateur système peut exécuter cette étape de script"
+
+#: frappe/flow/doctype/flow_tool/flow_tool.py:146
+msgid "Only an app can add an Imported tool, through its <code>flow_tools</code> hook."
+msgstr "Seule une application peut ajouter un outil importé, par son crochet <code>flow_tools</code>."
+
+#: frappe/core/doctype/package/package.py:43
+msgid "Package name cannot start with a hyphen"
+msgstr "Le nom du paquet ne peut pas commencer par un tiret"
+
+#: frappe/automation_engine/actions/base.py:297
+msgid "Pick a target whose Document Type is known"
+msgstr "Choisissez une cible dont le type de document est connu"
+
+#: frappe/automation/doctype/automation_action/automation_action.py:50
+msgid "Save the Automation Flow to change its steps"
+msgstr "Enregistrez l'Automation Flow pour modifier ses étapes"
+
+#: ui/src/components/Fields/useDynamicLinkType.ts:37
+msgid "Set the type first"
+msgstr "Définissez d'abord le type"
+
+#: flow/harness/src/flow_harness/cli/main.py:264
+#, python-brace-format
+msgid "Set {0} first"
+msgstr "Définissez d'abord {0}"
+
+#: frappe/patches/v17_0/hash_user_api_secrets.py:58
+msgid "Some API secrets could not be migrated"
+msgstr "Certains secrets d'API n'ont pas pu être migrés"
+
+#: frappe/flow/doctype/flow_tool/flow_tool.py:137
+msgid "Type must be Imported or Script."
+msgstr "Le type doit être « Imported » ou « Script »."
+
+#: frappe/flow/lib/session.py:302
+msgid "Unknown Function"
+msgstr "Fonction inconnue"
+
+#: frappe/automation_engine/actions/core.py:57
+#, python-brace-format
+msgid "You cannot change the field {0}"
+msgstr "Vous ne pouvez pas modifier le champ {0}"
+
+#: frappe/automation/doctype/automation_flow/automation_flow.py:192
+#, python-brace-format
+msgid "You cannot use the field {0}"
+msgstr "Vous ne pouvez pas utiliser le champ {0}"
+
+#: frappe/automation_engine/actions/core.py:142
+#, python-brace-format
+msgid "You do not have create permission on {0}"
+msgstr "Vous n'avez pas la permission de création sur {0}"
+
+#: frappe/automation_engine/actions/core.py:533
+msgid "You do not have read permission on Server Script"
+msgstr "Vous n'avez pas la permission de lecture sur le script serveur"
+
+#: frappe/app.py:409
+#, python-brace-format
+msgid "You do not have {0} permission on {1}"
+msgstr "Vous n'avez pas la permission {0} sur {1}"
+
+#: frappe/studio/build.py:501
+#, python-brace-format
+msgid "{0} cannot be part of an app build."
+msgstr "{0} ne peut pas faire partie d'une construction d'application."
+
+#: frappe/utils/pdf.py:263
+#, python-brace-format
+msgid "{0} in site config must be a list of hosts"
+msgstr "{0} dans la configuration du site doit être une liste d'hôtes"
+
+#: frappe/patches/v17_0/hash_user_api_secrets.py:60
+#, python-brace-format
+msgid "Integrations cannot authenticate with the API secrets of these users: {0}. Generate new API secrets for them and update the affected integrations."
+msgstr "Les intégrations ne peuvent pas s'authentifier avec les secrets d'API de ces utilisateurs : {0}. Générez de nouveaux secrets d'API pour eux et mettez à jour les intégrations concernées."

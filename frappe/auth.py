@@ -13,6 +13,7 @@ import frappe.utils.user
 from frappe import _
 from frappe.apps import get_default_app, get_default_path
 from frappe.core.doctype.activity_log.activity_log import add_authentication_log
+from frappe.monitor import add_data_to_monitor
 from frappe.sessions import Session, clear_sessions, delete_session, get_expiry_in_seconds
 from frappe.translate import get_language
 from frappe.twofactor import (
@@ -24,7 +25,7 @@ from frappe.twofactor import (
 from frappe.utils import cint, date_diff, datetime, get_datetime, today
 from frappe.utils.data import get_url_to_workspace  # //// Neoffice — see home_of_a_desk_account
 from frappe.utils.ip_network import get_client_ip
-from frappe.utils.password import check_password, get_decrypted_password
+from frappe.utils.password import check_api_secret, check_password, get_decrypted_password
 from frappe.website.utils import get_home_page, get_role_home_page, get_role_home_page_via_hooks
 
 SAFE_HTTP_METHODS = frozenset(("GET", "HEAD", "OPTIONS", "QUERY"))
@@ -250,6 +251,9 @@ class LoginManager:
 
 		if frappe.local.form_dict.get("cmd") == "login" or frappe.local.request.path == "/api/method/login":
 			if self.login() is False:
+				frappe.set_user("Guest")  # nosemgrep: frappe-setuser
+				# set_user empties form_dict, and app.py finds the login handler by `cmd`
+				frappe.local.form_dict.cmd = "login"
 				return
 			self.resume = False
 		else:
@@ -376,6 +380,8 @@ class LoginManager:
 	def make_session(
 		self, resume: bool = False, session_end: str | None = None, audit_user: str | None = None
 	):
+		user_before_login = frappe.session.user
+
 		# start session
 		frappe.local.session_obj = Session(
 			user=self.user,
@@ -389,6 +395,8 @@ class LoginManager:
 		# reset user if changed to Guest
 		self.user = frappe.local.session_obj.user
 		frappe.local.session = frappe.local.session_obj.data
+		if user_before_login in ("", "Guest") and self.user != "Guest":
+			add_data_to_monitor(auth_method="login")
 		# //// Neoffice — upstream calls self.clear_active_sessions() here on EVERY request, a resumed one
 		# //// included; ours only when a session is created, under `if not resume` (9cec338a2c 2026-03-21
 		# //// "fix: mobile app sessions coexist with browser sessions").
@@ -866,6 +874,10 @@ def validate_auth():
 	# //// Neoffice — who the Authorization header proved to be, set by the two validators below (#310)
 	frappe.local.neoffice_header_user = None
 
+	if user_before_auth not in ("", "Guest"):
+		resumed = frappe.local.login_manager.resume
+		add_data_to_monitor(auth_method="session" if resumed else "login")
+
 	if len(authorization_header) == 2:
 		validate_oauth(authorization_header)
 		validate_auth_via_api_keys(authorization_header)
@@ -932,6 +944,8 @@ def validate_oauth(authorization_header):
 		)
 		if valid:
 			frappe.set_user(frappe.db.get_value("OAuth Bearer Token", token, "user"))
+			client = frappe.db.get_value("OAuth Bearer Token", token, "client")
+			add_data_to_monitor(auth_method="oauth", oauth_client=client)
 			frappe.local.form_dict = form_dict
 			frappe.local.neoffice_header_user = frappe.session.user  # //// Neoffice — see validate_auth
 	# //// Neoffice — upstream catches AttributeError only; widened like LoginManager.__init__ (009d71425d
@@ -983,14 +997,19 @@ def validate_api_key_secret(api_key, api_secret, frappe_authorization_source=Non
 	if not docname:
 		raise frappe.AuthenticationError
 	form_dict = frappe.local.form_dict
-	doc_secret = get_decrypted_password(doctype, docname, fieldname="api_secret", raise_exception=False)
-	if doc_secret and api_secret == doc_secret:
+	if doctype == "User":
+		is_valid_secret = check_api_secret(docname, api_secret)
+	else:
+		doc_secret = get_decrypted_password(doctype, docname, fieldname="api_secret", raise_exception=False)
+		is_valid_secret = doc_secret and api_secret == doc_secret
+	if is_valid_secret:
 		if doctype == "User":
 			user = frappe.db.get_value(doctype="User", filters={"api_key": api_key}, fieldname=["name"])
 		else:
 			user = frappe.db.get_value(doctype, docname, "user")
 		if frappe.local.login_manager.user in ("", "Guest"):
 			frappe.set_user(user)
+			add_data_to_monitor(auth_method="api_key", api_key_suffix=api_key[-4:])
 		frappe.local.neoffice_header_user = user  # //// Neoffice — see validate_auth
 		frappe.local.form_dict = form_dict
 	else:
@@ -999,7 +1018,10 @@ def validate_api_key_secret(api_key, api_secret, frappe_authorization_source=Non
 
 def validate_auth_via_hooks():
 	for auth_hook in frappe.get_hooks("auth_hooks", []):
+		user_before_hook = frappe.session.user
 		frappe.get_attr(auth_hook)()
+		if frappe.session.user != user_before_hook:
+			add_data_to_monitor(auth_method="hook", auth_hook=auth_hook)
 
 
 def check_request_ip():

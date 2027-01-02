@@ -250,7 +250,10 @@ def get_filtered_attachments(dt: str, dn: str | int, filters: str):
 def get_versions(doc: "Document") -> list[dict]:
 	if not doc.meta.track_changes:
 		return []
-	# //// Neoffice — kept to be filtered for the reader below (neoffice-maintenance#2296), no longer returned whole
+
+	from frappe.core.doctype.version.version import STANDARD_VERSIONED_FIELDS
+	from frappe.desk.form.activity import readable_permlevels
+
 	versions = frappe.get_all(
 		"Version",
 		filters=dict(ref_doctype=doc.doctype, docname=str(doc.name)),
@@ -259,31 +262,80 @@ def get_versions(doc: "Document") -> list[dict]:
 		order_by="creation desc",
 	)
 
-	# //// Neoffice — the history of a form shows only the fields the reader may read: upstream version-15 gave the
-	# //// old and the new value of every field to anyone who opens the form (neoffice-maintenance#2296; see
-	# //// readable_version_json in core/doctype/version/version.py). Upstream develop does the same since
-	# //// eb3c578130 and 82e99a101e: at the v16 merge take its get_versions and drop these lines.
-	from frappe.core.doctype.version.version import filter_version_json, readable_version_fields
-
-	readable = readable_version_fields(doc.doctype)
-	# //// Neoffice — upstream (and this fork until 21.11) returned here when nothing is hidden; the history now goes on to the
-	# //// document's own filter below in both cases (neoffice-maintenance#3205)
-	if readable is not None:
-		readable_versions = []
-		for version in versions:
-			data = filter_version_json(version.data, readable)
-			if data is not None:
-				version.data = data
-				readable_versions.append(version)
-		versions = readable_versions
 	# //// Neoffice — a document may keep from its history what its reader may not read of its ROWS: a method
 	# //// `readable_versions(versions)` of its controller (neoffice-maintenance#3205: the booking settings hold a line per
-	# //// company, and an account bound to one company reads only its own, the history included). No such method: the
-	# //// history as above. Upstream has no equivalent: keep these lines at the v16 merge.
+	# //// company, and an account bound to one company reads only its own, the history included). It is asked before
+	# //// upstream's filter of the fields, on the whole rows. No such method: the history as upstream gives it.
+	# //// Upstream has no equivalent: keep these lines at every merge.
 	narrow = getattr(doc, "readable_versions", None)
 	if callable(narrow):
 		versions = narrow(versions)
-	return versions
+
+	if frappe.session.user == "Administrator":
+		return versions
+
+	# child tables are governed by the parent's permission rows, so one set covers both
+	permitted = readable_permlevels(doc.meta)
+	if permitted is None:
+		return versions
+
+	allowed_parent_fields = {df.fieldname for df in doc.meta.fields if df.permlevel in permitted}
+	allowed_parent_fields.update(STANDARD_VERSIONED_FIELDS)
+	allowed_child_fields = {}
+	for table_field in doc.meta.get_table_fields():
+		# The table field's own permlevel gates the whole table, same as apply_fieldlevel_read_permissions
+		if table_field.fieldname not in allowed_parent_fields:
+			continue
+		allowed_child_fields[table_field.fieldname] = {
+			df.fieldname
+			for df in (frappe.get_meta(table_field.options).fields or [])
+			if df.permlevel in permitted
+		}
+
+	def filter_changed(logs):
+		return [log for log in logs or [] if log and log[0] in allowed_parent_fields]
+
+	def filter_row_changed(logs):
+		out = []
+		for log in logs or []:
+			if len(log) < 4:
+				continue
+			allowed = allowed_child_fields.get(log[0])
+			if allowed is None:
+				continue
+			nested = [entry for entry in (log[3] or []) if entry and entry[0] in allowed]
+			if nested:
+				out.append([log[0], log[1], log[2], nested])
+		return out
+
+	def filter_rows(logs):
+		out = []
+		for log in logs or []:
+			if len(log) < 2:
+				continue
+			allowed = allowed_child_fields.get(log[0])
+			if allowed is None or not isinstance(log[1], dict):
+				continue
+			out.append([log[0], {k: v for k, v in log[1].items() if k in allowed}])
+		return out
+
+	readable_versions = []
+	for version in versions:
+		try:
+			data = frappe.parse_json(version.data or "{}")
+		except ValueError:
+			continue
+		if not isinstance(data, dict):
+			continue
+
+		data["changed"] = filter_changed(data.get("changed"))
+		data["added"] = filter_rows(data.get("added"))
+		data["removed"] = filter_rows(data.get("removed"))
+		data["row_changed"] = filter_row_changed(data.get("row_changed"))
+		version.data = json.dumps(data)
+		readable_versions.append(version)
+
+	return readable_versions
 
 
 @frappe.whitelist()
@@ -352,7 +404,7 @@ def get_communication_data(
 			C.sender, C.sender_full_name, C.cc, C.bcc,
 			C.creation AS creation, C.subject, C.delivery_status,
 			C._liked_by, C.reference_doctype, C.reference_name,
-			C.read_by_recipient, C.recipients
+			C.read_by_recipient, C.recipients, C.sent_or_received
 		"""
 
 	conditions = ""

@@ -637,7 +637,8 @@ def search(text: str, start: int = 0, limit: int = 20, doctype: str = ""):
 	results = []
 	sorted_results = []
 
-	allowed_doctypes = set(get_doctypes_for_global_search()) & set(frappe.get_user().get_can_read())
+	can_read = set(frappe.get_user().get_can_read())
+	allowed_doctypes = [d for d in get_doctypes_for_global_search() if d in can_read]
 	if not allowed_doctypes or (doctype and doctype not in allowed_doctypes):
 		return []
 
@@ -689,8 +690,8 @@ def search(text: str, start: int = 0, limit: int = 20, doctype: str = ""):
 
 		results.extend(result)
 
-	# //// Neoffice ▼▼▼ — upstream sorts the fulltext hits by walking allowed_doctypes and appending
-	# //// every row of each doctype in turn (a plain 12-line loop). Three of our commits replaced
+	# //// Neoffice ▼▼▼ — upstream sorts the fulltext hits by the order of the doctypes in Global Search
+	# //// Settings, then by rank (sort_search_results), without a quota. Three of our commits replaced
 	# //// it, all for the Awesome Bar V2:
 	# ////   • b6f135ea30 (2026-04-02 "improve Awesome Bar with direct document navigation and
 	# ////     smarter results"): a `name LIKE` fallback when fulltext returns nothing, so a typed
@@ -738,10 +739,12 @@ def search(text: str, start: int = 0, limit: int = 20, doctype: str = ""):
 	# //// Neoffice — removed the inline ENTITY_PRIORITY list that used to sit here (3f8553f719
 	# //// "fix(search): a customer is found by its name..."): promoted to the module constant
 	# //// above so search() can also draw its own entity pool from it — see the block marker there.
+	# //// Neoffice — the doctypes that are no entity follow the order of Global Search Settings, as upstream orders
+	# //// them all since 16.69 (sort_search_results below, which this function does not call); until then: by name.
 	def doctype_sort_key(dt):
 		if dt in ENTITY_PRIORITY:
 			return (0, ENTITY_PRIORITY.index(dt))
-		return (1, dt)
+		return (1, allowed_doctypes.index(dt))
 
 	ordered_doctypes = sorted(grouped.keys(), key=doctype_sort_key)
 
@@ -766,11 +769,17 @@ def search(text: str, start: int = 0, limit: int = 20, doctype: str = ""):
 					r.title = doc.get(meta.title_field)
 				if frappe.has_permission(r.doctype, doc=doc):
 					sorted_results.append(r)
-					kept += 1
+					kept += 1  # //// Neoffice — our quota, see above
 			except Exception:
 				frappe.clear_messages()
 
 	return sorted_results
+
+
+def sort_search_results(results: list, doctypes: list[str]) -> list:
+	"""Order hits by the DocType priority from Global Search Settings, then by relevance."""
+	priority = {doctype: idx for idx, doctype in enumerate(doctypes)}
+	return sorted(results, key=lambda r: (priority[r.doctype], -r.rank))
 
 
 WEB_SEARCH_MAX_SEGMENTS = 5

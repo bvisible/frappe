@@ -9,15 +9,17 @@ other sites. So an engine loads:
 - the site itself, at its own name or at one of its other domains (`domains` in site_config), on port 80, 443 or
   the port of its address;
 - a public server, at an address checked when the connection is made (frappe/utils/public_request.py);
+- a host upstream's `pdf_allowed_hosts` names (16.69), on any port, as upstream reads it. A public server needs no such
+  setting here;
 
 and nothing else. A loopback, private, link-local or metadata address, or one of the server's own interfaces, is
 refused at once: it never holds the render.
 
-wkhtmltopdf has no hook on the requests it makes, and Chrome's interception (pdf_generator/page.py) serves the site's
-files from disk and lets every other request go on, a frame's ones when the page closes. So each engine is given a
-SOCKS5 proxy that lives in the worker for one render: wkhtmltopdf by its `proxy` option (`guarded_proxy`, pdf.py),
-Chrome by the proxy of the render's browser context (`start_guard`, pdf_generator/browser.py). Every connection goes
-through the proxy, after a redirect too; the proxy checks the name and connects to the address it checked.
+wkhtmltopdf has no hook on the requests it makes. So it is given a SOCKS5 proxy that lives in the worker for one render,
+by its `proxy` option (`guarded_proxy`, pdf.py). Every connection goes through the proxy, after a redirect too; the
+proxy checks the name and connects to the address it checked. Chrome had the same proxy until 16.69: upstream now gives
+it no network at all, and answers each of its requests itself (pdf_generator/page.py: the site's files from disk, a
+public server through the guarded session, whose address check is ours).
 
 Both engines skip an image or a style sheet they may not load and go on. A frame wkhtmltopdf may not load fails the
 render, as an unreachable frame always did, and `throw_if_refused` then names the address to the person.
@@ -57,8 +59,20 @@ def other_domains() -> frozenset:
 	return frozenset(host.lower().rstrip(".") for host in _pdf_bypass_proxy_hosts())
 
 
+def named_hosts() -> frozenset:
+	"""The hosts upstream's setting lets a print load from (`pdf_allowed_hosts`, checked by _pdf_bypass_proxy_hosts)."""
+	from frappe.utils.pdf import _hostname
+
+	hosts = (_hostname(host) for host in frappe.conf.pdf_allowed_hosts or [])
+	return frozenset(host.lower().rstrip(".") for host in hosts if host)
+
+
 def allowed_addresses(
-	host: str, port: int, site: tuple[str, frozenset], domains: frozenset = frozenset()
+	host: str,
+	port: int,
+	site: tuple[str, frozenset],
+	domains: frozenset = frozenset(),
+	named: frozenset = frozenset(),
 ) -> list[str]:
 	"""The addresses an engine may connect to for (host, port), or an empty list. `site` is own_site()."""
 	name = (host or "").lower().rstrip(".")
@@ -69,7 +83,7 @@ def allowed_addresses(
 	except (OSError, UnicodeError):
 		return []
 	addresses = list(dict.fromkeys(item[4][0] for item in found))
-	if (name == site[0] or name in domains) and port in site[1]:
+	if name in named or ((name == site[0] or name in domains) and port in site[1]):
 		return addresses
 	if addresses and all(is_public_address(address) for address in addresses):
 		return addresses
@@ -79,7 +93,7 @@ def allowed_addresses(
 def start_guard() -> "_Socks5Guard":
 	"""A SOCKS5 proxy for one render, started: it lets through allowed addresses only. Stop it with stop()."""
 	# read here, in the request's thread: the guard's threads have no site
-	guard = _Socks5Guard(own_site(), other_domains())
+	guard = _Socks5Guard(own_site(), other_domains(), named_hosts())
 	guard.start()
 	return guard
 
@@ -97,9 +111,10 @@ def guarded_proxy():
 class _Socks5Guard:
 	"""A SOCKS5 server on loopback for one render: CONNECT only, without authentication, to allowed addresses."""
 
-	def __init__(self, site, domains=frozenset()):
+	def __init__(self, site, domains=frozenset(), named=frozenset()):
 		self.site = site
 		self.domains = domains
+		self.named = named
 		self.refused = []
 		self._listener = socket.create_server(("127.0.0.1", 0))
 		self._listener.settimeout(0.2)
@@ -168,7 +183,7 @@ class _Socks5Guard:
 			port = struct.unpack("!H", _read(client, 2))[0]
 			if command != 1:
 				return _reply(client, _NOT_SUPPORTED)
-			addresses = allowed_addresses(host, port, self.site, self.domains)
+			addresses = allowed_addresses(host, port, self.site, self.domains, self.named)
 			if not addresses:
 				self.refused.append(f"{host}:{port}")
 				return _reply(client, _REFUSED)

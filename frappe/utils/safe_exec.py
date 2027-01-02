@@ -415,9 +415,9 @@ def validate_request_address(ip: str):
 	except ValueError:
 		raise BlockedRequest(f"Could not parse address: {ip}")
 
-	# //// Neoffice — neoffice-maintenance#3809: upstream accepts any globally routable address; ours also refuses the
-	# //// addresses of this server's own interfaces (they reach it past its firewall) and the IPv6 forms that carry an
-	# //// IPv4 address inside (frappe/utils/public_request.py).
+	# //// Neoffice — neoffice-maintenance#3809: upstream accepts any globally routable address, and since 16.69 reads the
+	# //// IPv4 address an IPv6 one carries; ours also refuses the addresses of this server's own interfaces (they reach
+	# //// it past its firewall) and every IPv6 form that carries an IPv4 address (frappe/utils/public_request.py).
 	from frappe.utils.public_request import is_public_address
 
 	if not is_public_address(ip):
@@ -519,6 +519,58 @@ def make_safe_request(method: str, url: str, **kwargs):
 	return frappe.integrations.utils.make_request(method, url, session=get_safe_request_session(), **kwargs)
 
 
+class SafeFrappeClient:
+	"""FrappeClient for scripts: requests use the guarded session, which is not reachable from the script."""
+
+	_allowed_methods = frozenset(
+		{
+			"get_list",
+			"get_doc",
+			"get_value",
+			"insert",
+			"insert_many",
+			"update",
+			"bulk_update",
+			"delete",
+			"submit",
+			"cancel",
+			"set_value",
+			"rename_doc",
+			"get_api",
+			"post_api",
+			"get_request",
+			"post_request",
+			"logout",
+		}
+	)
+
+	def __init__(
+		self,
+		url,
+		username=None,
+		password=None,
+		verify=True,
+		api_key=None,
+		api_secret=None,
+		frappe_authorization_source=None,
+	):
+		self._client = FrappeClient(
+			url,
+			verify=verify,
+			api_key=api_key,
+			api_secret=api_secret,
+			frappe_authorization_source=frappe_authorization_source,
+		)
+		self._client.session = get_safe_request_session()
+		if username and password:
+			self._client._login(username, password)
+
+	def __getattr__(self, name):
+		if name not in SafeFrappeClient._allowed_methods:
+			raise AttributeError(name)
+		return getattr(self._client, name)
+
+
 def make_safe_get_request(url: str, **kwargs):
 	return make_safe_request("GET", url, **kwargs)
 
@@ -537,20 +589,6 @@ def make_safe_patch_request(url: str, **kwargs):
 
 def make_safe_delete_request(url: str, **kwargs):
 	return make_safe_request("DELETE", url, **kwargs)
-
-
-# //// Neoffice ▼▼▼ neoffice-maintenance#3809: what a server script or a template calls reaches a public server
-# //// only (frappe/utils/public_request.py). Its requests go through upstream 16's guarded session (make_safe_*),
-# //// whose address check is ours (validate_request_address); upstream gives no guarded FrappeClient.
-class PublicOnlyFrappeClient(FrappeClient):
-	"""The FrappeClient a server script gets: it reaches public servers only."""
-
-	def __init__(self, *args, **kwargs):
-		kwargs["public_only"] = True
-		super().__init__(*args, **kwargs)
-
-
-# ▲▲▲
 
 
 def render_safe_globals():
@@ -740,7 +778,7 @@ def exec_safe_globals():
 	out.update(
 		NamespaceDict(
 			run_script=run_script,
-			FrappeClient=PublicOnlyFrappeClient,  # //// Neoffice — neoffice-maintenance#3809
+			FrappeClient=SafeFrappeClient,
 			get_visible_columns=get_visible_columns,
 		)
 	)

@@ -221,7 +221,7 @@ class TestPdfEnginesLoadTheSiteAndPublicServersOnly(FrappeTestCase):
 			self.assertFalse(public_request.is_public_address("::ffff:8.8.8.8"))
 
 	def test_chrome_loads_no_local_address(self):
-		"""Chrome sends what page.py does not serve from the site's files on to the proxy, which refuses at once."""
+		"""Chrome has no network of its own: page.py asks for it, and refuses a local address at once."""
 		from frappe.utils.pdf import get_chrome_pdf
 
 		html = _images(
@@ -236,13 +236,12 @@ class TestPdfEnginesLoadTheSiteAndPublicServersOnly(FrappeTestCase):
 		self.assertLess(time.monotonic() - started, SILENT_SECONDS * 3 / 4)
 
 	def test_chrome_still_loads_a_public_server(self):
-		"""Chrome sends the name to the proxy, which resolves and checks it (here, in this process)."""
+		"""page.py reads it for Chrome through the guarded session, which checks the address (here, in this process)."""
 		from frappe.utils.pdf import get_chrome_pdf
 
 		with (
 			self.answer({"public-server.test"}),
 			patch("frappe.utils.public_request.is_public_address", return_value=True),
-			patch("frappe.utils.pdf_network_guard.is_public_address", return_value=True),
 		):
 			get_chrome_pdf(None, _images(f"http://public-server.test:{self.port}/own"), {}, None, "chrome")
 

@@ -10,6 +10,7 @@ from frappe.model.document import Document
 from frappe.utils import cstr
 
 FIELDTYPES_TO_IGNORE = frozenset(fieldtype for fieldtype in no_value_fields if fieldtype not in table_fields)
+STANDARD_VERSIONED_FIELDS = ("name", "docstatus")
 
 
 class Version(Document):
@@ -221,7 +222,7 @@ def get_diff(old, new, for_child=False, compare_cancelled=False):
 
 	# name & docstatus
 	if not for_child:
-		for key in ("name", "docstatus"):
+		for key in STANDARD_VERSIONED_FIELDS:
 			old_value = getattr(old, key)
 			new_value = getattr(new, key)
 
@@ -236,7 +237,7 @@ def get_diff(old, new, for_child=False, compare_cancelled=False):
 
 
 def on_doctype_update():
-	frappe.db.add_index("Version", ["ref_doctype", "docname"])
+	frappe.db.add_index("Version", ["ref_doctype", "docname", "creation"])
 
 
 def _generate_html_diff(old_str: str, new_str: str) -> str | None:
@@ -276,11 +277,10 @@ def _as_string(value: str | None) -> str:
 # //// the permlevels they may read of the recorded doctype (desk's rule, `readable_permlevels`: a share counts as
 # //// level 0, rows follow the parent's permission rows, a table field gates its whole table), for every doctype;
 # //// who changed it, when and through which import stays. Nothing stored changes: Administrator still reads all.
-# //// Upstream develop filters `get_versions` the same way (eb3c578130, 82e99a101e): at the v16 merge take its
-# //// `get_versions` and drop our call there; keep the Version form and list filters below until upstream has them.
+# //// Upstream filters `get_versions` the same way since 16.69 and version-15's call there is gone; keep the Version
+# //// form and list filters below until upstream has them.
 import re
 
-VERSION_KEYS_OF_EVERY_DOCUMENT = ("name", "docstatus")
 # a list of Version selects the doctype each row records under this name, read and dropped by filter_version_rows
 _RECORDED_DOCTYPE_COLUMN = "neoffice_version_ref_doctype"
 _PLAIN_VERSION_COLUMN = re.compile(
@@ -303,14 +303,14 @@ def readable_version_fields(ref_doctype: str | None) -> tuple[set[str], dict[str
 		meta = None
 	if not meta:
 		# a deleted doctype, or a row whose doctype is unknown: none of its fields can be vouched for
-		return set(VERSION_KEYS_OF_EVERY_DOCUMENT), {}
+		return set(STANDARD_VERSIONED_FIELDS), {}
 
 	permitted = readable_permlevels(meta)
 	if permitted is None:
 		return None
 
 	parent_fields = {df.fieldname for df in meta.fields if df.permlevel in permitted}
-	parent_fields.update(VERSION_KEYS_OF_EVERY_DOCUMENT)
+	parent_fields.update(STANDARD_VERSIONED_FIELDS)
 	child_fields = {
 		table_field.fieldname: {
 			df.fieldname

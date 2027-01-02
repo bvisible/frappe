@@ -2,7 +2,8 @@
 # //// injection and the margin handling we carried on version-15 are upstream's now):
 # ////   515e83888c 2026-05-27 — open() resolves the DevTools URL through generator.ensure_devtools_url() (our shared
 # ////     systemd Chromium) and retries once; the footer's paperHeight gets 3 mm of slack.
-# ////   neoffice-maintenance#3827 — every render goes through our network guard (create_browser_context, close).
+# //// Our network guard of the Chrome renders (neoffice-maintenance#3827) went with 16.69: upstream gives the browser no
+# //// network of its own (page.get_browser_context_params), page.py answers every request itself.
 import re
 from typing import ClassVar
 
@@ -98,23 +99,10 @@ class Browser:
 		self.create_browser_context()
 
 	def create_browser_context(self):
-		# //// Neoffice — neoffice-maintenance#3827: this render's requests go through a proxy that lets the site
-		# //// and public servers through only (frappe/utils/pdf_network_guard.py): page.py reads the site's files from
-		# //// disk and the external ones through upstream's guarded session, but what Chromium loads by itself (a
-		# //// frame of another process, a socket) does not pass there. "<-loopback>" removes Chromium's implicit
-		# //// bypass of loopback addresses. The guard is stopped in close(). A bench that allows internal URLs in a
-		# //// print (allow_internal_print_urls, upstream's setting) gets no guard.
-		from frappe.utils.pdf_generator.page import allows_internal_print_urls
-		from frappe.utils.pdf_network_guard import start_guard
+		from frappe.utils.pdf_generator.page import get_browser_context_params
 
-		params = {"disposeOnDetach": True}
-		self.network_guard = None
-		if not allows_internal_print_urls():
-			self.network_guard = start_guard()
-			params |= {"proxyServer": self.network_guard.url, "proxyBypassList": "<-loopback>"}
 		# create browser context
-		# //// Neoffice — `params` carries the network guard (#3827).
-		result, error = self.session.send("Target.createBrowserContext", params)
+		result, error = self.session.send("Target.createBrowserContext", get_browser_context_params())
 		if error:
 			frappe.log_error(title="Error creating browser context:", message=f"{error}")
 		self.browser_context_id = result["browserContextId"]
@@ -586,10 +574,6 @@ class Browser:
 		self.footer_content = footer_content
 
 	def close(self):
-		# //// Neoffice — neoffice-maintenance#3827: stop the guard of this render's requests (create_browser_context)
-		guard, self.network_guard = getattr(self, "network_guard", None), None
-		if guard:
-			guard.stop()
 		self.session.disconnect()
 
 

@@ -97,6 +97,8 @@ def is_public_address(text: str) -> bool:
 		or address.is_multicast
 		or address.is_reserved
 		or address.is_unspecified
+		# fec0::/10, the private network of the first IPv6, which Python calls global
+		or (address.version == 6 and address.is_site_local)
 	):
 		return False
 	return address.is_global and not any(address in network for network in _NEVER_PUBLIC)

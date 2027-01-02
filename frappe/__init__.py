@@ -55,7 +55,7 @@ from .utils.jinja import (
 	render_template,
 )
 
-__version__ = "16.68.0"
+__version__ = "16.69.1"
 __title__ = "Frappe Framework"
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -492,6 +492,11 @@ def whitelist(allow_guest=False, xss_safe=False, methods=None, rate_limit=None):
 
 def is_whitelisted(method):
 	from frappe.utils import sanitize_html_payload
+
+	if (method.__module__ or "").startswith("frappe.flow."):
+		from frappe.flow.lib.model import throw_if_turned_off
+
+		throw_if_turned_off()
 
 	is_guest = session["user"] == "Guest"
 	if method not in whitelisted or (is_guest and method not in guest_methods):
@@ -967,7 +972,7 @@ def get_installed_apps(*, _ensure_on_bench: bool = False) -> list[str]:
 		return []
 
 	if not db:
-		connect()
+		connect(set_admin_as_user=False)
 
 	installed = orjson.loads(db.get_global("installed_apps") or "[]")
 

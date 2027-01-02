@@ -343,6 +343,47 @@ none of it was introduced by the merge. "TO REVIEW" rows are candidates to go ba
 | `frappe/core/page/dashboard_view/dashboard_view.json`, `frappe/core/page/permission_manager/permission_manager.json`, `frappe/desk/page/backups/backups.json`, `frappe/desk/page/setup_wizard/setup_wizard.json`, `frappe/printing/page/print/print.json`, `frappe/printing/page/print_format_builder/print_format_builder.json`, `frappe/printing/page/print_format_builder_beta/print_format_builder_beta.json` | Pages re-exported from a developer-mode site: `restrict_to_domain` set to `Core`, trailing spaces dropped, `creation`/`modified` moved. TO REVIEW: the domain restriction is the only functional part | 7446c62c35 (2023-11-15 "updates for v15 / restrict domains", no rationale) |
 | `frappe/users/workspace/users/users.json`, `frappe/website/workspace/website/website.json` | Workspaces trimmed (shortcuts and cards removed) and restricted to a domain (`Core`, `Website`), for our own workspace layout | 4e23539603 (2024-09-23 "last updates", no message), 7446c62c35 |
 
+## Merge record — upstream version-16 v16.69.1, 2026-12-30
+
+From `v16.68.0` (16.69.0 and 16.69.1). Baseline from here on: `git diff v16.69.1 version-16`.
+
+- **Absorbed**: the API secret of a user kept as a hash (`check_api_secret`, `set_api_secret`; new secrets have 64 characters);
+  the history of a form filtered by the fields its reader may read; the browser that makes PDFs and previews given no network
+  of its own; external hosts of a wkhtmltopdf print named in `pdf_allowed_hosts`; a script's `FrappeClient` through the guarded
+  session; IPv4 addresses carried by an IPv6 one, and site-local IPv6, refused to an outbound request; how a request signed in,
+  in the monitor log; two sign-ins at the same time keeping one authenticator secret; an email's plain text made from its HTML;
+  `search_link` no longer cached by the browser; the results of the global search in the order of its settings; an index on
+  `tabVersion`; a board shown inside another page; icons mirrored once for right-to-left languages; a setting that turns Flow
+  off, website users and guests in a Flow chat; a flow of an automation held to the permissions of its author; `pypdf` 7.4.2.
+- **Conflicts kept by hand** (13 files): `auth.py` (upstream's monitor lines, our session clearing and our
+  `neoffice_header_user`), `desk/form/load.py` (upstream's filter of the fields, after our filter by row
+  `readable_versions`), `utils/global_search.py` (our search; the doctypes that are no entity now follow the order of Global
+  Search Settings, as upstream orders them all), `utils/pdf.py` (our guard proxy in place of upstream's dead proxy, so an image, a
+  font or a QR code of a public server needs no `pdf_allowed_hosts`), `utils/preview.py` (our DevTools address and retry, with
+  upstream's browser context), `utils/safe_exec.py` (our address check, upstream's `SafeFrappeClient`), `email/email_body.py`
+  (upstream's `html_to_plain_text`), and upstream's side for `desk/doctype/note/note.py`, `permissions.py`,
+  `utils/pdf_generator/browser.py`, `utils/pdf_generator/pdf_merge.py`, `tests/test_safe_exec.py`, `pyproject.toml`.
+- **Retired, upstream has it**: the import of one's own records (`permissions.py`) and the session kept when a note is marked
+  as seen (`note.py`), with their tests; our filter of `get_versions`; `PublicOnlyFrappeClient` and the `public_only` argument of
+  `FrappeClient` (neoffice-maintenance#3809); the guard proxy of the Chrome renders (neoffice-maintenance#3827: it stays for
+  wkhtmltopdf); the clone of the pages before they are merged (`pdf_merge.py`) and our pin of `pypdf`; the role we gave in
+  `test_nested_permission` (`tests/test_db_query.py`).
+- **Still waiting for upstream's 16** (`tests/test_neoffice_corrections_of_version_15_that_16_waits_for.py`): the status in the
+  User list with the select right alone (`model/__init__.py`), a bulk print in the language of each document
+  (`utils/print_format.py`), the checks of a like (`templates/includes/likes/likes.py`).
+- **Changed without a conflict**: `utils/public_request.py` refuses a site-local IPv6 address, which Python calls global (upstream's
+  check has it since 16.69, ours did not); `utils/pdf_network_guard.py` lets a host of `pdf_allowed_hosts` through on any port, as
+  upstream does; `core/doctype/version/version.py` reads upstream's `STANDARD_VERSIONED_FIELDS` instead of a copy.
+- **A test of upstream's adapted**: `automation_engine/tests/test_templates.py` gives the shared task to the author of the flow as
+  well. Our rule that a share lifts no `permission_query_conditions` hook in a list (`database/query.py`) hides a task that is only
+  shared, and upstream's new test expected it.
+- **Catalogue**: 54 entries of `fr.po` for the new strings upstream has not translated yet (53 at the end of the file).
+- **Workflows**: `.github` stays ours; upstream's `postgres-tests.yml` and `helper/server_tests.sh` are not taken.
+- **Migration**: `v17_0.hash_user_api_secrets` (cannot be undone: a program that read a user's secret back must keep its own copy
+  or ask for a new one; a secret that cannot be decrypted is left and told to the System Managers),
+  `v17_0.add_version_history_index`, `v17_0.set_flow_agent_chat_access`, `v17_0.rename_flow_session_guest_token`,
+  `v17_0.remove_flow_server_tools`.
+
 ## Merge record — upstream version-16 v16.68.0, 2026-12-25
 
 From `v16.67.1` (485 commits). Baseline from here on: `git diff v16.68.0 version-16`. What upstream made on both lines is in the
@@ -477,7 +518,7 @@ What an upstream merge must keep (`scripts/fork_contracts.py` of `bvisible/neoff
 | `frappe/model/document.py` | present | `sanitized_value = sanitize_stored_json\(value\)` | neoffice-maintenance#4307 (2026-12-25), Frappe 16 only: since 16.68 the value of a field is read as HTML whatever it holds, so a JSON kept in a Data, Small Text, Text or Long Text field with a quoted attribute in it came back unreadable. Its strings are sanitized one by one and its angle brackets escaped, the form upstream gives a workspace's content. Remove when upstream's `_sanitize_content` does the same |
 | `frappe/app.py` | present | `response = frappe\.rate_limiter\.respond\(\) or frappe\.rate_limiter\.too_many_requests_page\(\)` | 2026-12-24: `respond()` alone answers None to a method past its own `@rate_limit`, and the browser read « Internal Server Error ». Upstream answers a page since develop edf814e4e1, which does not say when to come back: at the merge that brings it, keep ours as long as theirs does not |
 | `frappe/app.py` | present | `response = answer_exception\(e, request\)` | 2026-12-25: a request whose database connection dies is logged (its path, the whole chain of exceptions) and answered on a new connection. Upstream calls `handle_exception(e)`, which reads the dead connection, raises in its turn and leaves a bare « Internal Server Error » without a trace |
-| `frappe/desk/form/load.py` | present | `readable_version_fields\(doc\.doctype\)` | neoffice-maintenance#2296 (audit Q15): the history of a form shows a reader only the fields they may read. At the v16 merge upstream's own filter of `get_versions` (develop eb3c578130, 82e99a101e) takes its place: then write upstream's call here instead (`readable_permlevels\(doc\.meta\)`), never delete the row |
+| `frappe/desk/form/load.py` | present | `readable_permlevels\(doc\.meta\)` | neoffice-maintenance#2296 (audit Q15): the history of a form shows a reader only the fields they may read. Upstream's own filter of `get_versions` since 16.69, which took the place of ours (`readable_version_fields`, still used by the Version form and the lists of Version) |
 | `frappe/desk/form/load.py` | present | `narrow = getattr\(doc, "readable_versions", None\)` | neoffice-maintenance#3205: a document filters its own history by ROW for its reader (`readable_versions(versions)` of its controller; the booking settings show an account bound to one company the history of its own line only). Upstream has no equivalent: keep it at every merge |
 | `frappe/model/db_query.py` | present | `args\.tables \+= child_join \+ self\.child_join_condition\(child\)` | neoffice-maintenance#3221: a child table joined into its parent's list (report view columns of a child table) follows the child's own `permission_query_conditions` hook, in the join's ON clause of the executed query only (never in the user part that `validate_generated_query` checks: a hook's subquery was refused as an illegal query); a booking's health answers stay out of a desk account's report view. Upstream joins child tables on the parent alone: keep it at every merge |
 | `frappe/database/query.py` | present | `df\.permlevel not in levels` | 2026-12-25, Frappe 16 only: a field of a level the reader does not hold is refused in a function, a filter, the order or the group of the rows of a child table, as on Frappe 15. Upstream's develop checks it with the parent's whole permissions (frappe/frappe#46659), which also refuses every field to whoever may only select the parent: at the merge that brings it, play `test_neoffice_lines_follow_the_levels_of_their_document` on theirs, then drop ours and this row |

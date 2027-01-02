@@ -120,6 +120,9 @@ def get_pdf(html, options=None, output: PdfWriter | None = None, smart_shrinking
 	:param smart_shrinking: scale content that is wider than the page down to fit it, instead of
 	        clipping the overflow.
 	"""
+	# //// Neoffice — upstream keeps the answer for wkhtmltopdf's `bypass-proxy-for`, left out below (#3827); it is asked
+	# //// here all the same, for the message about a setting that is not a list, before a temporary file is written.
+	_pdf_bypass_proxy_hosts()
 	html = scrub_urls(html)
 	html, options = prepare_options(html, options)
 
@@ -129,8 +132,10 @@ def get_pdf(html, options=None, output: PdfWriter | None = None, smart_shrinking
 			"disable-local-file-access": "",
 			# //// Neoffice — neoffice-maintenance#3827: upstream 16 pins wkhtmltopdf to a dead proxy and lets it go
 			# //// around it for the site's hosts ("proxy", "bypass-proxy-for"): any port of those hosts is then
-			# //// reached directly, and a public image is blocked. Ours gives it a guard proxy below, which allows
-			# //// the site's hosts on their ports and public servers, so both options are left out here.
+			# //// reached directly, and a public image is blocked, unless its host is written in the site's
+			# //// configuration (`pdf_allowed_hosts`, 16.69). Ours gives it a guard proxy below, which allows the
+			# //// site's hosts on their ports and public servers, so both options are left out here and no print
+			# //// needs that setting for an image, a font or a QR code of a public server.
 		}
 	)
 
@@ -274,14 +279,22 @@ def _pdf_bypass_proxy_hosts() -> list[str]:
 	to a dead proxy and only bypasses it for these hosts, so a site reached via a
 	secondary domain would otherwise fail every asset fetch with UnknownNetworkError.
 
-	Always allows the canonical host. Additional hosts (e.g. a site's alternate
-	domains) can be allowed via the `domains` site config key. The bypass list is
-	limited to these, so genuinely external resources stay blocked.
+	Always allows the canonical host and the site's alternate domains in the `domains`
+	site config key. External hosts, such as a font or QR code service, are blocked
+	unless the `pdf_allowed_hosts` site config key lists them. Each entry matches one
+	exact host, not its subdomains.
 	"""
+	allowed_hosts = frappe.conf.pdf_allowed_hosts or []
+	if not isinstance(allowed_hosts, list) or not all(isinstance(host, str) for host in allowed_hosts):
+		frappe.throw(
+			_("{0} in site config must be a list of hosts").format("pdf_allowed_hosts"),
+			title=_("Invalid Site Config"),
+		)
+
 	hosts = {_hostname(frappe.utils.get_url(allow_header_override=False))}
 	hosts.update(
 		_hostname(domain["domain"] if isinstance(domain, dict) else domain)
-		for domain in (frappe.conf.domains or [])
+		for domain in [*(frappe.conf.domains or []), *allowed_hosts]
 	)
 	hosts.discard(None)
 	return sorted(hosts)
