@@ -52012,3 +52012,634 @@ msgstr "{0} dans la configuration du site doit être une liste d'hôtes"
 #, python-brace-format
 msgid "Integrations cannot authenticate with the API secrets of these users: {0}. Generate new API secrets for them and update the affected integrations."
 msgstr "Les intégrations ne peuvent pas s'authentifier avec les secrets d'API de ces utilisateurs : {0}. Générez de nouveaux secrets d'API pour eux et mettez à jour les intégrations concernées."
+
+#: ui/src/components/EmailAccounts/AccountAdd.vue:48
+#: ui/src/components/EmailAccounts/AccountEdit.vue:64
+#: ui/src/components/EmailAccounts/AccountList.vue:202
+#: ui/src/components/EmailAccounts/SignInResult.vue:39
+msgid "(opens in new tab)"
+msgstr "(s'ouvre dans un nouvel onglet)"
+
+#: ui/src/components/Fields/geolocationSummary.ts:18
+msgid "1 feature"
+msgstr "1 élément"
+
+#: ui/src/components/EmailAccounts/AppPasswordCard.vue:28
+msgid "2-Step Verification"
+msgstr "Validation en deux étapes"
+
+#: ui/src/components/EmailAccounts/GmailAdminSteps.vue:8
+msgid "A one-time step. Send these to your admin, or do them yourself."
+msgstr "Une étape unique. Transmettez-les à votre administrateur, ou faites-les vous-même."
+
+#: ui/src/components/EmailAccounts/AccountFields.vue:9
+msgid "Acme Support"
+msgstr "Support Exemple SA"
+
+#: ui/src/components/SortBy/SortBy.vue:153
+msgid "Add another sort"
+msgstr "Ajouter un autre tri"
+
+#: ui/src/components/Fields/AttachmentGalleryField.vue:195
+msgid "Add files"
+msgstr "Ajouter des fichiers"
+
+#: ui/src/components/EmailAccounts/AccountList.vue:45
+msgid "Add one to start sending and receiving email."
+msgstr "Ajoutez-en un pour commencer à envoyer et recevoir des e-mails."
+
+#: ui/src/components/Fields/SignatureField.vue:182
+msgid "Add signature"
+msgstr "Ajouter la signature"
+
+#: ui/src/components/EmailAccounts/AppPasswordDemo.vue:89
+#: ui/src/components/EmailAccounts/AppPasswordDemo.vue:104
+msgid "App name"
+msgstr "Nom de l'application"
+
+#: ui/src/components/EmailAccounts/AppPasswordCard.vue:28
+msgid "app password"
+msgstr "mot de passe d'application"
+
+#: ui/src/components/EmailAccounts/services.ts:297
+msgid "App password is required"
+msgstr "Le mot de passe d'application est requis"
+
+#: ui/src/components/EmailAccounts/AppPasswordDemo.vue:34
+msgid "App passwords are less secure than using up-to-date apps and services that use modern security standards. Before you create an app password, you should check to see if your app needs this in order to sign in."
+msgstr "Les mots de passe d'application sont moins sûrs que les applications et services à jour qui utilisent les normes de sécurité modernes. Avant de créer un mot de passe d'application, vérifiez si votre application en a besoin pour se connecter."
+
+#: ui/src/components/EmailAccounts/AppPasswordDemo.vue:27
+msgid "App passwords help you sign into your Google Account on older apps and services that don't support modern security standards."
+msgstr "Les mots de passe d'application vous permettent de vous connecter à votre compte Google sur des applications et des services plus anciens qui ne sont pas compatibles avec les normes de sécurité modernes."
+
+#: ui/src/components/EmailAccounts/GmailForm.vue:99
+msgid "Approval may take a few minutes."
+msgstr "L'approbation peut prendre quelques minutes."
+
+#: ui/src/components/Settings/BackHeader.vue:22
+msgid "Back:"
+msgstr "Retour :"
+
+#: ui/src/components/SidePanel/SidePanelRowRest.vue:33
+msgid "Child table metadata unavailable"
+msgstr "Métadonnées de la table enfant indisponibles"
+
+#: ui/src/components/EmailAccounts/google.ts:36
+msgid "Choose all users or the support mailbox's group, then select Trusted and Finish."
+msgstr "Choisissez tous les utilisateurs ou le groupe de la boîte e-mail du support, puis sélectionnez Approuvé et Terminer."
+
+#: ui/src/components/EmailAccounts/google.ts:31
+msgid "Click Configure new app, then search for Frappe."
+msgstr "Cliquez sur Configurer une nouvelle application, puis recherchez Frappe."
+
+#: ui/src/components/EmailAccounts/google.ts:30
+msgid "Click Configure new app, then search for this client ID."
+msgstr "Cliquez sur Configurer une nouvelle application, puis recherchez cet ID client."
+
+#: ui/src/components/ColumnSettings/ColumnSettings.vue:66
+msgid "Column label"
+msgstr "Libellé de colonne"
+
+#: ui/src/components/EmailAccounts/google.ts:28
+msgid "Configure a new app"
+msgstr "Configurer une nouvelle application"
+
+#: ui/src/components/ColumnSettings/ColumnSettings.vue:140
+msgid "Confirm reset"
+msgstr "Confirmer la réinitialisation"
+
+#: ui/src/components/EmailAccounts/AccountList.vue:9
+msgid "Connect mailboxes to send and receive email."
+msgstr "Connectez des boîtes e-mail pour envoyer et recevoir des e-mails."
+
+#: ui/src/components/Composer/RecordEmail/RecordEmailWriter.vue:441
+#, python-brace-format
+msgid "Could not apply the template {0}"
+msgstr "Impossible d'appliquer le modèle {0}"
+
+#: ui/src/components/Fields/AttachmentGalleryField.vue:237
+#, python-brace-format
+msgid "Could not delete {0}"
+msgstr "Impossible de supprimer {0}"
+
+#: ui/src/components/ActivityTimeline/scheduledEmail.ts:99
+msgid "Could not edit the scheduled email"
+msgstr "Impossible de modifier l'e-mail programmé"
+
+#: ui/src/components/Composer/RecordEmail/RecordEmailWriter.vue:429
+msgid "Could not load the email templates"
+msgstr "Impossible de charger les modèles d'e-mail"
+
+#: ui/src/components/ActivityTimeline/RecordCommentItem.vue:71
+msgid "Could not save the comment"
+msgstr "Impossible d'enregistrer le commentaire"
+
+#: ui/src/components/EmailAccounts/AccountList.vue:440
+#: ui/src/components/EmailAccounts/EmailAccounts.vue:173
+msgid "Couldn't change the default account"
+msgstr "Impossible de modifier le compte par défaut"
+
+#: ui/src/components/EmailAccounts/SignInResult.vue
+msgid "Couldn't connect the mailbox"
+msgstr "Impossible de connecter la boîte e-mail"
+
+#: ui/src/components/EmailAccounts/SignInResult.vue
+#, python-brace-format
+msgid "Couldn't connect {0}"
+msgstr "Impossible de connecter {0}"
+
+#: ui/src/composables/useCopyText.ts:15
+msgid "Couldn't copy. Select the text and copy it yourself."
+msgstr "Impossible de copier. Sélectionnez le texte et copiez-le vous-même."
+
+#: ui/src/components/EmailAccounts/AccountAdd.vue:302
+msgid "Couldn't create the email account"
+msgstr "Impossible de créer le compte e-mail"
+
+#: ui/src/components/EmailAccounts/AccountList.vue
+msgid "Couldn't load email accounts"
+msgstr "Impossible de charger les comptes e-mail"
+
+#: ui/src/components/EmailAccounts/AccountEdit.vue:190
+msgid "Couldn't pull emails"
+msgstr "Impossible de récupérer les e-mails"
+
+#: ui/src/components/EmailAccounts/AccountEdit.vue:150
+msgid "Couldn't save the email account"
+msgstr "Impossible d'enregistrer le compte e-mail"
+
+#: ui/src/components/EmailAccounts/AccountList.vue:398
+msgid "Couldn't update the email account"
+msgstr "Impossible de mettre à jour le compte e-mail"
+
+#: ui/src/components/Phone/Phone.vue
+#, python-brace-format
+msgid "Country: {0}"
+msgstr "Pays : {0}"
+
+#: ui/src/components/Fields/useLinkCreate.ts:43
+#, python-brace-format
+msgid "Create new {0}"
+msgstr "Créer un nouveau {0}"
+
+#: ui/src/components/EmailAccounts/AppPasswordDemo.vue:55
+msgid "Created just now"
+msgstr "Créé à l'instant"
+
+#: ui/src/components/EmailAccounts/AccountList.vue:430
+msgid "Default incoming account cleared"
+msgstr "Compte entrant par défaut retiré"
+
+#: ui/src/components/EmailAccounts/AccountList.vue:429
+msgid "Default incoming account updated"
+msgstr "Compte entrant par défaut mis à jour"
+
+#: ui/src/components/EmailAccounts/AccountList.vue:436
+msgid "Default outgoing account cleared"
+msgstr "Compte sortant par défaut retiré"
+
+#: ui/src/components/EmailAccounts/AccountList.vue:435
+msgid "Default outgoing account updated"
+msgstr "Compte sortant par défaut mis à jour"
+
+#: ui/src/components/EmailAccounts/AccountEdit.vue:147
+msgid "Email account saved"
+msgstr "Compte e-mail enregistré"
+
+#: ui/src/components/Fields/BarcodeField.vue:129
+msgid "Enter a code"
+msgstr "Saisissez un code"
+
+#: ui/src/components/Fields/BarcodeField.vue:129
+msgid "Enter or scan a code"
+msgstr "Saisissez ou scannez un code"
+
+#: ui/src/components/ColumnSettings/ColumnSettings.vue:127
+msgid "Every field is shown"
+msgstr "Tous les champs sont affichés"
+
+#: ui/src/experimental/List/headerMenu.ts:77
+#, python-brace-format
+msgid "Filter by {0}"
+msgstr "Filtrer par {0}"
+
+#: ui/src/components/EmailAccounts/services.ts:272
+msgid "Frappe Mail site is required"
+msgstr "Le site Frappe Mail est requis"
+
+#: ui/src/components/EmailAccounts/AppPasswordDemo.vue:131
+msgid "Generated app password"
+msgstr "Mot de passe d'application généré"
+
+#: ui/src/components/EmailAccounts/AppPasswordDemo.vue:151
+msgid "Go to the settings for your Google Account in the application or device you are trying to set up. Replace your password with the 16-character password shown above."
+msgstr "Accédez aux paramètres de votre compte Google dans l'application ou l'appareil que vous essayez de configurer. Remplacez votre mot de passe par le mot de passe à 16 caractères indiqué ci-dessus."
+
+#: ui/src/components/EmailAccounts/GmailForm.vue
+msgid "Google sign-in isn't available right now"
+msgstr "La connexion avec Google n'est pas disponible pour le moment"
+
+#: ui/src/experimental/List/headerMenu.ts:84
+#, python-brace-format
+msgid "Group by {0}"
+msgstr "Grouper par {0}"
+
+#: ui/src/components/Fields/ColorPicker.vue:69
+msgid "Hex color"
+msgstr "Couleur hexadécimale"
+
+#: ui/src/components/Composer/RecordEmail/RecordEmailWriter.vue:181
+#: ui/src/components/Composer/RecordEmail/RecordEmailWriter.vue:182
+msgid "Hide text tools"
+msgstr "Masquer les outils de texte"
+
+#: ui/src/components/SortBy/sortDirections.ts
+msgid "Highest first"
+msgstr "Plus élevés d'abord"
+
+#: ui/src/components/EmailAccounts/AppPasswordDemo.vue:147
+msgid "How to use it"
+msgstr "Mode d'emploi"
+
+#: ui/src/components/RichText/inlineImages.ts:58
+#, python-brace-format
+msgid "Images added before the first save can take {0} in all. Save, then add this one."
+msgstr "Les images ajoutées avant le premier enregistrement peuvent prendre {0} au total. Enregistrez, puis ajoutez celle-ci."
+
+#: ui/src/components/EmailAccounts/AccountAdd.vue:208
+msgid "IMAP and SMTP"
+msgstr "IMAP et SMTP"
+
+#: ui/src/components/EmailAccounts/AccountFields.vue:91
+msgid "Incoming port"
+msgstr "Port entrant"
+
+#: ui/src/components/EmailAccounts/AccountFields.vue:82
+msgid "Incoming server (IMAP)"
+msgstr "Serveur entrant (IMAP)"
+
+#: ui/src/components/EmailAccounts/services.ts:287
+msgid "Incoming server is required"
+msgstr "Le serveur entrant est requis"
+
+#: ui/src/components/EmailAccounts/AppPasswordDemo.vue:157
+msgid "Just like your normal password, this app password grants complete access to your Google Account. You won't need to remember it, so don't write it down or share it with anyone."
+msgstr "Comme votre mot de passe habituel, ce mot de passe d'application donne un accès complet à votre compte Google. Vous n'avez pas besoin de le retenir. Ne le notez pas et ne le partagez avec personne."
+
+#: ui/src/components/EmailAccounts/AccountFields.vue:70
+msgid "Leave empty to enter the server settings yourself."
+msgstr "Laissez vide pour saisir vous-même les paramètres du serveur."
+
+#: ui/src/components/SortBy/sortDirections.ts
+msgid "Lowest first"
+msgstr "Plus bas d'abord"
+
+#: ui/src/components/EmailAccounts/AccountList.vue:160
+msgid "Mail stopped"
+msgstr "Messagerie arrêtée"
+
+#: ui/src/components/Fields/TableRowSheet.vue:85
+msgid "Move Down"
+msgstr "Descendre"
+
+#: ui/src/components/Fields/TableRowSheet.vue:79
+msgid "Move Up"
+msgstr "Monter"
+
+#: ui/src/components/ActivityTimeline/scheduledEmail.ts:86
+msgid "Moved to the writer. Schedule it again when ready."
+msgstr "Déplacé dans l'éditeur. Reprogrammez-le quand il sera prêt."
+
+#: ui/src/components/EmailAccounts/services.ts:43
+msgid "Needs the API key and secret of your Frappe Mail account."
+msgstr "Nécessite la clé API et le secret de votre compte Frappe Mail."
+
+#: ui/src/components/EmailAccounts/services.ts:32
+#: ui/src/components/EmailAccounts/services.ts:53
+#: ui/src/components/EmailAccounts/services.ts:63
+msgid "Needs two-factor authentication and an app password."
+msgstr "Nécessite la validation en deux étapes et un mot de passe d'application."
+
+#: ui/src/components/EmailAccounts/AccountAdd.vue:254
+msgid "New custom email account"
+msgstr "Nouveau compte e-mail personnalisé"
+
+#: ui/src/components/Fields/TableCards.vue:15
+#: ui/src/components/Fields/TableCards.vue:26
+msgid "New Row"
+msgstr "Nouvelle ligne"
+
+#: ui/src/components/EmailAccounts/AccountAdd.vue:255
+#, python-brace-format
+msgid "New {0} account"
+msgstr "Nouveau compte {0}"
+
+#: ui/src/components/EmailAccounts/GmailForm.vue:89
+msgid "Next, you'll paste your app password."
+msgstr "Ensuite, collez votre mot de passe d'application."
+
+#: ui/src/components/ColumnSettings/ColumnSettings.vue:105
+msgid "No column shown"
+msgstr "Aucune colonne affichée"
+
+#: ui/src/components/EmailAccounts/AccountList.vue:43
+msgid "No email accounts yet"
+msgstr "Aucun compte e-mail pour le moment"
+
+#: ui/src/experimental/List/ListColumnPicker.vue:11
+msgid "No fields to add"
+msgstr "Aucun champ à ajouter"
+
+#: ui/src/components/ColumnSettings/ColumnSettings.vue:126
+msgid "No hidden field matches"
+msgstr "Aucun champ masqué ne correspond"
+
+#: ui/src/components/IconPicker/IconGrid.vue:50
+#, python-brace-format
+msgid "No icon matches “{0}”"
+msgstr "Aucune icône ne correspond à « {0} »"
+
+#: ui/src/components/ColumnSettings/ColumnSettings.vue:105
+msgid "No shown column matches"
+msgstr "Aucune colonne affichée ne correspond"
+
+#: ui/src/components/Fields/barcode.ts:126
+msgid "Not a valid barcode."
+msgstr "Code-barres non valide."
+
+#: ui/src/components/Fields/barcode.ts:127
+#, python-brace-format
+msgid "Not a valid {0} code."
+msgstr "Code {0} non valide."
+
+#: ui/src/components/EmailAccounts/google.ts:21
+msgid "Open API controls"
+msgstr "Ouvrir les contrôles d'API"
+
+#: ui/src/components/Composer/RecordEmail/EmailPill.vue:26
+#: ui/src/components/Composer/RecordEmail/EmailPill.vue:27
+msgid "Open email draft"
+msgstr "Ouvrir le brouillon d'e-mail"
+
+#: ui/src/components/Composer/RecordEmail/EmailWindowHeader.vue:14
+#: ui/src/components/Composer/RecordEmail/EmailWindowHeader.vue:15
+msgid "Open record"
+msgstr "Ouvrir la fiche"
+
+#: ui/src/components/EmailAccounts/GmailForm.vue:156
+msgid "Opens the setup form with this address filled in."
+msgstr "Ouvre le formulaire de configuration avec cette adresse déjà renseignée."
+
+#: ui/src/components/EmailAccounts/AccountFields.vue:112
+msgid "Outgoing port"
+msgstr "Port sortant"
+
+#: ui/src/components/EmailAccounts/AccountFields.vue:103
+msgid "Outgoing server (SMTP)"
+msgstr "Serveur sortant (SMTP)"
+
+#: ui/src/components/EmailAccounts/services.ts:289
+msgid "Outgoing server is required"
+msgstr "Le serveur sortant est requis"
+
+#: ui/src/components/EmailAccounts/GmailForm.vue:55
+msgid "Personal Gmail connects with an app password"
+msgstr "Gmail personnel se connecte avec un mot de passe d'application"
+
+#: ui/src/components/Fields/ColorField.vue:46
+msgid "Pick a color"
+msgstr "Choisir une couleur"
+
+#: ui/src/components/EmailAccounts/services.ts:284
+msgid "Pick an email domain or enter the server settings"
+msgstr "Choisissez un domaine e-mail ou saisissez les paramètres du serveur"
+
+#: ui/src/components/EmailAccounts/AccountFields.vue:126
+msgid "Pull incoming email from this mailbox."
+msgstr "Récupère les e-mails entrants de cette boîte e-mail."
+
+#: ui/src/components/EmailAccounts/AccountEdit.vue:45
+msgid "Reconnect it in Desk."
+msgstr "Reconnectez-la dans le bureau."
+
+#: ui/src/experimental/List/headerMenu.ts:135
+msgid "Reset width"
+msgstr "Réinitialiser la largeur"
+
+#: ui/src/components/Composer/RecordEmail/EmailDockGrip.vue:7
+msgid "Resize editor"
+msgstr "Redimensionner l'éditeur"
+
+#: ui/src/components/Fields/TableRowSheet.vue:13
+#: ui/src/components/Grid/Grid.vue:199
+msgid "Row Actions"
+msgstr "Actions de ligne"
+
+#: ui/src/components/Fields/AttachmentGalleryField.vue:193
+msgid "Save the record to attach files"
+msgstr "Enregistrez la fiche pour joindre des fichiers"
+
+#: ui/src/components/Fields/AttachmentGalleryField.vue:185
+msgid "Save the record to attach files."
+msgstr "Enregistrez la fiche pour joindre des fichiers."
+
+#: ui/src/components/EmailAccounts/AccountFields.vue:69
+msgid "Search email domains"
+msgstr "Rechercher des domaines e-mail"
+
+#: ui/src/components/EmailAccounts/google.ts:23
+msgid "Security → Access and data control → API controls → Manage third-party app access."
+msgstr "Sécurité → Accès et contrôle des données → Contrôles d'API → Gérer l'accès des applications tierces."
+
+#: ui/src/components/EmailAccounts/AccountFields.vue:132
+msgid "Send outgoing email through this mailbox."
+msgstr "Envoie les e-mails sortants depuis cette boîte e-mail."
+
+#: ui/src/components/EmailAccounts/AccountAdd.vue:206
+msgid "Sending only"
+msgstr "Envoi uniquement"
+
+#: ui/src/components/Tag/TagPicker.vue:69
+#, python-brace-format
+msgid "Show all tags, {0} more"
+msgstr "Afficher toutes les étiquettes, {0} de plus"
+
+#: ui/src/components/Fields/SignatureField.vue:96
+#: ui/src/components/Fields/SignatureField.vue:97
+msgid "Sign again"
+msgstr "Effacer"
+
+#: ui/src/components/Fields/SignaturePad.vue:17
+msgid "Sign here"
+msgstr "Signez ici"
+
+#: ui/src/components/EmailAccounts/AccountEdit.vue:44
+msgid "Sign in again to keep email flowing."
+msgstr "Reconnectez-vous pour que les e-mails continuent de circuler."
+
+#: ui/src/components/EmailAccounts/GmailForm.vue:94
+msgid "Sign in with Google"
+msgstr "Se connecter avec Google"
+
+#: ui/src/components/EmailAccounts/AccountAdd.vue:205
+msgid "Sign in with one click"
+msgstr "Se connecter en un clic"
+
+#: ui/src/components/Fields/SignaturePad.vue:27
+msgid "Signature pad"
+msgstr "Zone de signature"
+
+#: ui/src/components/SortBy/SortField.vue:23
+msgid "Sort field"
+msgstr "Champ de tri"
+
+#: ui/src/components/EmailAccounts/AppPasswordDemo.vue:201
+msgid "Support Mail"
+msgstr "Messagerie support"
+
+#: ui/src/components/Composer/RecordEmail/RecordEmailWriter.vue:181
+#: ui/src/components/Composer/RecordEmail/RecordEmailWriter.vue:182
+msgid "Text tools"
+msgstr "Outils de texte"
+
+#: ui/src/components/EmailAccounts/GmailForm.vue
+#, python-brace-format
+msgid "That isn't the address you entered. Sign in with {0}, or set up manually."
+msgstr "Ce n'est pas l'adresse que vous avez saisie. Connectez-vous avec {0}, ou configurez manuellement."
+
+#: ui/src/components/EmailAccounts/GmailForm.vue
+#, python-brace-format
+msgid "That isn't the address you entered. Sign in with {0}."
+msgstr "Ce n'est pas l'adresse que vous avez saisie. Connectez-vous avec {0}."
+
+#: ui/src/components/Composer/RecordEmail/emailPost.ts:127
+msgid "The email was not sent"
+msgstr "L'e-mail n'a pas été envoyé"
+
+#: ui/src/components/SortBy/SortBy.vue:100
+#: ui/src/components/SortBy/SortBy.vue:136
+msgid "then by"
+msgstr "puis par"
+
+#: ui/src/components/ActivityTimeline/RecordCommentItem.vue:79
+msgid "This comment will be deleted for everyone. This can't be undone."
+msgstr "Ce commentaire sera supprimé pour tout le monde. Cette action est irréversible."
+
+#: ui/src/components/RichText/inlineImages.ts:49
+msgid "This image is empty."
+msgstr "Cette image est vide."
+
+#: ui/src/components/RichText/inlineImages.ts:52
+#, python-brace-format
+msgid "This image is {0}; the limit is {1}."
+msgstr "Cette image fait {0} ; la limite est de {1}."
+
+#: ui/src/components/EmailAccounts/AccountEdit.vue:41
+msgid "This mailbox needs to be reconnected"
+msgstr "Cette boîte e-mail doit être reconnectée"
+
+#: ui/src/components/EmailAccounts/AppPasswordDemo.vue:67
+msgid "To create a new app specific password, type a name for it below..."
+msgstr "Pour créer un nouveau mot de passe d'application, saisissez-lui un nom ci-dessous..."
+
+#: ui/src/components/EmailAccounts/confirmDefaultsOff.ts:23
+msgid "Turn off the default account?"
+msgstr "Désactiver le compte par défaut ?"
+
+#: ui/src/components/EmailAccounts/GmailForm.vue:59
+msgid "Turn on 2-Step Verification, then create a 16-character app password in your Google Account."
+msgstr "Activez la validation en deux étapes, puis créez un mot de passe d'application de 16 caractères dans votre compte Google."
+
+#: ui/src/components/EmailAccounts/AppPasswordCard.vue:30
+#, python-brace-format
+msgid "Turn on {0}, create an {1} in your Google Account, then paste it on the next screen."
+msgstr "Activez {0}, créez un {1} dans votre compte Google, puis collez-le à l'écran suivant."
+
+#: ui/src/components/Fields/AttachmentGalleryField.vue:194
+msgid "Unable to load attachments"
+msgstr "Impossible de charger les pièces jointes"
+
+#: ui/src/components/EmailAccounts/AccountFields.vue:93
+msgid "Use SSL for incoming"
+msgstr "Utiliser SSL pour le courrier entrant"
+
+#: ui/src/components/EmailAccounts/AccountFields.vue:116
+msgid "Use SSL for outgoing"
+msgstr "Utiliser SSL pour le courrier sortant"
+
+#: ui/src/components/EmailAccounts/AccountFields.vue:97
+msgid "Use STARTTLS for incoming"
+msgstr "Utiliser STARTTLS pour le courrier entrant"
+
+#: ui/src/components/EmailAccounts/services.ts:433
+msgid "Use the app password you created, not your Gmail one."
+msgstr "Utilisez le mot de passe d'application que vous avez créé, et non celui de votre Gmail."
+
+#: ui/src/components/EmailAccounts/AccountFields.vue:118
+msgid "Use TLS for outgoing"
+msgstr "Utiliser TLS pour le courrier sortant"
+
+#: ui/src/components/EmailAccounts/GmailForm.vue:7
+msgid "You can still connect with an app password."
+msgstr "Vous pouvez toujours vous connecter avec un mot de passe d'application."
+
+#: ui/src/components/EmailAccounts/AccountAdd.vue:33
+msgid "You can still set it up manually."
+msgstr "Vous pouvez toujours le configurer manuellement."
+
+#: ui/src/components/EmailAccounts/AppPasswordDemo.vue:60
+msgid "You don't have any app passwords."
+msgstr "Vous n'avez aucun mot de passe d'application."
+
+#: ui/src/components/EmailAccounts/GmailForm.vue:12
+msgid "You signed in with another Google account"
+msgstr "Vous vous êtes connecté avec un autre compte Google"
+
+#: ui/src/components/EmailAccounts/AppPasswordDemo.vue:134
+msgid "Your app password for your device"
+msgstr "Votre mot de passe d'application pour votre appareil"
+
+#: ui/src/components/EmailAccounts/AppPasswordDemo.vue:49
+msgid "Your app passwords"
+msgstr "Vos mots de passe d'application"
+
+#: ui/src/components/EmailAccounts/services.ts:434
+#, python-brace-format
+msgid "{0} didn't accept this password."
+msgstr "{0} n'a pas accepté ce mot de passe."
+
+#: ui/src/components/EmailAccounts/confirmDefaultsOff.ts:31
+#, python-brace-format
+msgid "{0} is the default incoming account. Turn this off and you won't be able to receive email."
+msgstr "{0} est le compte entrant par défaut. Si vous le désactivez, vous ne pourrez plus recevoir d'e-mails."
+
+#: ui/src/components/EmailAccounts/confirmDefaultsOff.ts:26
+#, python-brace-format
+msgid "{0} is the default incoming and outgoing account. Turn these off and you won't be able to receive or send email."
+msgstr "{0} est le compte entrant et sortant par défaut. Si vous les désactivez, vous ne pourrez plus recevoir ni envoyer d'e-mails."
+
+#: ui/src/components/EmailAccounts/confirmDefaultsOff.ts:35
+#, python-brace-format
+msgid "{0} is the default outgoing account. Turn this off and you won't be able to send email."
+msgstr "{0} est le compte sortant par défaut. Si vous le désactivez, vous ne pourrez plus envoyer d'e-mails."
+
+#: ui/src/components/IconPicker/IconGrid.vue:56
+#, python-brace-format
+msgid "{0} more icons: type more to narrow"
+msgstr "{0} icônes de plus : saisissez davantage pour affiner"
+
+#: ui/src/components/Composer/RecordEmail/RecordEmailWriter.vue:374
+#, python-brace-format
+msgid "{0} unsubscribed from emails for this record, so these addresses won't receive this email."
+msgstr "{0} s'est désabonné des e-mails pour cette fiche, donc ces adresses ne recevront pas cet e-mail."
+
+#: ui/src/components/Composer/RecordEmail/RecordEmailWriter.vue:370
+#, python-brace-format
+msgid "{0} unsubscribed from emails for this record, so this address won't receive this email."
+msgstr "{0} s'est désabonné des e-mails pour cette fiche, donc cette adresse ne recevra pas cet e-mail."
+
+#: ui/src/components/Composer/RecordEmail/emailReply.ts:75
+#, python-brace-format
+msgid "{0} wrote:"
+msgstr "{0} a écrit :"
