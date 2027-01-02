@@ -795,6 +795,28 @@ class TestLinkedWith(IntegrationTestCase):
 		# child2 references child1, so it must come first to be deletable in list order
 		self.assertEqual([doc["name"] for doc in docs], [child2.name, child1.name])
 
+	# //// Neoffice — added test (no upstream equivalent): hook `links_freed_on_delete`, see linked_with.collect_deletion_blockers.
+	def test_what_a_deletion_frees_itself_is_never_listed(self):
+		"""The customer of a deleted contact was offered for deletion, with everything citing that customer."""
+		parent = frappe.get_doc({"doctype": "Parent DocType"}).insert()
+		freed = frappe.get_doc({"doctype": "Child DocType1", "parent_doctype": parent.name}).insert()
+		behind_it = frappe.get_doc({"doctype": "Child DocType2", "child_doctype1": freed.name}).insert()
+		cites = frappe.get_doc({"doctype": "Child DocType2", "parent_doctype": parent.name}).insert()
+
+		listed = linked_with.get_linked_docs_to_delete(parent.doctype, parent.name)["docs"]
+		self.assertEqual({doc["name"] for doc in listed}, {freed.name, behind_it.name, cites.name})
+
+		with self.patch_hooks({"links_freed_on_delete": {"Parent DocType": ["Child DocType1"]}}):
+			listed = linked_with.get_linked_docs_to_delete(parent.doctype, parent.name)["docs"]
+			self.assertEqual(listed, [{"doctype": "Child DocType2", "name": cites.name}])
+
+			# a name too many in the hook is harmless: the deletion refuses what it did not free
+			frappe.delete_doc("Child DocType2", cites.name)
+			self.assertEqual(linked_with.get_linked_docs_to_delete(parent.doctype, parent.name)["docs"], [])
+			self.assertRaises(frappe.LinkExistsError, frappe.delete_doc, parent.doctype, parent.name)
+
+		self.assertTrue(frappe.db.exists("Child DocType1", freed.name))
+
 	def test_get_linked_docs_to_delete_excludes_unreadable_docs(self):
 		"""Linked documents the user cannot read must stay hidden from the listing."""
 		from frappe.permissions import add_permission

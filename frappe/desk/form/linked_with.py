@@ -491,6 +491,11 @@ def collect_deletion_blockers(doctype: str, name: str, limit: int | None = None)
 	depth_by_document = {root_key: 0}
 	queue = deque([root_key])
 	fetch_limit = limit + 1 if limit else None
+	# //// Neoffice — upstream lists every document that still cites the record, also one the record's own `on_trash` frees: a contact
+	# //// listed its customer, and « Delete All » deleted the customer, then everything citing it. An app names them in the hook
+	# //// `links_freed_on_delete`, {doctype: [doctypes its deletion frees]}. Naming one too many is harmless: the deletion itself
+	# //// still refuses what cites the record after `on_trash`. To drop once upstream asks `on_trash` first.
+	freed_by = frappe.get_hooks("links_freed_on_delete", default={})
 	while queue:
 		parent_key = queue.popleft()
 		# lightweight stand-in; a full get_doc per node is too expensive
@@ -503,6 +508,9 @@ def collect_deletion_blockers(doctype: str, name: str, limit: int | None = None)
 		for link in [*links, *dynamic_links]:
 			key = (link["reference_doctype"], link["reference_docname"])
 			if key in depth_by_document:
+				continue
+			# //// Neoffice — see `freed_by` above.
+			if key[0] in freed_by.get(parent_key[0], ()):
 				continue
 			if limit and len(depth_by_document) > limit:
 				return [], True
